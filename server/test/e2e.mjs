@@ -7,10 +7,10 @@ const godot = process.env.GODOT ?? join(root, 'tools/godot/Godot_v4.8-stable_win
 const client = join(root, 'client');
 const shots = process.argv[2];
 
-// Three windows at a time: more makes a small PC too slow for the simulated taps.
+// A few windows at a time: six at once makes a small PC too slow for the simulated taps.
 const batches = [
   { farming: 8799, animals: 8801, crowd: 8804 },
-  { camera: 8800, account: 8802, town: 8803 },
+  { camera: 8800, account: 8802, town: 8803, build: 8805 },
 ];
 spawnSync(godot, ['--headless', '--path', client, '--import'], { stdio: 'ignore', timeout: 60_000 });
 const play = ([scenario, port]) =>

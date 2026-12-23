@@ -1,7 +1,7 @@
 // Throwaway in-memory servers for the client end-to-end test, one per scenario so their clocks are independent.
 // POST /test/skip?ms=N moves a server's clock forward.
 // GET /test/suspend suspends everyone. GET /test/code answers with the last emailed code. /test/fb plays the part of Facebook.
-// GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
+// GET /test/rich gives everyone 500 coins. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
 // GET /test/ready and /test/done answer once every test window has asked: windows that open or close move the focus,
 // which cancels a click in another window.
 import { createFacebook } from '../src/facebook.ts';
@@ -54,6 +54,10 @@ for (const port of ports) {
       return res.end('{}');
     }
     if (url.pathname === '/test/heard') return res.end(JSON.stringify({ heard }));
+    if (url.pathname === '/test/rich') {
+      game.db.exec('UPDATE players SET coins = 500, rev = rev + 1');
+      return res.end('{}');
+    }
     if (url.pathname === '/test/code') return res.end(JSON.stringify({ code: lastCode }));
     if (url.pathname.startsWith('/test/fb/')) {
       if (url.pathname.endsWith('/dialog/oauth'))

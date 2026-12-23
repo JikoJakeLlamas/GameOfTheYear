@@ -8,6 +8,11 @@ var size := 20
 var house: Rect2i
 var market: Rect2i
 var plantings: Array = []
+var decor := {}  # tile -> kind
+var _solid_kinds := {}
+var _scenery: Scenery
+var _paint := ""
+var _decor_layers := {}  # mesh name -> MultiMesh
 var _layers := {}  # crop -> one MultiMesh per stage
 var _drawn := ""
 var _overlay: MeshInstance3D
@@ -22,9 +27,20 @@ func build(catalog: Dictionary) -> void:
 	arrival = Vector2i(10, 21)
 	_lay_out(Scenery.YARD, [house, market] + Scenery.SOLID.values() + Scenery.PENS.values(), Scenery.TREES + Scenery.BLOSSOMS)
 
-	var scenery := Scenery.new()
-	scenery.build(house, market)
-	add_child(scenery)
+	_scenery = Scenery.new()
+	_scenery.build(house, market)
+	add_child(_scenery)
+	for kind: String in catalog["decor"]:
+		_solid_kinds[kind] = catalog["decor"][kind]["solid"]
+	for part: String in DecorModels.PARTS:
+		var holder := MultiMeshInstance3D.new()
+		holder.multimesh = MultiMesh.new()
+		holder.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		holder.multimesh.mesh = DecorModels.mesh(part)
+		if part in ["flowers", "bush"]:
+			holder.material_override = MeshKit.windy(0.2, 0.05)
+		add_child(holder)
+		_decor_layers[part] = holder.multimesh
 	for crop: String in catalog["crops"]:
 		_layers[crop] = []
 		for mesh in CropModels.stages(crop):
@@ -66,7 +82,7 @@ func map_patches() -> Array:
 
 
 func is_field(tile: Vector2i) -> bool:
-	return Rect2i(0, 0, size, size).has_point(tile) and is_open(tile)
+	return Rect2i(0, 0, size, size).has_point(tile) and is_open(tile) and not decor.has(tile)
 
 
 ## The kind of animal whose pen covers this tile, or empty.
@@ -87,6 +103,77 @@ func planting_at(tile: Vector2i) -> Dictionary:
 		if int(p["x"]) == tile.x and int(p["y"]) == tile.y:
 			return p
 	return {}
+
+
+func paint_house(look: Dictionary) -> void:
+	if str(look) != _paint:
+		_paint = str(look)
+		_scenery.paint_house(Color(look["roof"]), Color(look["walls"]))
+
+
+func set_decor(list: Array) -> void:
+	var fresh := {}
+	for d: Dictionary in list:
+		fresh[Vector2i(int(d["x"]), int(d["y"]))] = d["kind"]
+	if fresh == decor:
+		return
+	for tile: Vector2i in decor:
+		_grid.set_point_solid(tile, false)
+	decor = fresh
+	var spots := {}
+	for part: String in _decor_layers:
+		spots[part] = []
+	for tile: Vector2i in decor:
+		var kind: String = decor[tile]
+		_grid.set_point_solid(tile, _solid_kinds.get(kind, false))
+		if spots.has(kind):
+			spots[kind].append(center(tile))
+		if kind == "fence":
+			# Rails reach halfway to each neighboring fence. One that stands alone gets a short piece.
+			var alone := true
+			for turn in 4:
+				if decor.get(tile + [Vector2i.RIGHT, Vector2i.UP, Vector2i.LEFT, Vector2i.DOWN][turn]) == "fence":
+					spots["rail"].append([center(tile), turn])
+					alone = false
+			if alone:
+				spots["rail"].append([center(tile), 0])
+				spots["rail"].append([center(tile), 2])
+	for part: String in _decor_layers:
+		var multi: MultiMesh = _decor_layers[part]
+		multi.instance_count = spots[part].size()
+		for i in spots[part].size():
+			var spot: Variant = spots[part][i]
+			multi.set_instance_transform(i, Transform3D(Basis(Vector3.UP, spot[1] * PI / 2.0), spot[0]) if spot is Array else Transform3D(Basis.IDENTITY, spot))
+
+
+## Why nothing can be built here, as an error name, or empty when it can.
+func why_not_build(kind: String, tile: Vector2i, player_tile: Vector2i) -> String:
+	if not Rect2i(0, 0, size, size).has_point(tile) or house.has_point(tile) or market.has_point(tile):
+		return "outside_field"
+	if decor.has(tile) or not planting_at(tile).is_empty():
+		return "tile_occupied"
+	if not _solid_kinds[kind]:
+		return ""
+	if tile == player_tile:
+		return "you_are_here"
+	var before := _reachable()
+	_grid.set_point_solid(tile, true)
+	var after := _reachable()
+	_grid.set_point_solid(tile, false)
+	return "" if after >= before - 1 else "closes_off"
+
+
+## How many tiles can be walked to from the gate.
+func _reachable() -> int:
+	var seen := {exit.position: true}
+	var queue: Array[Vector2i] = [exit.position]
+	while not queue.is_empty():
+		var tile: Vector2i = queue.pop_back()
+		for step: Vector2i in [Vector2i.RIGHT, Vector2i.UP, Vector2i.LEFT, Vector2i.DOWN]:
+			if not seen.has(tile + step) and is_open(tile + step):
+				seen[tile + step] = true
+				queue.append(tile + step)
+	return seen.size()
 
 
 ## Nearest ripe crop, or (-1, -1).

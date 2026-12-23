@@ -13,7 +13,15 @@
     "feed": { "name": "Animal feed", "buyPrice": 2 },
     "egg": { "name": "Egg", "sellPrice": 6 },
     "milk": { "name": "Milk", "sellPrice": 20 },
-    "wool": { "name": "Wool", "sellPrice": 30 }
+    "wool": { "name": "Wool", "sellPrice": 30 },
+    "path": { "name": "Stone path" },
+    "fence": { "name": "Fence" },
+    "flowers": { "name": "Flowers" },
+    "bush": { "name": "Bush" },
+    "bench": { "name": "Bench" },
+    "lamp": { "name": "Lamp" },
+    "scarecrow": { "name": "Scarecrow" },
+    "birdbath": { "name": "Birdbath" }
   },
   "animals": {
     "llama": { "name": "Llama", "plural": "Llamas", "gift": true, "max": 1, "growSeconds": 259200, "feed": 2, "produce": "wool", "produceSeconds": 14400 },
@@ -30,6 +38,21 @@
     "size": 20,
     "house": { "x": 2, "y": 1, "w": 5, "h": 4 },
     "market": { "x": 13, "y": 1, "w": 4, "h": 2 }
+  },
+  "decor": {
+    "path": { "price": 2, "solid": false },
+    "fence": { "price": 3, "solid": true },
+    "flowers": { "price": 6, "solid": false },
+    "bush": { "price": 8, "solid": true },
+    "bench": { "price": 25, "solid": true },
+    "lamp": { "price": 30, "solid": true },
+    "scarecrow": { "price": 40, "solid": true },
+    "birdbath": { "price": 80, "solid": true }
+  },
+  "house": {
+    "paintPrice": 30,
+    "roof": ["#c4402c", "#4a6d9c", "#4f8a4a", "#66707e", "#7d5a9c", "#d98032"],
+    "walls": ["#f6e7c6", "#f4f4f0", "#f3c9cf", "#c7dfee", "#cfe6c8", "#f5dc8a"]
   },
   "quests": {
     "dayOffsetHours": 8,

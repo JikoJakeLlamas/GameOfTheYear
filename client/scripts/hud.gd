@@ -31,9 +31,10 @@ const GREEN := Color("#4f9a3c")
 const BLUE := Color("#3778b5")
 const BROWN := Color("#7a5a3c")
 const RED := Color("#a03a2e")
-const LATER: Array[String] = ["build", "craft", "social"]
+const LATER: Array[String] = ["craft", "social"]
 
 var clock := Callable()  # returns server time in ms
+var build_tool := ""  # what a tap builds, "remove", or empty when not building
 var seed_crop := ""  # selected in the hotbar, or empty
 var joystick := Joystick.new()
 var minimap := Minimap.new()
@@ -44,8 +45,11 @@ var _coins: Label
 var _clock: Label
 var _place: Label
 var _tracker: Button
+var _build_bar: HBoxContainer
 var _tracker_text: Label
 var _tracker_tip: Label
+var _on_farm := true
+var _shop_button: Button
 var _farm_only: Array[Control] = []
 var _town_only: Array[Control] = []
 var _cover: ColorRect
@@ -130,6 +134,7 @@ func set_place_title(title: String) -> void:
 
 func show_place(title: String, on_farm: bool) -> void:
 	set_place_title(title)
+	_on_farm = on_farm
 	for control in _farm_only:
 		control.visible = on_farm
 	for control in _town_only:
@@ -175,6 +180,7 @@ func show_state(state: Dictionary, catalog: Dictionary) -> void:
 	if first:
 		_draw_portrait(state["avatar"])
 	_draw_hotbar()
+	_draw_build_bar()
 	_draw_tracker()
 	if _redraw_modal.is_valid():
 		_redraw_modal.call()
@@ -542,6 +548,128 @@ func _crop_rows(box: VBoxContainer) -> void:
 		_sell_buttons(row, produce)
 
 
+func is_building() -> bool:
+	return not build_tool.is_empty()
+
+
+func open_build() -> void:
+	if not _on_farm:
+		toast("Go home to your farm to build.")
+		return
+	stop_building()
+	var box := _open_panel("Build")
+	box.add_child(_button("Decorate", "Decorate the farm", func() -> void:
+		close_modal()
+		_start_building(), GREEN))
+	box.add_child(_button("PaintHouse", "Paint the house", open_paint, BLUE))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func _start_building() -> void:
+	build_tool = _catalog["decor"].keys()[0]
+	seed_crop = ""
+	_show_building(true)
+	toast("Pick something below, then tap your field.")
+
+
+func stop_building() -> void:
+	if is_building():
+		build_tool = ""
+		_show_building(false)
+
+
+func _show_building(on: bool) -> void:
+	_build_bar.visible = on
+	for control in _farm_only:
+		control.visible = not on
+	_shop_button.visible = not on
+	_draw_hotbar()
+	_draw_build_bar()
+	seed_changed.emit()
+
+
+func _draw_build_bar() -> void:
+	if not is_building():
+		return
+	_clear(_build_bar)
+	for kind: String in _catalog["decor"].keys() + ["remove"]:
+		var stock := owned(kind) if kind != "remove" else 0
+		var price := 0 if kind == "remove" or stock > 0 else int(_catalog["decor"][kind]["price"])
+		var tile := _bar_tile("Build_" + kind, kind, build_tool == kind, "x%d" % stock if stock > 0 else str(price) if price > 0 else "")
+		tile.modulate.a = 1.0 if price <= int(_state["coins"]) else 0.45
+		tile.pressed.connect(func() -> void:
+			build_tool = kind
+			toast("Tap something to put it back in your bag." if kind == "remove"
+					else "%s, %s" % [_catalog["items"][kind]["name"], "from your bag" if stock > 0 else "%d coins each" % price])
+			_draw_build_bar.call_deferred())
+		_build_bar.add_child(tile)
+	var done := _bar_tile("Build_done", "", false, "")
+	done.add_child(_centered("Done"))
+	done.pressed.connect(func() -> void: stop_building.call_deferred())
+	_build_bar.add_child(done)
+
+
+func _centered(text: String) -> Label:
+	var label := _label(text, 20)
+	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return label
+
+
+func open_paint() -> void:
+	stop_building()
+	var box := _open_panel("Paint the house")
+	var look: Dictionary = _state["house"].duplicate()
+	var price := int(_catalog["house"]["paintPrice"])
+	var scene := SubViewport.new()
+	scene.size = Vector2i(560, 280)
+	scene.own_world_3d = true
+	_light_up(scene, Color("#86bb45"))
+	var lens := Camera3D.new()
+	lens.fov = 30.0
+	lens.position = Vector3(0, 7.2, 11.5)
+	lens.rotation.x = -0.46
+	scene.add_child(lens)
+	lens.make_current()
+	box.add_child(scene)
+	var picture := TextureRect.new()
+	picture.texture = scene.get_texture()
+	box.add_child(picture)
+	var model := [Scenery.house_model(Color(look["roof"]), Color(look["walls"]))]
+	scene.add_child(model[0])
+	scene.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var paint := _button("Paint", "", func() -> void:
+		close_modal()
+		action_requested.emit("paint_house", look), GREEN)
+	var refresh := func() -> void:
+		var same: bool = look == _state["house"]
+		paint.disabled = same or int(_state["coins"]) < price
+		paint.text = "Pick a new color" if same else "Paint for %d coins" % price
+	for part: String in ["roof", "walls"]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		var title := _label(part.capitalize())
+		title.custom_minimum_size.x = 80
+		row.add_child(title)
+		var group := ButtonGroup.new()
+		for hex: String in _catalog["house"][part]:
+			var swatch := _swatch(hex, group, func() -> void:
+				look[part] = hex
+				model[0].queue_free()
+				model[0] = Scenery.house_model(Color(look["roof"]), Color(look["walls"]))
+				scene.add_child(model[0])
+				scene.render_target_update_mode = SubViewport.UPDATE_ONCE
+				refresh.call())
+			swatch.name = "%s_%d" % [part, group.get_buttons().size() - 1]
+			swatch.set_pressed_no_signal(hex == look[part])
+			row.add_child(swatch)
+		box.add_child(row)
+	refresh.call()
+	box.add_child(paint)
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
 func reward_text(reward: Dictionary) -> String:
 	var parts := PackedStringArray()
 	if reward.get("coins", 0) > 0:
@@ -787,23 +915,27 @@ func _draw_portrait(look: Dictionary) -> void:
 	model.dress(look)
 	model.rotation.y = 0.35
 	_portrait.add_child(model)
-	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-35, -30, 0)
-	_portrait.add_child(light)
-	var world := WorldEnvironment.new()
-	world.environment = Environment.new()
-	world.environment.background_mode = Environment.BG_COLOR
-	world.environment.background_color = Color("#8fc4dd")
-	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	world.environment.ambient_light_color = Color.WHITE
-	world.environment.ambient_light_energy = 0.5
-	_portrait.add_child(world)
+	_light_up(_portrait, Color("#8fc4dd"))
 	var lens := Camera3D.new()
 	lens.fov = 26.0
 	lens.position = Vector3(0, 1.5, 2.2)
 	_portrait.add_child(lens)
 	lens.make_current()
 	_portrait.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+func _light_up(scene: SubViewport, background: Color) -> void:
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-35, -30, 0)
+	scene.add_child(light)
+	var world := WorldEnvironment.new()
+	world.environment = Environment.new()
+	world.environment.background_mode = Environment.BG_COLOR
+	world.environment.background_color = background
+	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	world.environment.ambient_light_color = Color.WHITE
+	world.environment.ambient_light_energy = 0.5
+	scene.add_child(world)
 
 
 func _build_top_right() -> void:
@@ -866,7 +998,7 @@ func _build_sidebar() -> void:
 	panel.add_child(column)
 	for id: String in ["quests", "build", "inventory", "craft", "social"]:
 		var later := id in LATER
-		var press := toast.bind("%s will come in a later version." % id.capitalize()) if later else open_quests if id == "quests" else open_inventory
+		var press := toast.bind("%s will come in a later version." % id.capitalize()) if later else {"quests": open_quests, "build": open_build, "inventory": open_inventory}[id] as Callable
 		var item := _icon_button(id, id.capitalize(), press, 48)
 		if later:
 			item.modulate = Color(1, 1, 1, 0.5)
@@ -907,9 +1039,14 @@ func _build_controls() -> void:
 		if id in ["farm", "greet"]:
 			_town_only.append(button)
 			button.visible = false
-		elif id != "shop":
+		elif id == "shop":
+			_shop_button = button
+		else:
 			_farm_only.append(button)
 	_farm_only.append(_hotbar)
+	_build_bar = _hotbar.duplicate()
+	_build_bar.visible = false
+	_play.add_child(_build_bar)
 
 
 func _draw_hotbar() -> void:
@@ -917,29 +1054,34 @@ func _draw_hotbar() -> void:
 	for crop: String in _catalog["crops"]:
 		var picked := crop == seed_crop
 		var count := owned(_catalog["crops"][crop]["seed"])
-		var tile := Button.new()
-		tile.name = "Seed_" + crop
-		tile.focus_mode = Control.FOCUS_NONE
-		tile.custom_minimum_size = Vector2(84, 84)
-		for style: String in ["normal", "hover", "pressed"]:
-			tile.add_theme_stylebox_override(style, _box(Color(0.3, 0.22, 0.12, 0.95) if picked else DARK, 14, 0, Color("#ffd873") if picked else GOLD.darkened(0.35), 4 if picked else 2))
-		var picture := _picture(crop, 60)
-		picture.position = Vector2(12, 8)
-		picture.modulate.a = 1.0 if count > 0 else 0.35
-		tile.add_child(picture)
-		var number := _label(str(count), 20)
-		number.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		number.offset_right = -9
-		number.offset_bottom = -3
-		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		number.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-		tile.add_child(number)
+		var tile := _bar_tile("Seed_" + crop, crop, picked, str(count))
+		tile.get_child(0).modulate.a = 1.0 if count > 0 else 0.35
 		tile.pressed.connect(func() -> void:
 			seed_crop = "" if picked else crop
 			seed_changed.emit()
 			toast("Tap a tile to plant %s." % crop if not picked else "Seed put away.")
 			_draw_hotbar.call_deferred())
 		_hotbar.add_child(tile)
+
+
+func _bar_tile(id: String, icon: String, picked: bool, note: String) -> Button:
+	var tile := Button.new()
+	tile.name = id
+	tile.focus_mode = Control.FOCUS_NONE
+	tile.custom_minimum_size = Vector2(84, 84)
+	for style: String in ["normal", "hover", "pressed"]:
+		tile.add_theme_stylebox_override(style, _box(Color(0.3, 0.22, 0.12, 0.95) if picked else DARK, 14, 0, Color("#ffd873") if picked else GOLD.darkened(0.35), 4 if picked else 2))
+	var picture := _picture(icon, 60)
+	picture.position = Vector2(12, 8)
+	tile.add_child(picture)
+	var number := _label(note, 20)
+	number.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	number.offset_right = -9
+	number.offset_bottom = -3
+	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	number.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	tile.add_child(number)
+	return tile
 
 
 # --- Building blocks ---
@@ -952,6 +1094,8 @@ func _layer() -> Control:
 
 
 func _open_panel(title: String) -> VBoxContainer:
+	if not is_modal_open():
+		_toast.hide()  # it was about the world, and would cover the panel
 	close_modal()
 	joystick.release()
 	_modal = ColorRect.new()

@@ -2,7 +2,7 @@
 
 Mobile 3D farming game. The full brief is in [docs/Llama_Town_Story.md](docs/Llama_Town_Story.md).
 
-**Now playable (phase 1):** create a farmer, plant tomato, carrot, corn or cabbage, harvest after 5 to 20 real minutes (also while the game is closed), trade at the market. Every player gets a baby llama that follows them and grows up in three real days. Chickens and cows are bought as babies, then give eggs and milk after each feeding. Walk out of the south gate, or press **Town**, to visit the town: the Market trades there too, townsfolk answer when tapped, and the other twelve buildings are closed for now. Up to 16 players share one copy of the town: they see each other walk, and **Greet** says a ready-made line. There is no free chat. Tap a player to hide them or report their name. Models are simple shapes built in code. Barn, greenhouse, pond and other surroundings are decoration only. **Quests** guides new players in nine steps, then gives three small tasks a day that change at midnight in the Philippines. Rewards are paid at once. Build, Craft and Social are dimmed because they do not exist yet.
+**Now playable (phase 1):** create a farmer, plant tomato, carrot, corn or cabbage, harvest after 5 to 20 real minutes (also while the game is closed), trade at the market. Every player gets a baby llama that follows them and grows up in three real days. Chickens and cows are bought as babies, then give eggs and milk after each feeding. Walk out of the south gate, or press **Town**, to visit the town: the Market trades there too, townsfolk answer when tapped, and the other twelve buildings are closed for now. Up to 16 players share one copy of the town: they see each other walk, and **Greet** says a ready-made line. There is no free chat. Tap a player to hide them or report their name. Models are simple shapes built in code. Barn, greenhouse, pond and other surroundings are decoration only. **Quests** guides new players in nine steps, then gives three small tasks a day that change at midnight in the Philippines. Rewards are paid at once. **Build** places decorations on the field and paints the house. Removed decorations go back into the bag, and nothing may be closed off completely. Craft and Social are dimmed because they do not exist yet.
 
 ## Play on Windows
 
@@ -45,6 +45,7 @@ Both need your own service accounts. Copy `server/.env.example` to `server/.env`
 | `client/scripts/place.gd`, `landscape.gd` | What the farm and the town share |
 | `client/scripts/critter.gd`, `herd.gd` | Animal models and behaviour |
 | `client/art/` | Icons cut from `docs/art` by `tools/art/cut_icons.gd` |
+| `client/scripts/decor_models.gd` | Decorations. Their icons are rendered by `tools/art/render_decor.gd` |
 | `docs/art/` | Reference pictures for the target look |
 | `server/src/game.ts` | All game rules, in SQLite transactions |
 | `server/src/quests.ts` | Quest progress and rewards. The quests themselves are in `catalog.json` |
@@ -60,7 +61,7 @@ Both need your own service accounts. Copy `server/.env.example` to `server/.env`
 - The server decides coins, items and time. The client only displays them.
 - Every action carries a `requestId`. The server applies each id once, so retries are safe.
 - Players never send each other free text. Greetings live in `catalog.json`, and the server refuses anything else.
-- Prices, timers and pen sizes belong in `catalog.json`, not in code. A new crop also needs an icon in `client/art/` and a shape in `crop_models.gd`; without a shape it looks like a tomato.
+- Prices, timers and pen sizes belong in `catalog.json`, not in code. A new decoration needs an entry in `items` and in `decor`, plus a shape and an icon. A new crop also needs an icon in `client/art/` and a shape in `crop_models.gd`; without a shape it looks like a tomato.
 
 ## Test
 
@@ -72,7 +73,7 @@ npm run typecheck
 node test/e2e.mjs [screenshot folder]
 ```
 
-The last command opens the real game and plays the full loop with simulated taps, in about two minutes, three windows at a time. Leave the mouse alone while it runs.
+The last command opens the real game and plays the full loop with simulated taps, in about two minutes, three or four windows at a time. Leave the mouse alone while it runs.
 
 ## Before release
 

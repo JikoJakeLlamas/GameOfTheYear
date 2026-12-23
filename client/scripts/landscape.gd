@@ -12,7 +12,7 @@ const STONE := Color("#b3aca0")
 var _random := RandomNumberGenerator.new()
 
 
-func _middle(rect: Rect2i) -> Vector3:
+static func _middle(rect: Rect2i) -> Vector3:
 	return Vector3(rect.position.x + rect.size.x / 2.0, 0, rect.position.y + rect.size.y / 2.0)
 
 
@@ -46,7 +46,7 @@ func _ground(area: Rect2, step: float, paths: Array[PackedVector2Array]) -> Mesh
 	return kit
 
 
-func _window(kit: MeshKit, at: Vector3, size := Vector2(0.7, 0.75)) -> void:
+static func _window(kit: MeshKit, at: Vector3, size := Vector2(0.7, 0.75)) -> void:
 	kit.box(at, Vector3(size.x + 0.16, size.y + 0.16, 0.08), DARK_WOOD)
 	kit.box(at + Vector3(0, 0, 0.03), Vector3(size.x, size.y, 0.08), Color("#ffd98a"))
 	kit.box(at + Vector3(0, 0, 0.05), Vector3(0.06, size.y, 0.08), DARK_WOOD)

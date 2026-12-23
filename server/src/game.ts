@@ -25,6 +25,9 @@ export type Catalog = {
   crops: Record<string, Crop>;
   animals: Record<string, Animal>;
   farm: { size: number; house: Rect; market: Rect };
+  /** Farm decorations. The key is also the item kept in the bag. Solid ones cannot be walked through. */
+  decor: Record<string, { price: number; solid: boolean }>;
+  house: { paintPrice: number; roof: string[]; walls: string[] }; // the first colors are free
   quests: QuestCatalog;
   greetings: Record<string, { text: string; move: string }>;
   avatar: Record<'skin' | 'hair' | 'shirt', string[]>;
@@ -113,6 +116,18 @@ CREATE TABLE IF NOT EXISTS requests (
   result TEXT NOT NULL,
   at INTEGER NOT NULL,
   PRIMARY KEY (player_id, request_id)
+) STRICT;
+CREATE TABLE IF NOT EXISTS decor (
+  player_id INTEGER NOT NULL REFERENCES players(id),
+  x INTEGER NOT NULL,
+  y INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  PRIMARY KEY (player_id, x, y)
+) STRICT;
+CREATE TABLE IF NOT EXISTS house_paint (
+  player_id INTEGER PRIMARY KEY REFERENCES players(id),
+  roof TEXT NOT NULL,
+  walls TEXT NOT NULL
 ) STRICT;
 CREATE TABLE IF NOT EXISTS hidden_players (
   player_id INTEGER NOT NULL REFERENCES players(id),
@@ -218,7 +233,7 @@ export class Game {
   /** Erases a player and everything stored about them. Cannot be undone. */
   deletePlayer(id: number) {
     this.transaction(() => {
-      for (const table of ['quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'animals', 'inventory'])
+      for (const table of ['decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
       this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
@@ -282,12 +297,14 @@ export class Game {
       animals,
       account,
       quests: this.quests.state(playerId),
+      decor: this.db.prepare('SELECT x, y, kind FROM decor WHERE player_id = ? ORDER BY y, x').all(playerId).map((r) => ({ ...r })),
+      house: this.paint(playerId),
     };
   }
 
   /** Runs one player action at most once per requestId, inside a single transaction. */
   act(playerId: number, action: string, body: Params) {
-    const all = { ...this.actions, ...this.animalActions };
+    const all = { ...this.actions, ...this.animalActions, ...this.buildActions };
     const handler = Object.hasOwn(all, action) ? all[action] : undefined;
     if (!handler) throw new GameError(404, 'not_found');
     const { requestId, ...params } = body;
@@ -327,8 +344,7 @@ export class Game {
       const { x, y } = this.tile(p);
       const crop = typeof p.crop === 'string' && Object.hasOwn(catalog.crops, p.crop) ? catalog.crops[p.crop] : undefined;
       if (!crop) throw new GameError(400, 'unknown_crop');
-      if (this.db.prepare('SELECT 1 FROM plantings WHERE player_id = ? AND x = ? AND y = ?').get(id, x, y))
-        throw new GameError(409, 'tile_occupied');
+      this.needFree(id, x, y);
       this.takeItem(id, crop.seed, 1);
       const at = this.now();
       this.db
@@ -410,6 +426,54 @@ export class Game {
       return { name };
     },
   };
+
+  private buildActions: Record<string, (playerId: number, p: Params) => object> = {
+    /** Uses one from the bag, or buys one. */
+    place_decor: (id, p) => {
+      const { x, y } = this.tile(p);
+      const { kind } = p;
+      if (typeof kind !== 'string' || !Object.hasOwn(catalog.decor, kind)) throw new GameError(400, 'unknown_decor');
+      this.needFree(id, x, y);
+      const fromBag = this.db.prepare('UPDATE inventory SET qty = qty - 1 WHERE player_id = ? AND item = ? AND qty > 0').run(id, kind).changes === 1;
+      const cost = fromBag ? 0 : catalog.decor[kind].price;
+      if (cost) this.pay(id, cost);
+      this.db.prepare('INSERT INTO decor (player_id, x, y, kind) VALUES (?, ?, ?, ?)').run(id, x, y, kind);
+      return { kind, coins: -cost };
+    },
+
+    /** Goes back into the bag, so moving things is free. */
+    remove_decor: (id, p) => {
+      const { x, y } = this.tile(p);
+      const row = this.db.prepare('SELECT kind FROM decor WHERE player_id = ? AND x = ? AND y = ?').get(id, x, y);
+      if (!row) throw new GameError(409, 'nothing_here');
+      this.db.prepare('DELETE FROM decor WHERE player_id = ? AND x = ? AND y = ?').run(id, x, y);
+      this.addItem(id, String(row.kind), 1);
+      return { kind: row.kind };
+    },
+
+    paint_house: (id, p) => {
+      const { roof, walls } = p;
+      const { house } = catalog;
+      if (typeof roof !== 'string' || typeof walls !== 'string' || !house.roof.includes(roof) || !house.walls.includes(walls)) throw new GameError(400, 'bad_color');
+      const now = this.paint(id);
+      if (now.roof === roof && now.walls === walls) throw new GameError(409, 'same_color');
+      this.pay(id, house.paintPrice);
+      this.db
+        .prepare('INSERT INTO house_paint (player_id, roof, walls) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET roof = excluded.roof, walls = excluded.walls')
+        .run(id, roof, walls);
+      return { roof, walls, coins: -house.paintPrice };
+    },
+  };
+
+  private paint(id: number): { roof: string; walls: string } {
+    const row = this.db.prepare('SELECT roof, walls FROM house_paint WHERE player_id = ?').get(id);
+    return { roof: String(row?.roof ?? catalog.house.roof[0]), walls: String(row?.walls ?? catalog.house.walls[0]) };
+  }
+
+  private needFree(id: number, x: number, y: number) {
+    for (const table of ['plantings', 'decor'])
+      if (this.db.prepare(`SELECT 1 FROM ${table} WHERE player_id = ? AND x = ? AND y = ?`).get(id, x, y)) throw new GameError(409, 'tile_occupied');
+  }
 
   private animal(p: Params) {
     const { kind } = p;

@@ -162,6 +162,43 @@ test('a player who cannot earn any more gets seeds, once', () => {
   assert.equal(next.state.inventory.tomato_seed, 5);
 });
 
+test('decor: bought when placed, kept in the bag when removed, never on a crop', () => {
+  const { act, game, id } = setup();
+  const fence = act('place_decor', { kind: 'fence', x: 5, y: 9 });
+  assert.equal(fence.state.coins, 17);
+  assert.deepEqual(fence.state.decor, [{ x: 5, y: 9, kind: 'fence' }]);
+  assert.throws(() => act('place_decor', { kind: 'path', x: 5, y: 9 }), code('tile_occupied'));
+  assert.throws(() => act('plant', { x: 5, y: 9, crop: 'tomato' }), code('tile_occupied'));
+  act('plant', { x: 6, y: 9, crop: 'tomato' });
+  assert.throws(() => act('place_decor', { kind: 'path', x: 6, y: 9 }), code('tile_occupied'));
+  assert.throws(() => act('place_decor', { kind: 'path', x: 2, y: 1 }), code('bad_tile'));
+  for (const kind of ['tomato', 'constructor', null]) assert.throws(() => act('place_decor', { kind, x: 7, y: 9 }), code('unknown_decor'));
+  assert.throws(() => act('place_decor', { kind: 'birdbath', x: 7, y: 9 }), code('not_enough_coins'));
+  assert.equal(act('remove_decor', { x: 5, y: 9 }).state.inventory.fence, 1);
+  assert.throws(() => act('remove_decor', { x: 5, y: 9 }), code('nothing_here'));
+  assert.throws(() => act('sell', { item: 'fence', qty: 1 }), code('not_traded'));
+  const moved = act('place_decor', { kind: 'fence', x: 8, y: 9 });
+  assert.equal(moved.state.coins, 17);
+  assert.equal(moved.state.inventory.fence, undefined);
+  game.register('b'.repeat(64), PROFILE);
+  const other = game.authenticate('b'.repeat(64));
+  assert.throws(() => game.act(other, 'remove_decor', { x: 8, y: 9, requestId: rid() }), code('nothing_here'));
+  game.deletePlayer(id);
+  assert.equal(game.db.prepare('SELECT count(*) AS n FROM decor').get()!.n, 0);
+});
+
+test('painting the house costs coins only when a color changes', () => {
+  const { act, game, id } = setup();
+  const { roof, walls } = game.state(id).house;
+  assert.throws(() => act('paint_house', { roof, walls }), code('same_color'));
+  assert.throws(() => act('paint_house', { roof: '#4a6d9c', walls }), code('not_enough_coins'));
+  game.db.exec('UPDATE players SET coins = 50');
+  assert.throws(() => act('paint_house', { roof: '#000000', walls }), code('bad_color'));
+  const { state } = act('paint_house', { roof: '#4a6d9c', walls });
+  assert.equal(state.coins, 20);
+  assert.deepEqual(state.house, { roof: '#4a6d9c', walls });
+});
+
 test('players from before the llama gift get exactly one at start-up', () => {
   const dir = mkdtempSync(join(tmpdir(), 'llama-'));
   try {

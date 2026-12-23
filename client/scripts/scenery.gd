@@ -15,12 +15,15 @@ const TREES: Array[Vector2i] = [Vector2i(0, -5), Vector2i(12, -5), Vector2i(18, 
 const BLOSSOMS: Array[Vector2i] = [Vector2i(9, -4), Vector2i(-3, 21), Vector2i(17, 23)]
 
 var _rotor: Node3D
+var _house_node: MeshInstance3D
+var _house_at: Rect2i
 
 
 func build(house: Rect2i, market: Rect2i) -> void:
 	_random.seed = 11
 	_farm_ground(house)
-	_house(house)
+	_house_at = house
+	paint_house(ROOF, WALL)
 	_market(market)
 	_barn()
 	_greenhouse()
@@ -56,17 +59,25 @@ func _farm_ground(house: Rect2i) -> void:
 	add_child(kit.node())
 
 
-func _house(rect: Rect2i) -> void:
-	var c := _middle(rect)
+func paint_house(roof: Color, walls: Color) -> void:
+	if _house_node:
+		_house_node.queue_free()
+	_house_node = house_model(roof, walls)
+	_house_node.position = _middle(_house_at)
+	add_child(_house_node)
+
+
+static func house_model(roof: Color, walls: Color) -> MeshInstance3D:
+	var c := Vector3.ZERO
 	var kit := MeshKit.new()
 	kit.box(c + Vector3(0, 0.12, -0.1), Vector3(4.8, 0.3, 3.5), STONE)
-	kit.box(c + Vector3(0, 1.15, -0.2), Vector3(4.4, 2.0, 3.0), WALL)
+	kit.box(c + Vector3(0, 1.15, -0.2), Vector3(4.4, 2.0, 3.0), walls)
 	for x: float in [-2.18, -0.72, 0.72, 2.18]:
 		kit.box(c + Vector3(x, 1.15, 1.31), Vector3(0.14, 2.0, 0.08), WOOD)
 	kit.box(c + Vector3(0, 2.1, 1.31), Vector3(4.4, 0.14, 0.08), WOOD)
 	# Main roof runs sideways, with a front gable over the porch.
-	kit.roof(c + Vector3(0, 2.1, -0.2), 3.4, 1.6, 5.0, ROOF, WALL, PI / 2.0)
-	kit.roof(c + Vector3(0, 2.1, 0.45), 2.2, 1.35, 2.4, ROOF, WALL)
+	kit.roof(c + Vector3(0, 2.1, -0.2), 3.4, 1.6, 5.0, roof, walls, PI / 2.0)
+	kit.roof(c + Vector3(0, 2.1, 0.45), 2.2, 1.35, 2.4, roof, walls)
 	kit.box(c + Vector3(0, 2.55, 1.44), Vector3(0.1, 0.9, 0.06), WOOD)
 	_window(kit, c + Vector3(0, 2.62, 1.45), Vector2(0.4, 0.45))
 	_window(kit, c + Vector3(-1.45, 1.2, 1.32))
@@ -75,7 +86,7 @@ func _house(rect: Rect2i) -> void:
 	kit.ball(c + Vector3(0.25, 0.9, 1.42), Vector3.ONE * 0.09, Color("#f0c14b"), 6)
 	for side: float in [-0.95, 0.95]:
 		kit.box(c + Vector3(side, 1.0, 1.75), Vector3(0.12, 1.75, 0.12), WOOD)
-	kit.slab(c + Vector3(0, 1.95, 1.65).rotated(Vector3.UP, 0), Vector2(-1.15, 0), Vector2(1.15, 0), 0.75, ROOF.darkened(0.12))
+	kit.slab(c + Vector3(0, 1.95, 1.65).rotated(Vector3.UP, 0), Vector2(-1.15, 0), Vector2(1.15, 0), 0.75, roof.darkened(0.12))
 	kit.box(c + Vector3(-1.75, 2.2, -0.2), Vector3(0.62, 3.8, 0.62), STONE.darkened(0.08))
 	kit.box(c + Vector3(-1.75, 4.1, -0.2), Vector3(0.78, 0.18, 0.78), STONE.lightened(0.1))
 	for side: float in [-1.5, 1.5]:
@@ -83,7 +94,7 @@ func _house(rect: Rect2i) -> void:
 			var at := c + Vector3(side + (i - 3) * 0.2, 0.28, 1.72 + 0.1 * (i % 2))
 			kit.ball(at, Vector3(0.34, 0.32, 0.3), Color("#4d8f35"), 6)
 			kit.ball(at + Vector3(0, 0.17, 0.05), Vector3.ONE * 0.17, [Color("#f48fb1"), Color("#ffffff"), Color("#c58be0"), Color("#ffc84a")][i % 4], 5)
-	add_child(kit.node())
+	return kit.node()
 
 
 func _market(rect: Rect2i) -> void:

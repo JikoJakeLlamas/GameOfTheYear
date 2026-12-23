@@ -14,6 +14,10 @@ const MESSAGES := {
 	"nobody_hungry": "Nobody is hungry right now.",
 	"nothing_to_collect": "Nothing to collect yet.",
 	"pen_full": "This pen is full.",
+	"outside_field": "Build on your field, inside the grid.",
+	"closes_off": "Leave a way in, or you cannot get there any more.",
+	"you_are_here": "You are standing there. Move away first.",
+	"nothing_here": "Nothing to remove here.",
 	"tile_occupied": "Something is already growing here.",
 	"bad_name": "Use 2 to 16 letters or numbers for the name.",
 	"bad_email": "That email does not look right.",
@@ -100,7 +104,7 @@ func _ready() -> void:
 	crowd.quests_changed.connect(func(finished: Array) -> void:
 		_celebrate("", finished)
 		_connect_again())
-	hud.seed_changed.connect(func() -> void: farm.show_grid(not hud.seed_crop.is_empty()))
+	hud.seed_changed.connect(func() -> void: farm.show_grid(hud.is_building() or not hud.seed_crop.is_empty()))
 	avatar.arrived.connect(func() -> void:
 		place.unmark()
 		if _goal.is_valid():
@@ -296,6 +300,7 @@ func _enter(new_state: Dictionary) -> void:
 ## Swaps the farm and the town. Only the current one is drawn and animated.
 func _travel() -> void:
 	_travelling = true
+	hud.stop_building()
 	_goal = Callable()
 	avatar.walk(PackedVector3Array())
 	place.unmark()
@@ -339,6 +344,8 @@ func _apply(new_state: Dictionary) -> void:
 	state = new_state
 	_clock_offset_ms = state["serverTime"] - Time.get_unix_time_from_system() * 1000.0
 	farm.plantings = state["plantings"]
+	farm.set_decor(state["decor"])
+	farm.paint_house(state["house"])
 	farm.refresh(now_ms())
 	herd.set_animals(state["animals"])
 	herd.refresh(now_ms())
@@ -370,6 +377,10 @@ func perform(action: String, params: Dictionary) -> bool:
 			news = "Fed %d. Thank you!" % result["fed"]
 		"buy_animal":
 			news = "Welcome to the farm, little one!"
+		"remove_decor":
+			news = "%s is back in your bag." % catalog["items"][result["kind"]]["name"]
+		"paint_house":
+			news = "Your house looks new!"
 		"rename":
 			news = "Hello, %s!" % result["name"]
 	if result["help"] > 0:
@@ -458,6 +469,11 @@ func _spread() -> float:
 func tap(screen: Vector2) -> void:
 	var from := camera.project_ray_origin(screen)
 	var direction := camera.project_ray_normal(screen)
+	if hud.is_building():
+		var spot: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
+		if spot != null:
+			_build_on(farm.tile_at(spot))
+		return
 	var pet := herd.pet_at(from, direction)
 	if pet:
 		hud.open_animals(pet.kind)
@@ -469,7 +485,7 @@ func tap(screen: Vector2) -> void:
 		_visit_market()
 		return
 	if farm.hits_building(farm.house, from, direction):
-		hud.toast("Home sweet home. You can go inside in a later version.")
+		hud.open_paint()
 		return
 	var hit: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
 	if hit != null and not farm.pen_at(farm.tile_at(hit)).is_empty():
@@ -478,6 +494,22 @@ func tap(screen: Vector2) -> void:
 	elif hit != null and farm.is_open(farm.tile_at(hit)):
 		var tile := farm.tile_at(hit)
 		_go(tile, _use_tile.bind(tile))
+
+
+func _build_on(tile: Vector2i) -> void:
+	var where := {"x": tile.x, "y": tile.y}
+	if hud.build_tool == "remove":
+		if farm.decor.has(tile):
+			perform("remove_decor", where)
+		else:
+			_explain("nothing_here")
+		return
+	var problem := farm.why_not_build(hud.build_tool, tile, farm.tile_at(avatar.position))
+	if not problem.is_empty():
+		_explain(problem)
+		return
+	where["kind"] = hud.build_tool
+	perform("place_decor", where)
 
 
 func _tap_town(from: Vector3, direction: Vector3) -> void:

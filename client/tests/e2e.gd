@@ -1,5 +1,5 @@
 extends Node
-## Plays through real input against server/test/e2e-server.ts. --scenario= picks farming, camera, animals, account, town or crowd.
+## Plays through real input against server/test/e2e-server.ts. --scenario= picks farming, camera, animals, account, town, crowd or build.
 
 const MainScene := preload("res://main.tscn")
 var game: Game
@@ -44,6 +44,8 @@ func _ready() -> void:
 		await run_town()
 	elif scenario == "crowd":
 		await run_crowd()
+	elif scenario == "build":
+		await run_build()
 	else:
 		await run_farming()
 	DirAccess.remove_absolute(token_file)
@@ -431,6 +433,63 @@ func run_crowd() -> void:
 	await call_test("suspend")
 	await to_new_game("DeleteAccount")
 	check(true, "suspending someone in town takes them out")
+
+
+func run_build() -> void:
+	await call_test("rich")
+	await game._connect_again()
+	await press(find("Build"))
+	await press(find("Decorate"))
+	check(game.farm._overlay.visible and not find("Harvest").visible, "decorating shows the grid and its own bar")
+	var screen := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
+	for tile in game.hud._build_bar.get_children():
+		check(screen.encloses(tile.get_global_rect()) and not tile.get_global_rect().intersects(game.hud.joystick.get_global_rect()), "%s is easy to reach" % tile.name)
+	await press(find("Build_fence"))
+	await tap_tile(Vector2i(8, 11))
+	await until(func() -> bool: return game.state["decor"].size() == 1)
+	check(coins() == 497, "a fence costs 3 coins")
+	check(not game.farm.is_open(Vector2i(8, 11)), "fences block the way")
+	# Around one tile: the last piece would lock it in.
+	for spot: Vector2i in [Vector2i(9, 12), Vector2i(8, 13)]:
+		await tap_tile(spot)
+	await until(func() -> bool: return game.state["decor"].size() == 3)
+	await tap_tile(Vector2i(7, 12))
+	await wait(0.5)
+	check(game.state["decor"].size() == 3 and game.hud._toast.text.begins_with("Leave a way in"), "nothing can be closed off")
+	await press(find("Build_remove"))
+	await tap_tile(Vector2i(8, 11))
+	await until(func() -> bool: return game.state["decor"].size() == 2 and game.hud.owned("fence") == 1)
+	check(game.farm.is_open(Vector2i(8, 11)), "removing opens the way again")
+	var things := {"fence": [Vector2i(9, 13), Vector2i(10, 12), Vector2i(11, 12), Vector2i(12, 12)], "path": [Vector2i(11, 10), Vector2i(12, 10), Vector2i(13, 10)],
+			"flowers": [Vector2i(6, 7), Vector2i(7, 7)], "bush": [Vector2i(14, 12)], "bench": [Vector2i(8, 7)], "lamp": [Vector2i(5, 7)], "scarecrow": [Vector2i(13, 7)], "birdbath": [Vector2i(11, 7)]}
+	for kind: String in things:
+		for spot: Vector2i in things[kind]:
+			check(await game.perform("place_decor", {"kind": kind, "x": spot.x, "y": spot.y}), "%s is placed" % kind)
+	await wait(0.3)
+	await shot("50-decorate")
+	await press(find("Build_done"))
+	check(find("Harvest").visible and not game.hud._build_bar.visible and not game.farm._overlay.visible, "done brings the normal buttons back")
+	await press(find("Seed_tomato"))
+	await tap_tile(Vector2i(11, 10))
+	await wait(1.0)
+	check(game.state["plantings"].is_empty(), "nothing grows on a path")
+
+	await press(find("Build"))
+	await press(find("PaintHouse"))
+	check((find("Paint") as Button).disabled, "painting needs a new color")
+	var before := coins()
+	await press(find("roof_1"))
+	await press(find("walls_3"))
+	await wait(0.2)
+	await shot("51-paint")
+	await press(find("Paint"))
+	await until(func() -> bool: return coins() == before - 30)
+	game.avatar.position = game.farm.center(Vector2i(5, 8))
+	game.camera.snap()
+	await wait(0.3)
+	await shot("52-new-house")
+	await restart()
+	check(game.farm.decor.size() == 16 and game.state["house"]["roof"] == "#4a6d9c", "everything is still there after a restart")
 
 
 func visitor_does(message: Dictionary) -> void:
