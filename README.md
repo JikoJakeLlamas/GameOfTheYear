@@ -2,7 +2,7 @@
 
 Mobile 3D farming game. The full brief is in [docs/Llama_Town_Story.md](docs/Llama_Town_Story.md).
 
-**Now playable (phase 1):** create a farmer, plant tomato, carrot, corn or cabbage, harvest after 5 to 20 real minutes (also while the game is closed), trade at the market. Every player gets a baby llama that follows them and grows up in three real days. Chickens and cows are bought as babies, then give eggs and milk after each feeding. Walk out of the south gate, or press **Town**, to visit the town: the Market trades there too, townsfolk answer when tapped, and the other twelve buildings are closed for now. Up to 16 players share one copy of the town: they see each other walk, and **Greet** says a ready-made line. There is no free chat. Tap a player to visit their farm, hide them or report their name. Visitors can only look; they never see coins, bags or accounts. Under the portrait, choose whether everyone, only friends or nobody may visit. Models are simple shapes built in code. Barn, greenhouse, pond and other surroundings are decoration only. **Quests** guides new players in nine steps, then gives three small tasks a day that change at midnight in the Philippines. Rewards are paid at once. **Build** places decorations on the field and paints the house. Removed decorations go back into the bag, and nothing may be closed off completely. **Social** holds the friend list: add friends with a code or in town, see who is playing and visit their farms. Craft is dimmed because it does not exist yet.
+**Now playable (phase 1):** create a farmer, plant tomato, carrot, corn or cabbage, harvest after 5 to 20 real minutes (also while the game is closed), trade at the market. Every player gets a baby llama that follows them and grows up in three real days. Chickens and cows are bought as babies, then give eggs and milk after each feeding. Walk out of the south gate, or press **Town**, to visit the town: the Market trades there too, townsfolk answer when tapped, and the other twelve buildings are closed for now. Up to 16 players share one copy of the town: they see each other walk, and **Greet** says a ready-made line. There is no free chat. Tap a player to visit their farm, hide them or report their name. Visitors can only look; they never see coins, bags or accounts. Under the portrait, choose whether everyone, only friends or nobody may visit. Models are simple shapes built in code. Barn, greenhouse, pond and other surroundings are decoration only. **Quests** guides new players in ten steps, then gives three small tasks a day that change at midnight in the Philippines. Rewards are paid at once. **Build** places decorations on the field and paints the house. Removed decorations go back into the bag, and nothing may be closed off completely. **Social** holds the friend list: add friends with a code or in town, see who is playing and visit their farms. **Craft** turns crops, eggs, milk and wool into six things that sell for more. Three batches can be made at once, also while the game is closed.
 
 ## Play on Windows
 
@@ -45,7 +45,7 @@ Both need your own service accounts. Copy `server/.env.example` to `server/.env`
 | `client/scripts/place.gd`, `landscape.gd` | What the farm and the town share |
 | `client/scripts/critter.gd`, `herd.gd` | Animal models and behaviour |
 | `client/art/` | Icons cut from `docs/art` by `tools/art/cut_icons.gd` |
-| `client/scripts/decor_models.gd` | Decorations. Their icons are rendered by `tools/art/render_decor.gd` |
+| `client/scripts/decor_models.gd`, `tools/art/craft_models.gd` | Decorations, and the things players make. `tools/art/render_decor.gd` renders their icons |
 | `docs/art/` | Reference pictures for the target look |
 | `server/src/game.ts` | All game rules, in SQLite transactions |
 | `server/src/friends.ts` | Friend codes, requests and lists. Nobody is ever told that a request was turned down |
@@ -54,7 +54,7 @@ Both need your own service accounts. Copy `server/.env.example` to `server/.env`
 | `client/scripts/crowd.gd`, `server/src/town.ts` | Players seeing each other in town, over a WebSocket |
 | `server/src/admin.ts`, `admin.html` | Admin page |
 | `server/src/http.ts` | HTTP API and rate limit |
-| `server/src/catalog.json` | Crops, prices, starter pack and farm layout. The client downloads it |
+| `server/src/catalog.json` | Crops, prices, recipes, starter pack and farm layout. The client downloads it |
 | `server/data/` | Player data. It holds email addresses: keep it private, back it up, never put it in git |
 
 ## Rules to keep

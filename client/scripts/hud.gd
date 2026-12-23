@@ -35,7 +35,6 @@ const GREEN := Color("#4f9a3c")
 const BLUE := Color("#3778b5")
 const BROWN := Color("#7a5a3c")
 const RED := Color("#a03a2e")
-const LATER: Array[String] = ["craft"]
 
 var clock := Callable()  # returns server time in ms
 var build_tool := ""  # what a tap builds, "remove", or empty when not building
@@ -48,7 +47,7 @@ var _name: Label
 var _coins: Label
 var _clock: Label
 var _place: Label
-var _badge: Label  # friend requests waiting
+var _badges := {}  # sidebar button -> number on its corner
 var _tracker: Button
 var _build_bar: HBoxContainer
 var _tracker_text: Label
@@ -187,6 +186,7 @@ func show_state(state: Dictionary, catalog: Dictionary) -> void:
 	_draw_hotbar()
 	_draw_build_bar()
 	_draw_tracker()
+	_show_badge("craft", _finished_crafts())
 	if _redraw_modal.is_valid():
 		_redraw_modal.call()
 
@@ -390,15 +390,23 @@ func open_market(tab := "crops") -> void:
 	var tabs := HBoxContainer.new()
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
 	tabs.add_theme_constant_override("separation", 12)
-	for id: String in ["crops", "animals"]:
+	for id: String in ["crops", "animals", "crafts"]:
 		var button := _button("Tab_" + id, id.capitalize(), func() -> void: open_market.call_deferred(id), GREEN if id == tab else BROWN)
 		button.custom_minimum_size = Vector2(170, 46)
 		tabs.add_child(button)
 	box.add_child(tabs)
 	if tab == "crops":
 		_crop_rows(box)
-	else:
+	elif tab == "animals":
 		_animal_rows(box)
+	else:
+		var rows := VBoxContainer.new()
+		rows.add_theme_constant_override("separation", 8)
+		box.add_child(rows)
+		for item: String in _catalog["craft"]["recipes"]:
+			var stock := owned(item)
+			_trade_buttons(_row(rows, item, _catalog["items"][item]["name"]), "%d coins\nYou have %d" % [_catalog["items"][item]["sellPrice"], stock],
+					"sell", item, [["1", 1], ["all", clampi(stock, 1, 999)]], stock)
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
@@ -821,8 +829,12 @@ func open_player(id: int, player_name: String) -> void:
 
 
 func show_requests(count: int) -> void:
-	_badge.text = str(count)
-	_badge.visible = count > 0
+	_show_badge("social", count)
+
+
+func _show_badge(id: String, count: int) -> void:
+	_badges[id].text = str(count)
+	_badges[id].visible = count > 0
 
 
 func open_friends(list: Dictionary) -> void:
@@ -890,11 +902,91 @@ func _ask_unfriend(id: int, friend_name: String, list: Dictionary) -> void:
 	box.add_child(_button("Back", "Keep friend", func() -> void: open_friends.call_deferred(list), GREEN))
 
 
+func _finished_crafts() -> int:
+	return _state["crafts"].filter(func(c: Dictionary) -> bool: return clock.call() >= c["readyAt"]).size()
+
+
+func open_craft() -> void:
+	var box := _open_panel("Craft")
+	_redraw_modal = open_craft
+	var crafts: Array = _state["crafts"]
+	var spots := HBoxContainer.new()
+	spots.add_theme_constant_override("separation", 14)
+	box.add_child(spots)
+	var times: Array[Label] = []
+	for i in int(_catalog["craft"]["spots"]):
+		var row := _card(spots)
+		row.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.custom_minimum_size.y = 56
+		if i < crafts.size():
+			row.add_child(_picture(crafts[i]["item"], 52))
+		var text := _label("Empty spot", 17)
+		row.add_child(text)
+		times.append(text)
+	var take := _button("TakeCrafts", "Collect", func() -> void: action_requested.emit("take_crafts", {}), GREEN)
+	take.custom_minimum_size.x = 150
+	spots.add_child(take)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 12)
+	box.add_child(grid)
+	for item: String in _catalog["craft"]["recipes"]:
+		_recipe(grid, item, crafts.size() < times.size())
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_update_modal = func() -> void:
+		for i in crafts.size():
+			var left: float = crafts[i]["readyAt"] - clock.call()
+			times[i].text = "%d %s\n%s" % [crafts[i]["qty"], _catalog["items"][crafts[i]["item"]]["name"], _duration(left) if left > 0.0 else "Ready!"]
+			times[i].add_theme_color_override("font_color", TEXT if left > 0.0 else Color("#8fd06b"))
+		take.disabled = _finished_crafts() == 0
+	_update_modal.call()
+
+
+func _recipe(grid: GridContainer, item: String, has_spot: bool) -> void:
+	var recipe: Dictionary = _catalog["craft"]["recipes"][item]
+	var row := _card(grid)
+	row.add_child(_picture(item, 72))
+	var words := VBoxContainer.new()
+	words.custom_minimum_size.x = 230
+	words.add_theme_constant_override("separation", 1)
+	row.add_child(words)
+	words.add_child(_label(_catalog["items"][item]["name"], 20))
+	words.add_child(_label("Sells for %d. Takes %d min" % [_catalog["items"][item]["sellPrice"], int(recipe["seconds"]) / 60], 15))
+	var needs := HBoxContainer.new()
+	needs.add_theme_constant_override("separation", 5)
+	words.add_child(needs)
+	var most := int(_catalog["craft"]["batch"])
+	for need: String in recipe["needs"]:
+		var each := int(recipe["needs"][need])
+		most = mini(most, owned(need) / each)
+		needs.add_child(_picture(need, 28))
+		var count := _label("%d/%d " % [owned(need), each], 17)
+		count.add_theme_color_override("font_color", Color("#8fd06b") if owned(need) >= each else Color("#ff9a86"))
+		needs.add_child(count)
+	for qty: int in [1, int(_catalog["craft"]["batch"])]:
+		var button := _button("Make_%d_%s" % [qty, item], "Make %d" % qty, func() -> void: action_requested.emit("craft", {"item": item, "qty": qty}), BLUE)
+		button.custom_minimum_size.x = 92
+		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		button.disabled = not has_spot or qty > most
+		row.add_child(button)
+
+
+func _card(parent: Container) -> HBoxContainer:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 14, 8, GOLD.darkened(0.3), 2))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	card.add_child(row)
+	parent.add_child(card)
+	return row
+
+
 func open_inventory() -> void:
 	var box := _open_panel("Inventory")
 	_redraw_modal = open_inventory
 	var grid := GridContainer.new()
-	grid.columns = 4
+	grid.columns = 6
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 14)
 	for item: String in _catalog["items"]:
@@ -916,7 +1008,11 @@ func open_inventory() -> void:
 		box.add_child(_label("Your bag is empty."))
 		grid.free()
 	else:
-		box.add_child(grid)
+		var scroll := ScrollContainer.new()
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.add_child(grid)
+		box.add_child(scroll)
+		scroll.custom_minimum_size.y = minf(grid.get_combined_minimum_size().y, 460)
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
@@ -1067,6 +1163,8 @@ func _tick() -> void:
 		_fps.text = "%d FPS" % Engine.get_frames_per_second()
 	if _update_modal.is_valid():
 		_update_modal.call()
+	if not _state.is_empty():
+		_show_badge("craft", _finished_crafts())
 	var now := Time.get_time_dict_from_system()
 	var hour: int = now["hour"]
 	_clock.text = "%d:%02d %s" % [12 if hour % 12 == 0 else hour % 12, now["minute"], "AM" if hour < 12 else "PM"]
@@ -1080,19 +1178,17 @@ func _build_sidebar() -> void:
 	column.add_theme_constant_override("separation", 0)
 	panel.add_child(column)
 	for id: String in ["quests", "build", "inventory", "craft", "social"]:
-		var later := id in LATER
-		var press := toast.bind("%s will come in a later version." % id.capitalize()) if later else {"quests": open_quests, "build": open_build, "inventory": open_inventory, "social": func() -> void: social_pressed.emit()}[id] as Callable
+		var press: Callable = {"quests": open_quests, "build": open_build, "inventory": open_inventory, "craft": open_craft, "social": func() -> void: social_pressed.emit()}[id]
 		var item := _icon_button(id, id.capitalize(), press, 48)
-		if later:
-			item.modulate = Color(1, 1, 1, 0.5)
 		column.add_child(item)
-		if id == "social":
-			_badge = _label("", 15)
-			_badge.name = "SocialBadge"
-			_badge.position = Vector2(56, 0)
-			_badge.add_theme_stylebox_override("normal", _box(Color("#e2382c"), 12, 1))
-			_badge.visible = false
-			item.add_child(_badge)
+		if id in ["craft", "social"]:
+			var badge := _label("", 15)
+			badge.name = id.capitalize() + "Badge"
+			badge.position = Vector2(56, 0)
+			badge.add_theme_stylebox_override("normal", _box(Color("#e2382c"), 12, 1))
+			badge.visible = false
+			item.add_child(badge)
+			_badges[id] = badge
 	_play.add_child(panel)
 
 

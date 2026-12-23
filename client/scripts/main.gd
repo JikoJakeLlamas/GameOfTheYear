@@ -12,6 +12,7 @@ const MESSAGES := {
 	"not_enough_coins": "Not enough coins.",
 	"not_enough_feed": "Not enough animal feed. Buy more at the market.",
 	"nobody_hungry": "Nobody is hungry right now.",
+	"spots_full": "All your work spots are busy.",
 	"nothing_to_collect": "Nothing to collect yet.",
 	"pen_full": "This pen is full.",
 	"outside_field": "Build on your field, inside the grid.",
@@ -453,6 +454,13 @@ func perform(action: String, params: Dictionary) -> bool:
 	match action:
 		"harvest", "collect":
 			news = ("+%d %s" % [result["qty"], catalog["items"][result["item"]]["name"]])
+		"craft":
+			news = "Making %d %s." % [result["qty"], catalog["items"][result["item"]]["name"]]
+		"take_crafts":
+			var made := PackedStringArray()
+			for item: String in result["items"]:
+				made.append("+%d %s" % [result["items"][item], catalog["items"][item]["name"]])
+			news = ", ".join(made)
 		"sell":
 			news = "+%d coins" % result["coins"]
 		"feed":

@@ -46,6 +46,7 @@ func _ready() -> void:
 		await run_crowd()
 	elif scenario == "build":
 		await run_build()
+		await run_craft()
 	elif scenario == "friends":
 		await run_friends()
 	else:
@@ -522,6 +523,48 @@ func run_build() -> void:
 	await shot("52-new-house")
 	await restart()
 	check(game.farm.decor.size() == 16 and game.state["house"]["roof"] == "#4a6d9c", "everything is still there after a restart")
+
+
+func run_craft() -> void:
+	await press(find("Craft"))
+	check((find("Make_1_tomato_sauce") as Button).disabled and (find("TakeCrafts") as Button).disabled, "nothing can be made without ingredients")
+	await press(find("Close"))
+	await call_test("pantry")
+	await game._connect_again()
+	await press(find("Craft"))
+	var screen := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
+	check(screen.encloses(game.hud._modal.get_child(0).get_child(0).get_global_rect()), "the craft panel fits the screen")
+	check((find("Make_5_salad") as Button).disabled == false and (find("Make_5_cheese") as Button).disabled == false and (find("Make_5_leche_flan") as Button).disabled, "five can be made only with enough of everything")
+	await press(find("Make_5_salad"))
+	await until(func() -> bool: return game.state["crafts"].size() == 1)
+	check(game.hud.owned("cabbage") == 5 and game.hud.owned("tomato") == 0, "making uses the ingredients")
+	await press(find("Make_1_cheese"))
+	await until(func() -> bool: return game.state["crafts"].size() == 2)
+	await press(find("Make_1_scarf"))
+	await until(func() -> bool: return game.state["crafts"].size() == 3)
+	check((find("Make_1_cheese") as Button).disabled, "three spots are the limit")
+	await skip(300_000)
+	await game._connect_again()
+	check(find("CraftBadge").visible and (find("CraftBadge") as Label).text == "1", "a finished batch shows on the Craft button")
+	await wait(0.3)
+	await shot("80-craft")
+	await press(find("TakeCrafts"))
+	await until(func() -> bool: return game.hud.owned("salad") == 5)
+	check(not find("CraftBadge").visible and game.state["crafts"].size() == 2, "the rest keeps going")
+	await press(find("Close"))
+	await press(find("Inventory"))
+	await wait(0.3)
+	check(screen.encloses(game.hud._modal.get_child(0).get_child(0).get_global_rect()), "a full bag fits the screen")
+	await shot("81-bag")
+	await press(find("Close"))
+	var before := coins()
+	game.hud.open_market("crafts")
+	await wait(0.3)
+	check(screen.encloses(game.hud._modal.get_child(0).get_child(0).get_global_rect()), "the market fits the screen")
+	await shot("82-sell")
+	await press(find("sell_all_salad"))
+	await until(func() -> bool: return coins() == before + 190)
+	check(true, "crafts sell at the market")
 
 
 func run_friends() -> void:

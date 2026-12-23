@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { Game } from '../src/game.ts';
+import { catalog, Game } from '../src/game.ts';
 import { createApp } from '../src/http.ts';
 
 const TOKEN = 'a'.repeat(64);
@@ -185,6 +185,58 @@ test('decor: bought when placed, kept in the bag when removed, never on a crop',
   assert.throws(() => game.act(other, 'remove_decor', { x: 8, y: 9, requestId: rid() }), code('nothing_here'));
   game.deletePlayer(id);
   assert.equal(game.db.prepare('SELECT count(*) AS n FROM decor').get()!.n, 0);
+});
+
+test('crafting uses ingredients, takes time and gives everything finished at once', () => {
+  const { clock, act, game, id } = setup();
+  const give = (item: string, qty: number) => game.db.prepare('INSERT OR REPLACE INTO inventory VALUES (?, ?, ?)').run(id, item, qty);
+  assert.throws(() => act('craft', { item: 'cornbread', qty: 1 }), code('not_enough_items'));
+  give('corn', 20);
+  give('egg', 3);
+  // The corn is there but the eggs are not: nothing may be taken.
+  assert.throws(() => act('craft', { item: 'cornbread', qty: 5 }), code('not_enough_items'));
+  assert.equal(game.state(id).inventory.corn, 20);
+  for (const qty of [0, -1, 1.5, 6, '1', null]) assert.throws(() => act('craft', { item: 'cornbread', qty }), code('bad_quantity'));
+  for (const item of ['corn', 'constructor', null]) assert.throws(() => act('craft', { item, qty: 1 }), code('unknown_recipe'));
+
+  const request = rid();
+  act('craft', { item: 'cornbread', qty: 2 }, request);
+  const { state } = act('craft', { item: 'cornbread', qty: 2 }, request);
+  assert.deepEqual([state.inventory.corn, state.inventory.egg, state.crafts.length], [12, 1, 1]);
+  give('tomato', 12);
+  act('craft', { item: 'cornbread', qty: 1 });
+  act('craft', { item: 'tomato_sauce', qty: 2 });
+  assert.throws(() => act('craft', { item: 'tomato_sauce', qty: 1 }), code('spots_full'));
+  assert.throws(() => act('take_crafts', {}), code('nothing_to_collect'));
+  clock.t += FIVE_MIN;
+  assert.deepEqual((act('take_crafts', {}).result as { items: object }).items, { tomato_sauce: 2 });
+  clock.t += FIVE_MIN;
+  const last = act('take_crafts', {});
+  assert.deepEqual((last.result as { items: object }).items, { cornbread: 3 });
+  assert.equal(last.state.inventory.cornbread, 3);
+  assert.deepEqual(last.state.crafts, []);
+  assert.equal(act('sell', { item: 'cornbread', qty: 3 }).state.coins, last.state.coins + 135);
+
+  act('craft', { item: 'tomato_sauce', qty: 1 });
+  assert.ok(!('crafts' in game.publicFarm(id, true)!));
+  game.deletePlayer(id);
+  assert.equal(game.db.prepare('SELECT count(*) AS n FROM crafts').get()!.n, 0);
+});
+
+test('no help is given while something is being made', () => {
+  const { act, game, id } = setup();
+  game.db.exec("UPDATE players SET coins = 0; DELETE FROM inventory; INSERT INTO inventory SELECT id, 'tomato', 4 FROM players");
+  const { result, state } = act('craft', { item: 'tomato_sauce', qty: 1 });
+  assert.equal(state.coins, 0);
+  assert.equal((result as { help: number }).help, 0);
+  assert.equal(game.state(id).inventory.tomato_seed, undefined);
+});
+
+test('everything made is worth more than what goes in', () => {
+  for (const [item, { needs }] of Object.entries(catalog.craft.recipes)) {
+    const cost = Object.entries(needs).reduce((sum, [need, qty]) => sum + catalog.items[need].sellPrice! * qty!, 0);
+    assert.ok(catalog.items[item].sellPrice! > cost, item);
+  }
 });
 
 test('painting the house costs coins only when a color changes', () => {

@@ -14,6 +14,12 @@
     "egg": { "name": "Egg", "sellPrice": 6 },
     "milk": { "name": "Milk", "sellPrice": 20 },
     "wool": { "name": "Wool", "sellPrice": 30 },
+    "tomato_sauce": { "name": "Tomato sauce", "sellPrice": 18 },
+    "salad": { "name": "Salad", "sellPrice": 38 },
+    "cornbread": { "name": "Corn bread", "sellPrice": 45 },
+    "cheese": { "name": "Cheese", "sellPrice": 58 },
+    "leche_flan": { "name": "Leche flan", "sellPrice": 66 },
+    "scarf": { "name": "Scarf", "sellPrice": 90 },
     "path": { "name": "Stone path" },
     "fence": { "name": "Fence" },
     "flowers": { "name": "Flowers" },
@@ -33,6 +39,18 @@
     "carrot": { "name": "Carrot", "seed": "carrot_seed", "produce": "carrot", "yield": 3, "growSeconds": 600 },
     "corn": { "name": "Corn", "seed": "corn_seed", "produce": "corn", "yield": 3, "growSeconds": 900 },
     "cabbage": { "name": "Cabbage", "seed": "cabbage_seed", "produce": "cabbage", "yield": 2, "growSeconds": 1200 }
+  },
+  "craft": {
+    "spots": 3,
+    "batch": 5,
+    "recipes": {
+      "tomato_sauce": { "needs": { "tomato": 4 }, "seconds": 300 },
+      "salad": { "needs": { "tomato": 2, "carrot": 2, "cabbage": 1 }, "seconds": 300 },
+      "cornbread": { "needs": { "corn": 4, "egg": 1 }, "seconds": 600 },
+      "cheese": { "needs": { "milk": 2 }, "seconds": 900 },
+      "leche_flan": { "needs": { "egg": 4, "milk": 1 }, "seconds": 900 },
+      "scarf": { "needs": { "wool": 2 }, "seconds": 1800 }
+    }
   },
   "farm": {
     "size": 20,
@@ -67,7 +85,8 @@
       { "id": "greet", "text": "Say something in town", "tip": "Press Greet while you are in town.", "event": "greet", "qty": 1, "reward": { "coins": 10 } },
       { "id": "chicken", "text": "Get a chicken", "tip": "Buy a baby at the market, under Animals.", "event": "own", "of": "chicken", "qty": 1, "reward": { "items": { "feed": 10 } } },
       { "id": "feed", "text": "Feed a chicken", "tip": "It grows up in 10 minutes. Then tap its pen.", "event": "feed", "of": "chicken", "qty": 1, "reward": { "coins": 10 } },
-      { "id": "egg", "text": "Collect an egg", "tip": "Tap the chicken pen 10 minutes after feeding.", "event": "collect", "of": "egg", "qty": 1, "reward": { "coins": 20 } }
+      { "id": "egg", "text": "Collect an egg", "tip": "Tap the chicken pen 10 minutes after feeding.", "event": "collect", "of": "egg", "qty": 1, "reward": { "coins": 20 } },
+      { "id": "craft", "text": "Make something", "tip": "Press Craft. Tomato sauce takes 4 tomatoes.", "event": "craft", "qty": 1, "reward": { "coins": 15 } }
     ],
     "daily": [
       { "id": "tomato", "text": "Harvest 10 tomatoes", "event": "harvest", "of": "tomato", "qty": 10, "reward": { "coins": 10 } },
@@ -76,6 +95,7 @@
       { "id": "cabbage", "text": "Harvest 6 cabbages", "event": "harvest", "of": "cabbage", "qty": 6, "reward": { "coins": 15 } },
       { "id": "plant", "text": "Plant 12 crops", "event": "plant", "qty": 12, "reward": { "coins": 10 } },
       { "id": "sell", "text": "Sell 15 things", "event": "sell", "qty": 15, "reward": { "coins": 12 } },
+      { "id": "craft", "text": "Make 3 things", "event": "craft", "qty": 3, "reward": { "coins": 15 } },
       { "id": "greet", "text": "Greet 3 times in town", "event": "greet", "qty": 3, "reward": { "coins": 8 } },
       { "id": "egg", "text": "Collect 4 eggs", "event": "collect", "of": "egg", "qty": 4, "reward": { "coins": 12 }, "needs": "chicken" },
       { "id": "milk", "text": "Collect 2 milk", "event": "collect", "of": "milk", "qty": 2, "reward": { "coins": 20 }, "needs": "cow" }

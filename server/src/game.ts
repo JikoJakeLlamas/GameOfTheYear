@@ -24,6 +24,8 @@ export type Catalog = {
   items: Record<string, Item>;
   crops: Record<string, Crop>;
   animals: Record<string, Animal>;
+  /** The key of a recipe is also the item it makes. One batch fills one spot, and takes the same time for any amount. */
+  craft: { spots: number; batch: number; recipes: Record<string, { needs: Record<string, number | undefined>; seconds: number }> };
   farm: { size: number; house: Rect; market: Rect };
   /** Farm decorations. The key is also the item kept in the bag. Solid ones cannot be walked through. */
   decor: Record<string, { price: number; solid: boolean }>;
@@ -124,6 +126,14 @@ CREATE TABLE IF NOT EXISTS decor (
   kind TEXT NOT NULL,
   PRIMARY KEY (player_id, x, y)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS crafts (
+  id INTEGER PRIMARY KEY,
+  player_id INTEGER NOT NULL REFERENCES players(id),
+  item TEXT NOT NULL,
+  qty INTEGER NOT NULL,
+  ready_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS crafts_by_player ON crafts (player_id);
 CREATE TABLE IF NOT EXISTS house_paint (
   player_id INTEGER PRIMARY KEY REFERENCES players(id),
   roof TEXT NOT NULL,
@@ -239,7 +249,7 @@ export class Game {
   deletePlayer(id: number) {
     this.transaction(() => {
       for (const erase of this.beforeDelete) erase(id);
-      for (const table of ['decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'animals', 'inventory'])
+      for (const table of ['crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
       this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
@@ -304,6 +314,7 @@ export class Game {
       account,
       quests: this.quests.state(playerId),
       decor: this.db.prepare('SELECT x, y, kind FROM decor WHERE player_id = ? ORDER BY y, x').all(playerId).map((r) => ({ ...r })),
+      crafts: this.db.prepare('SELECT item, qty, ready_at AS readyAt FROM crafts WHERE player_id = ? ORDER BY id').all(playerId).map((r) => ({ ...r })),
       house: this.paint(playerId),
       visits: VISITS[Number(p.visits_open)]!,
     };
@@ -311,7 +322,7 @@ export class Game {
 
   /** Runs one player action at most once per requestId, inside a single transaction. */
   act(playerId: number, action: string, body: Params) {
-    const all = { ...this.actions, ...this.animalActions, ...this.buildActions };
+    const all = { ...this.actions, ...this.animalActions, ...this.buildActions, ...this.craftActions };
     const handler = Object.hasOwn(all, action) ? all[action] : undefined;
     if (!handler) throw new GameError(404, 'not_found');
     const { requestId, ...params } = body;
@@ -485,6 +496,31 @@ export class Game {
     },
   };
 
+  private craftActions: Record<string, (playerId: number, p: Params) => object> = {
+    craft: (id, p) => {
+      const { item, qty } = p;
+      const { spots, batch, recipes } = catalog.craft;
+      if (typeof item !== 'string' || !Object.hasOwn(recipes, item)) throw new GameError(400, 'unknown_recipe');
+      if (!Number.isInteger(qty) || (qty as number) < 1 || (qty as number) > batch) throw new GameError(400, 'bad_quantity');
+      const { n } = this.db.prepare('SELECT count(*) AS n FROM crafts WHERE player_id = ?').get(id)!;
+      if (Number(n) >= spots) throw new GameError(409, 'spots_full');
+      const { needs, seconds } = recipes[item];
+      for (const [need, each] of Object.entries(needs)) if (each) this.takeItem(id, need, each * (qty as number));
+      this.db.prepare('INSERT INTO crafts (player_id, item, qty, ready_at) VALUES (?, ?, ?, ?)').run(id, item, qty as number, this.now() + seconds * 1000);
+      return { item, qty };
+    },
+
+    /** Puts everything that is finished into the bag. */
+    take_crafts: (id) => {
+      const done = this.db.prepare('DELETE FROM crafts WHERE player_id = ? AND ready_at <= ? RETURNING item, qty').all(id, this.now());
+      if (done.length === 0) throw new GameError(409, 'nothing_to_collect');
+      const items: Record<string, number> = {};
+      for (const { item, qty } of done) items[String(item)] = (items[String(item)] ?? 0) + Number(qty);
+      for (const [item, qty] of Object.entries(items)) this.addItem(id, item, qty);
+      return { items };
+    },
+  };
+
   private paint(id: number): { roof: string; walls: string } {
     const row = this.db.prepare('SELECT roof, walls FROM house_paint WHERE player_id = ?').get(id);
     return { roof: String(row?.roof ?? catalog.house.roof[0]), walls: String(row?.walls ?? catalog.house.walls[0]) };
@@ -521,10 +557,11 @@ export class Game {
 
   /** Feed and animals can swallow the last coins, so a player with no way to earn gets a few seeds. */
   private helpIfBroke(id: number): number {
-    const { coins, inventory, plantings } = this.state(id);
+    const { coins, inventory, plantings, crafts } = this.state(id);
     const seeds = Object.values(catalog.crops).map((c) => c.seed);
     const canEarn =
       plantings.length > 0 ||
+      crafts.length > 0 ||
       coins >= Math.min(...seeds.map((s) => catalog.items[s].buyPrice ?? Infinity)) ||
       Object.keys(inventory).some((item) => seeds.includes(item) || catalog.items[item].sellPrice !== undefined);
     if (canEarn) return 0;

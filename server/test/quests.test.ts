@@ -57,6 +57,8 @@ test('the guide leads from the first seed to the first egg and pays once per que
   assert.deepEqual(act('feed', { kind: 'chicken' }).done, ['Feed a chicken']);
   clock.t += 600_000;
   assert.deepEqual(act('collect', { kind: 'chicken' }).done, ['Collect an egg']);
+  game.db.prepare("INSERT OR REPLACE INTO inventory VALUES (?, 'tomato', 4)").run(id);
+  assert.deepEqual(act('craft', { item: 'tomato_sauce', qty: 1 }).done, ['Make something']);
   assert.equal(game.state(id).quests.guide, null);
 });
 
@@ -108,7 +110,7 @@ test('every quest in the catalog can be finished', () => {
   const produce = Object.values(catalog.crops).map((c) => c.produce);
   for (const q of [...guide, ...daily]) {
     const allowed = {
-      plant: Object.keys(catalog.crops), harvest: produce, sell: Object.keys(catalog.items), rename: [], visit: [], greet: [],
+      plant: Object.keys(catalog.crops), harvest: produce, sell: Object.keys(catalog.items), craft: Object.keys(catalog.craft.recipes), rename: [], visit: [], greet: [],
       own: Object.keys(catalog.animals), feed: Object.keys(catalog.animals), collect: Object.values(catalog.animals).map((a) => a.produce),
     }[q.event] as string[] | undefined;
     assert.ok(allowed && (!q.of || allowed.includes(q.of)), q.text);
