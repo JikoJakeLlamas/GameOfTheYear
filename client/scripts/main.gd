@@ -29,6 +29,16 @@ const MESSAGES := {
 	"already_linked": "This farm already has an account of that kind.",
 	"guest_farm": "Save your farm first, or it will be lost.",
 	"suspended": "That account is suspended.",
+	"sent": "Friend request sent!",
+	"friends": "You are friends now!",
+	"removed": "Done.",
+	"no_such_code": "No farmer has that code. Check it and try again.",
+	"own_code": "That is your own code. Give it to a friend!",
+	"too_many_requests": "That is a lot of requests. Try again in an hour.",
+	"too_many_friends": "Your friend list is full.",
+	"friend_list_full": "Their friend list is full.",
+	"request_gone": "That request is gone.",
+	"not_friends": "You are not friends any more.",
 	"not_in_town": "Still connecting to the other players. Try again in a moment.",
 	"cannot_save": "Your phone could not save the login. Check free storage.",
 }
@@ -101,11 +111,14 @@ func _ready() -> void:
 		hud.toast("Thank you. We will check that name." if report else "You will not see each other in town."))
 	hud.unhide_chosen.connect(crowd.unhide_all)
 	hud.visit_chosen.connect(crowd.visit)
-	crowd.farm_received.connect(func(their_farm: Variant) -> void:
-		if their_farm == null:
-			hud.toast("That farm is not open for visits right now.")
-		elif place == town and not _travelling:
-			_travel(their_farm))
+	crowd.farm_received.connect(_visit)
+	hud.friend_chosen.connect(crowd.ask_friend)
+	crowd.friend_answered.connect(_explain)
+	crowd.requests_changed.connect(func(count: int) -> void:
+		hud.show_requests(count)
+		hud.toast("Someone wants to be your friend! Look under Social."))
+	hud.social_pressed.connect(_open_friends)
+	hud.friend_action.connect(_friend_action)
 	crowd.changed.connect(_show_crowd)
 	crowd.taken_over.connect(func() -> void: hud.toast("Your farmer is in town on another device."))
 	crowd.signed_out.connect(_ping)
@@ -245,6 +258,40 @@ func _ping() -> void:
 	var reply := await api.ping()
 	if reply.get("error") in ["unauthorized", "suspended"]:
 		_restart()
+	elif reply["ok"]:
+		hud.show_requests(int(reply["data"]["friendRequests"]))
+
+
+func _open_friends() -> void:
+	var reply := await api.friends()
+	if reply["ok"]:
+		hud.open_friends(reply["data"])
+	else:
+		_explain(reply["error"])
+
+
+## path is /add, /accept, /remove or /farm.
+func _friend_action(path: String, body: Dictionary) -> void:
+	if _busy:
+		return
+	_busy = true
+	var reply := await api.friends(path, body)
+	_busy = false
+	if not reply["ok"]:
+		_explain(reply["error"])
+	elif path == "/farm":
+		_visit(reply["data"]["farm"])
+	else:
+		hud.open_friends(reply["data"])
+		_explain(reply["data"]["status"])
+
+
+func _visit(their_farm: Variant) -> void:
+	if their_farm == null:
+		hud.toast("That farm is not open for visits right now.")
+	elif not _travelling:
+		hud.close_modal()
+		_travel(their_farm)
 
 
 ## Reloads the farm from the server, for example after the phone wakes up.
@@ -303,6 +350,7 @@ func _enter(new_state: Dictionary) -> void:
 	camera.make_current()
 	camera.snap()
 	_apply(new_state)
+	_ping()
 
 
 ## Goes through the gate: home and town lead to each other, and a visited farm leads back to town.
@@ -322,15 +370,14 @@ func _travel(their_farm := {}) -> void:
 		crowd.greetings = catalog["greetings"]
 		town.add_child(crowd)
 		add_child(town)
+	place = farm if place == town else town
+	if visited:
+		visited.queue_free()
+		_visited_herd.queue_free()
+		visited = null
+		_visited_herd = null
 	if visiting:
 		place = _build_visited(their_farm)
-	else:
-		place = farm if place == town else town
-		if visited:
-			visited.queue_free()
-			_visited_herd.queue_free()
-			visited = null
-			_visited_herd = null
 	for each: Place in [farm, town] + ([visited] if visited else []):
 		each.visible = each == place
 		each.process_mode = PROCESS_MODE_INHERIT if each == place else PROCESS_MODE_DISABLED
@@ -417,7 +464,7 @@ func perform(action: String, params: Dictionary) -> bool:
 		"paint_house":
 			news = "Your house looks new!"
 		"set_visits":
-			news = "Other players can visit your farm." if result["open"] else "Your farm is closed to visitors."
+			news = {"everyone": "Everyone can visit your farm.", "friends": "Only friends can visit your farm.", "nobody": "Your farm is closed to visitors."}[result["who"]]
 		"rename":
 			news = "Hello, %s!" % result["name"]
 	if result["help"] > 0:

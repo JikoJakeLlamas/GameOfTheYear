@@ -7,6 +7,8 @@ signal said(what: String)  # the server accepted this player's own greeting
 signal taken_over  # the same account entered town on another device
 signal signed_out
 signal quests_changed(finished: Array)
+signal friend_answered(status: String)
+signal requests_changed(count: int)
 signal farm_received(farm: Variant)  # someone's farm to visit, or null when they do not allow it
 
 const ELSEWHERE := 4001
@@ -56,6 +58,10 @@ func say(what: String) -> void:
 ## Both players stop seeing each other. Reporting also tells the owner of the game.
 func hide_player(id: int, report: bool) -> void:
 	_send({"t": "report" if report else "hide", "id": id})
+
+
+func ask_friend(id: int) -> void:
+	_send({"t": "friend", "id": id})
 
 
 func visit(id: int) -> void:
@@ -160,6 +166,12 @@ func _receive(message: Dictionary) -> void:
 		"moves":
 			for move: Array in message["list"]:
 				_move(int(move[0]), Vector3(move[1], 0, move[2]))
+			return
+		"friend":
+			friend_answered.emit(message["status"])
+			return
+		"requests":
+			requests_changed.emit(int(message["count"]))
 			return
 		"farm":
 			farm_received.emit(message["farm"])

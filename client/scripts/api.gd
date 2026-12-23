@@ -35,6 +35,11 @@ func ping() -> Dictionary:
 	return await _send(HTTPClient.METHOD_POST, "/v1/ping", {}, 1)
 
 
+## path is empty for the list, or /add, /accept, /remove or /farm with a body.
+func friends(path := "", body := {}) -> Dictionary:
+	return await _send(HTTPClient.METHOD_GET if path.is_empty() else HTTPClient.METHOD_POST, "/v1/friends" + path, body)
+
+
 ## path is email, facebook, verify, signout or delete.
 func auth(path: String, body := {}) -> Dictionary:
 	if not _ensure_token():

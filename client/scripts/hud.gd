@@ -22,6 +22,9 @@ signal greeting_chosen(what: String)
 signal hide_chosen(id: int, report: bool)
 signal unhide_chosen
 signal visit_chosen(id: int)
+signal friend_chosen(id: int)
+signal social_pressed
+signal friend_action(path: String, body: Dictionary)
 signal seed_changed
 
 const GOLD := Color("#d9b36c")
@@ -32,7 +35,7 @@ const GREEN := Color("#4f9a3c")
 const BLUE := Color("#3778b5")
 const BROWN := Color("#7a5a3c")
 const RED := Color("#a03a2e")
-const LATER: Array[String] = ["craft", "social"]
+const LATER: Array[String] = ["craft"]
 
 var clock := Callable()  # returns server time in ms
 var build_tool := ""  # what a tap builds, "remove", or empty when not building
@@ -45,6 +48,7 @@ var _name: Label
 var _coins: Label
 var _clock: Label
 var _place: Label
+var _badge: Label  # friend requests waiting
 var _tracker: Button
 var _build_bar: HBoxContainer
 var _tracker_text: Label
@@ -311,9 +315,10 @@ func open_account() -> void:
 		for provider: String in account:
 			box.add_child(_label("%s: %s" % [provider.capitalize(), account[provider]], 19))
 	_sign_in_buttons(box, account, open_account)
-	var open: bool = _state["visitsOpen"]
-	box.add_child(_button("Visits", "Farm visits: %s" % ("open to everyone" if open else "closed"), func() -> void:
-		action_requested.emit("set_visits", {"open": not open}), GREEN if open else BROWN))
+	var who: String = _state["visits"]
+	var next: String = {"everyone": "friends", "friends": "nobody", "nobody": "everyone"}[who]
+	box.add_child(_button("Visits", "Farm visits: %s" % {"everyone": "everyone", "friends": "friends only", "nobody": "closed"}[who], func() -> void:
+		action_requested.emit("set_visits", {"who": next}), BROWN if who == "nobody" else GREEN))
 	if not account.is_empty():
 		box.add_child(_button("SignOut", "Sign out", func() -> void: sign_out_pressed.emit(), BLUE))
 	var last := HBoxContainer.new()
@@ -807,9 +812,82 @@ func open_player(id: int, player_name: String) -> void:
 	box.add_child(_button("Visit", "Visit their farm", func() -> void:
 		close_modal()
 		visit_chosen.emit(id), GREEN))
+	box.add_child(_button("AddFriend", "Add friend", func() -> void:
+		close_modal()
+		friend_chosen.emit(id), GREEN))
 	box.add_child(_button("HidePlayer", "Hide this player", choose.bind(false), BLUE))
 	box.add_child(_button("ReportPlayer", "Bad name: report and hide", choose.bind(true), RED))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func show_requests(count: int) -> void:
+	_badge.text = str(count)
+	_badge.visible = count > 0
+
+
+func open_friends(list: Dictionary) -> void:
+	show_requests(list["requests"].size())
+	var box := _open_panel("Friends")
+	var code: String = list["code"]
+	var mine := _label("Your friend code:  %s-%s" % [code.left(4), code.right(4)], 21)
+	mine.name = "FriendCode"
+	box.add_child(mine)
+	box.add_child(_label("Give it only to people you know.", 16))
+	var adding := HBoxContainer.new()
+	adding.add_theme_constant_override("separation", 12)
+	var edit := LineEdit.new()
+	edit.name = "CodeOfFriend"
+	edit.placeholder_text = "Type a friend's code"
+	edit.max_length = 12
+	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	adding.add_child(edit)
+	adding.add_child(_button("AddCode", "Add", func() -> void: friend_action.emit("/add", {"code": edit.text}), GREEN))
+	box.add_child(adding)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(620, 300)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var rows := VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rows.add_theme_constant_override("separation", 10)
+	scroll.add_child(rows)
+	box.add_child(scroll)
+	for request: Dictionary in list["requests"]:
+		var id := int(request["id"])
+		_friend_row(rows, request["name"], "wants to be friends", Color("#ffd873"), [
+			_button("Accept_%d" % id, "Accept", func() -> void: friend_action.emit("/accept", {"id": id}), GREEN),
+			_button("Decline_%d" % id, "No", func() -> void: friend_action.emit("/remove", {"id": id}), BROWN)])
+	for friend: Dictionary in list["friends"]:
+		var id := int(friend["id"])
+		var status: Array = {"town": ["In town", Color("#8fd06b")], "online": ["Playing now", Color("#8fd06b")], "offline": ["Not playing", Color("#b8a88e")]}[friend["status"]]
+		_friend_row(rows, friend["name"], status[0], status[1], [
+			_button("VisitFriend_%d" % id, "Visit", func() -> void: friend_action.emit("/farm", {"id": id}), BLUE),
+			_button("Unfriend_%d" % id, "Remove", func() -> void: _ask_unfriend(id, friend["name"], list), BROWN)])
+	if rows.get_child_count() == 0:
+		rows.add_child(_label("No friends yet. Trade codes with someone you know,\nor tap a player in town and press Add friend.", 18))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func _friend_row(rows: VBoxContainer, title: String, note: String, color: Color, buttons: Array) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var words := VBoxContainer.new()
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.add_theme_constant_override("separation", 0)
+	words.add_child(_label(title, 20))
+	var line := _label(note, 16)
+	line.add_theme_color_override("font_color", color)
+	words.add_child(line)
+	row.add_child(words)
+	for button: Button in buttons:
+		row.add_child(button)
+	rows.add_child(row)
+
+
+func _ask_unfriend(id: int, friend_name: String, list: Dictionary) -> void:
+	var box := _open_panel("Remove %s?" % friend_name)
+	box.add_child(_label("You will no longer be friends. Nobody is told.", 19))
+	box.add_child(_button("UnfriendYes", "Remove friend", func() -> void: friend_action.emit("/remove", {"id": id}), RED))
+	box.add_child(_button("Back", "Keep friend", func() -> void: open_friends.call_deferred(list), GREEN))
 
 
 func open_inventory() -> void:
@@ -1003,11 +1081,18 @@ func _build_sidebar() -> void:
 	panel.add_child(column)
 	for id: String in ["quests", "build", "inventory", "craft", "social"]:
 		var later := id in LATER
-		var press := toast.bind("%s will come in a later version." % id.capitalize()) if later else {"quests": open_quests, "build": open_build, "inventory": open_inventory}[id] as Callable
+		var press := toast.bind("%s will come in a later version." % id.capitalize()) if later else {"quests": open_quests, "build": open_build, "inventory": open_inventory, "social": func() -> void: social_pressed.emit()}[id] as Callable
 		var item := _icon_button(id, id.capitalize(), press, 48)
 		if later:
 			item.modulate = Color(1, 1, 1, 0.5)
 		column.add_child(item)
+		if id == "social":
+			_badge = _label("", 15)
+			_badge.name = "SocialBadge"
+			_badge.position = Vector2(56, 0)
+			_badge.add_theme_stylebox_override("normal", _box(Color("#e2382c"), 12, 1))
+			_badge.visible = false
+			item.add_child(_badge)
 	_play.add_child(panel)
 
 

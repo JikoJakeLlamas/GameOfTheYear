@@ -130,17 +130,34 @@ test('visitors see the farm but nothing private, and only while the owner allows
   assert.deepEqual(farm.decor, [{ x: 6, y: 9, kind: 'fence' }]);
   const later = () => new Promise((r) => setTimeout(r, 1100));
 
-  assert.throws(() => act('set_visits', { open: 'yes' }), { code: 'bad_request' });
-  assert.equal(act('set_visits', { open: false }).state.visitsOpen, false);
+  assert.throws(() => act('set_visits', { who: 'constructor' }), { code: 'bad_request' });
+  assert.equal(act('set_visits', { who: 'nobody' }).state.visits, 'nobody');
   await later();
   a.send({ t: 'visit', id: b.welcome.you });
   assert.equal((await a.next('farm')).farm, null);
-  act('set_visits', { open: true });
+  act('set_visits', { who: 'everyone' });
   b.send({ t: 'hide', id: a.welcome.you });
   await a.next('leave');
   await later();
   a.send({ t: 'visit', id: b.welcome.you });
   assert.equal((await a.next('farm')).farm, null);
+});
+
+test('town: a request reaches the other player, and hiding ends the friendship', async () => {
+  const { visit } = await setup();
+  const [a, b] = [await visit(1), await visit(2)];
+  a.send({ t: 'friend', id: b.welcome.you });
+  assert.equal((await a.next('friend')).status, 'sent');
+  assert.equal((await b.next('requests')).count, 1);
+  b.send({ t: 'friend', id: a.welcome.you });
+  assert.equal((await b.next('friend')).status, 'friends');
+  a.send({ t: 'hide', id: b.welcome.you });
+  await a.next('welcome');
+  a.send({ t: 'unhide' });
+  const { people } = await a.next('welcome');
+  // Friends again would answer 'friends', so the friendship is really gone.
+  a.send({ t: 'friend', id: people[0].id });
+  assert.equal((await a.next('friend')).status, 'sent');
 });
 
 test('suspended and erased players leave the town', async () => {

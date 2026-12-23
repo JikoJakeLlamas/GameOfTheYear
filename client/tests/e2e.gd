@@ -1,5 +1,5 @@
 extends Node
-## Plays through real input against server/test/e2e-server.ts. --scenario= picks farming, camera, animals, account, town, crowd or build.
+## Plays through real input against server/test/e2e-server.ts. --scenario= picks farming, camera, animals, account, town, crowd, build or friends.
 
 const MainScene := preload("res://main.tscn")
 var game: Game
@@ -46,6 +46,8 @@ func _ready() -> void:
 		await run_crowd()
 	elif scenario == "build":
 		await run_build()
+	elif scenario == "friends":
+		await run_friends()
 	else:
 		await run_farming()
 	DirAccess.remove_absolute(token_file)
@@ -257,8 +259,8 @@ func run_account() -> void:
 	await game.perform("buy", {"item": "tomato_seed", "qty": 2})
 	await press(find("Account"))
 	await press(find("Visits"))
-	await until(func() -> bool: return not game.state["visitsOpen"])
-	check((find("Visits") as Button).text == "Farm visits: closed", "players can close their farm to visitors")
+	await until(func() -> bool: return game.state["visits"] == "friends")
+	check((find("Visits") as Button).text == "Farm visits: friends only", "players choose who may visit")
 	await shot("14-guest-account")
 	await press(find("Email"))
 	(find("EmailEdit") as LineEdit).text = "tala@example.com"
@@ -442,10 +444,17 @@ func run_crowd() -> void:
 	await press(find("Town"))
 	await until(func() -> bool: return game.place == game.town and game.visited == null and game.crowd._people.size() == 1 and not game.hud._cover.visible)
 	check(true, "the gate leads back to town")
-	await visitor_acts({"action": "set_visits", "open": false})
+	await visitor_acts({"action": "set_visits", "who": "friends"})
 	await visit_kiko()
 	await until(func() -> bool: return game.hud._toast.text.begins_with("That farm is not open"))
-	check(game.place == game.town, "a closed farm cannot be visited")
+	check(game.place == game.town, "strangers cannot visit a friends-only farm")
+	kiko = game.crowd._people.values()[0]
+	await click(game.camera.unproject_position(kiko.position + Vector3(0, 0.9, 0)))
+	await until(func() -> bool: return find("AddFriend") != null)
+	await press(find("AddFriend"))
+	await until(func() -> bool: return game.hud._toast.text == "Friend request sent!")
+	heard = (await call_test("heard"))["heard"]
+	check(heard.any(func(m: Dictionary) -> bool: return m["t"] == "requests"), "a friend request from town arrives")
 
 	await press(find("Farm"))
 	await until(func() -> bool: return game.place == game.farm and not game.hud._cover.visible)
@@ -513,6 +522,58 @@ func run_build() -> void:
 	await shot("52-new-house")
 	await restart()
 	check(game.farm.decor.size() == 16 and game.state["house"]["roof"] == "#4a6d9c", "everything is still there after a restart")
+
+
+func run_friends() -> void:
+	await call_test("visitor")
+	await press(find("Social"))
+	await until(func() -> bool: return find("FriendCode") != null)
+	var code: String = (find("FriendCode") as Label).text.right(9)
+	await press(find("Close"))
+	await visitor_calls("friends/add", {"code": code})
+	await game._ping()
+	check(find("SocialBadge").visible, "a waiting request shows on the Social button")
+	await press(find("Social"))
+	await until(func() -> bool: return find("Accept_*") != null)
+	await shot("70-request")
+	await press(find("Accept_*"))
+	await until(func() -> bool: return find("VisitFriend_*") != null)
+	check(not find("SocialBadge").visible, "accepting clears the number")
+	await shot("71-friends")
+	await visitor_acts({"action": "set_visits", "who": "friends"})
+	await press(find("VisitFriend_*"))
+	await until(func() -> bool: return game.place == game.visited and not game.hud._cover.visible)
+	check(game.hud._place.text == "Kiko's farm", "friends can visit straight from home")
+	# From one farm right on to the next.
+	var first := game.visited.get_instance_id()
+	await press(find("Social"))
+	await until(func() -> bool: return find("VisitFriend_*") != null)
+	await press(find("VisitFriend_*"))
+	await until(func() -> bool: return not is_instance_id_valid(first) and not game.hud._cover.visible)
+	check(game.place == game.visited, "a visit can lead to another visit")
+
+	await press(find("Social"))
+	await until(func() -> bool: return find("Unfriend_*") != null)
+	await press(find("Unfriend_*"))
+	await press(find("UnfriendYes"))
+	await until(func() -> bool: return find("CodeOfFriend") != null and find("VisitFriend_*") == null)
+	(find("CodeOfFriend") as LineEdit).text = "WRONG"
+	await press(find("AddCode"))
+	await until(func() -> bool: return game.hud._toast.text.begins_with("No farmer has that code"))
+	(find("CodeOfFriend") as LineEdit).text = (await visitor_calls("friends"))["code"]
+	await press(find("AddCode"))
+	await until(func() -> bool: return game.hud._toast.text == "Friend request sent!")
+	var waiting: Array = (await visitor_calls("friends"))["requests"]
+	check(waiting.size() == 1 and waiting[0]["name"] == "Tester", "a code sends a request")
+	await visitor_calls("friends/accept", {"id": int(waiting[0]["id"])})
+	await press(find("Close"))
+	await press(find("Social"))
+	await until(func() -> bool: return find("VisitFriend_*") != null)
+	check(true, "the new friend is on the list")
+
+
+func visitor_calls(path: String, body := {}) -> Dictionary:
+	return await call_test("visitor-calls?path=" + path.uri_encode() + ("" if body.is_empty() else "&body=" + JSON.stringify(body).uri_encode()))
 
 
 func visit_kiko() -> void:

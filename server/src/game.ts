@@ -145,6 +145,8 @@ CREATE TABLE IF NOT EXISTS reports (
 CREATE INDEX IF NOT EXISTS reports_by_player ON reports (player_id);`;
 
 const FEED = 'feed';
+/** Who may visit a farm, as stored in players.visits_open. */
+const VISITS = ['nobody', 'everyone', 'friends'];
 const validName = (value: unknown) => {
   const name = typeof value === 'string' ? value.trim() : '';
   if (!/^[\p{L}\p{N} _-]{2,16}$/u.test(name)) throw new GameError(400, 'bad_name');
@@ -161,6 +163,8 @@ export function validToken(token: unknown): string {
 export class Game {
   readonly db: DatabaseSync;
   readonly now: () => number;
+  /** Lets other parts erase what they store about a player. */
+  readonly beforeDelete: ((playerId: number) => void)[] = [];
   private quests: Quests;
 
   constructor(dbPath: string, now: () => number = Date.now) {
@@ -234,6 +238,7 @@ export class Game {
   /** Erases a player and everything stored about them. Cannot be undone. */
   deletePlayer(id: number) {
     this.transaction(() => {
+      for (const erase of this.beforeDelete) erase(id);
       for (const table of ['decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
@@ -300,7 +305,7 @@ export class Game {
       quests: this.quests.state(playerId),
       decor: this.db.prepare('SELECT x, y, kind FROM decor WHERE player_id = ? ORDER BY y, x').all(playerId).map((r) => ({ ...r })),
       house: this.paint(playerId),
-      visitsOpen: p.visits_open === 1,
+      visits: VISITS[Number(p.visits_open)]!,
     };
   }
 
@@ -429,10 +434,10 @@ export class Game {
     },
   };
 
-  /** What visitors may see. No coins, bag, account or quests. Null when the owner does not want visits. */
-  publicFarm(playerId: number) {
-    const { name, plantings, animals, decor, house, visitsOpen } = this.state(playerId);
-    return visitsOpen ? { name, plantings, animals, decor, house } : null;
+  /** What visitors may see. No coins, bag, account or quests. Null when the owner does not want this visitor. */
+  publicFarm(playerId: number, toFriend: boolean) {
+    const { name, plantings, animals, decor, house, visits } = this.state(playerId);
+    return visits === 'everyone' || (visits === 'friends' && toFriend) ? { name, plantings, animals, decor, house } : null;
   }
 
   private buildActions: Record<string, (playerId: number, p: Params) => object> = {
@@ -460,9 +465,10 @@ export class Game {
     },
 
     set_visits: (id, p) => {
-      if (typeof p.open !== 'boolean') throw new GameError(400, 'bad_request');
-      this.db.prepare('UPDATE players SET visits_open = ? WHERE id = ?').run(p.open ? 1 : 0, id);
-      return { open: p.open };
+      const { who } = p;
+      if (typeof who !== 'string' || !VISITS.includes(who)) throw new GameError(400, 'bad_request');
+      this.db.prepare('UPDATE players SET visits_open = ? WHERE id = ?').run(VISITS.indexOf(who), id);
+      return { who };
     },
 
     paint_house: (id, p) => {

@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
+import type { Friends } from './friends.ts';
 import { catalog, type Game, GameError } from './game.ts';
 
 /** Room for one copy of the town. When all are full, the next player opens a new copy. */
@@ -41,20 +42,32 @@ type Person = {
  */
 export class Town {
   private game: Game;
+  private friends: Friends;
   private sockets = new WebSocketServer({ noServer: true, maxPayload: 512, perMessageDeflate: false });
   private rooms: Room[] = [];
   private byPlayer = new Map<number, Person>();
   private nextId = 1;
   private timers: NodeJS.Timeout[];
 
-  constructor(game: Game) {
+  constructor(game: Game, friends: Friends) {
     this.game = game;
+    this.friends = friends;
     this.timers = [setInterval(() => this.tick(), TICK_MS), setInterval(() => this.check(), CHECK_MS)];
     for (const t of this.timers) t.unref();
   }
 
   get size() {
     return this.byPlayer.size;
+  }
+
+  has(playerId: number) {
+    return this.byPlayer.has(playerId);
+  }
+
+  /** Shows a new friend request at once if that player is in town. Otherwise the next check-in brings it. */
+  tellAsked(playerId: number | undefined) {
+    const person = playerId !== undefined && this.byPlayer.get(playerId);
+    if (person) this.send(person, { t: 'requests', count: this.friends.waiting(person.player) });
   }
 
   close() {
@@ -151,7 +164,18 @@ export class Town {
       if (person.visitedAt && now - person.visitedAt < VISIT_EVERY_MS) return;
       person.visitedAt = now;
       const owner = this.others(person).find((p) => p.id === m.id);
-      this.send(person, { t: 'farm', farm: owner ? this.game.publicFarm(owner.player) : null });
+      this.send(person, { t: 'farm', farm: owner ? this.game.publicFarm(owner.player, this.friends.areFriends(person.player, owner.player)) : null });
+    } else if (m.t === 'friend') {
+      const other = this.others(person).find((p) => p.id === m.id);
+      if (!other) return;
+      try {
+        const { status, asked } = this.friends.ask(person.player, other.player);
+        this.send(person, { t: 'friend', status });
+        this.tellAsked(asked);
+      } catch (e) {
+        if (!(e instanceof GameError)) throw e;
+        this.send(person, { t: 'friend', status: e.code });
+      }
     } else if (m.t === 'hide' || m.t === 'report') {
       const target = this.others(person).find((p) => p.id === m.id);
       if (!target) return;
@@ -160,6 +184,7 @@ export class Town {
           .prepare('INSERT INTO reports (reporter_id, player_id, name, at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET name = excluded.name, at = excluded.at')
           .run(person.player, target.player, target.name, this.game.now());
       this.game.db.prepare('INSERT OR IGNORE INTO hidden_players (player_id, hidden_id) VALUES (?, ?)').run(person.player, target.player);
+      this.friends.forget(person.player, target.player);
       this.send(target, { t: 'leave', id: person.id });
       this.welcome(person);
     } else if (m.t === 'unhide') {

@@ -155,7 +155,7 @@ test('logins from before accounts existed keep working, and stay signed out afte
     db.close();
     game = new Game(file, () => 2000);
     game.authenticate(PHONE);
-    assert.equal(game.state(1).visitsOpen, true);
+    assert.equal(game.state(1).visits, 'everyone');
     game.db.exec('DELETE FROM sessions');
     game.close();
     game = new Game(file, () => 3000);

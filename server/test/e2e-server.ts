@@ -53,6 +53,13 @@ for (const port of ports) {
       visitor!.send(url.searchParams.get('message')!);
       return res.end('{}');
     }
+    if (url.pathname === '/test/visitor-calls') {
+      const body = url.searchParams.get('body');
+      fetch(`${publicUrl}/v1/${url.searchParams.get('path')}`, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${'e'.repeat(64)}` }, ...(body ? { body } : {}) })
+        .then((r) => r.text())
+        .then((text) => res.end(text));
+      return;
+    }
     if (url.pathname === '/test/visitor-acts') {
       const { action, ...body } = JSON.parse(url.searchParams.get('body')!);
       game.act(game.authenticate('e'.repeat(64)), action, body);

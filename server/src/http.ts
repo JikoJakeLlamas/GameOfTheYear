@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { Accounts } from './accounts.ts';
 import { Admin } from './admin.ts';
 import type { Facebook } from './facebook.ts';
+import { Friends } from './friends.ts';
 import { catalog, GameError, type Game } from './game.ts';
 import { createMailer, type Mailer } from './mailer.ts';
 import { Town } from './town.ts';
@@ -59,7 +60,8 @@ const browserPage = (title: string, body: string) => `<!DOCTYPE html><html lang=
 export function createApp(game: Game, services: Services = {}) {
   const accounts = new Accounts(game, services.mailer ?? createMailer(undefined, undefined), services.facebook ?? null);
   const admin = new Admin(game);
-  const town = new Town(game);
+  const friends = new Friends(game);
+  const town = new Town(game, friends);
   const buckets = new Map<string, { left: number; at: number }>();
 
   function limit(ip: string) {
@@ -117,6 +119,22 @@ export function createApp(game: Game, services: Services = {}) {
     throw new GameError(404, 'not_found');
   }
 
+  async function friendsApi(req: IncomingMessage, playerId: number, path: string): Promise<unknown> {
+    const list = () => friends.list(playerId, (id) => town.has(id));
+    if (req.method === 'GET' && path === '') return list();
+    if (req.method !== 'POST') throw new GameError(404, 'not_found');
+    const body = await readJson(req);
+    if (path === '/add') {
+      const { status, asked } = friends.addByCode(playerId, body);
+      town.tellAsked(asked);
+      return { status, ...list() };
+    }
+    if (path === '/accept') return { ...friends.accept(playerId, body), ...list() };
+    if (path === '/remove') return { ...friends.remove(playerId, body), ...list() };
+    if (path === '/farm') return friends.farm(playerId, body);
+    throw new GameError(404, 'not_found');
+  }
+
   async function route(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
     const ip = address(req);
     limit(ip);
@@ -143,7 +161,8 @@ export function createApp(game: Game, services: Services = {}) {
     if (is('GET', '/v1/catalog')) return catalog;
     if (is('GET', '/v1/auth/config')) return accounts.config();
     if (is('GET', '/v1/state')) return game.state(game.authenticate(token));
-    if (is('POST', '/v1/ping')) return { player: game.authenticate(token) };
+    if (is('POST', '/v1/ping')) return { friendRequests: friends.waiting(game.authenticate(token)) };
+    if (path === '/v1/friends' || path.startsWith('/v1/friends/')) return friendsApi(req, game.authenticate(token), path.slice('/v1/friends'.length));
     if (is('POST', '/v1/register')) return game.register(token, await readJson(req));
     if (is('POST', '/v1/auth/email')) return accounts.requestEmailCode(token, await readJson(req), ip);
     if (is('POST', '/v1/auth/facebook')) return accounts.startFacebook(token);

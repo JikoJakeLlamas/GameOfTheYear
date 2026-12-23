@@ -11,7 +11,7 @@ const shots = process.argv[2];
 // camera and town measure the top frame rate, which starves any other window.
 const batches = [
   { farming: 8799, animals: 8801, crowd: 8804 },
-  { account: 8802, build: 8805 },
+  { account: 8802, build: 8805, friends: 8806 },
   { camera: 8800, town: 8803 },
 ];
 spawnSync(godot, ['--headless', '--path', client, '--import'], { stdio: 'ignore', timeout: 60_000 });
