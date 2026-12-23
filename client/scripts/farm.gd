@@ -2,6 +2,7 @@ class_name Farm
 extends Place
 ## The player's plot: crops, walkable tiles and paths. Never decides game outcomes.
 
+const YOUNG_FROM := 0.3  # a sapling is a young tree after this part of its growing
 const STAGE_STARTS: Array[float] = [0.0, 0.1, 0.45, 1.0]  # seed, sprout, growing, mature
 
 var size := 20
@@ -9,6 +10,9 @@ var house: Rect2i
 var market: Rect2i
 var plantings: Array = []
 var decor := {}  # tile -> kind
+var trees := {}  # tile -> what the server says about the tree
+var _tree_layers := {}  # kind -> one MultiMesh per stage
+var _trees_drawn := ""
 var _solid_kinds := {}
 var _scenery: Scenery
 var _paint := ""
@@ -52,6 +56,17 @@ func build(catalog: Dictionary) -> void:
 			layer.material_override = MeshKit.windy(0.1, 0.17)
 			add_child(layer)
 			_layers[crop].append(layer.multimesh)
+	_solid_kinds["tree"] = true
+	for kind: String in catalog["trees"]:
+		_tree_layers[kind] = []
+		for mesh in TreeModels.stages(kind):
+			var layer := MultiMeshInstance3D.new()
+			layer.multimesh = MultiMesh.new()
+			layer.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+			layer.multimesh.mesh = mesh
+			layer.material_override = MeshKit.windy(0.05, 0.6)
+			add_child(layer)
+			_tree_layers[kind].append(layer.multimesh)
 	_overlay = _sheet(Vector2(size, size), Color(1, 1, 1, 0.35))
 	_overlay.position = Vector3(size / 2.0, 0.03, size / 2.0)
 	var line := Image.create(48, 48, true, Image.FORMAT_RGBA8)
@@ -79,6 +94,8 @@ func map_patches() -> Array:
 		patches.append([Rect2(Scenery.PENS[kind]), Color("#b98d57")])
 	for p: Dictionary in plantings:
 		patches.append([Rect2(p["x"], p["y"], 1, 1), Color("#7b4b2a")])
+	for tile: Vector2i in trees:
+		patches.append([Rect2(tile, Vector2.ONE), Color("#2f6b28")])
 	return patches
 
 
@@ -149,11 +166,76 @@ func set_decor(list: Array) -> void:
 			multi.set_instance_transform(i, Transform3D(Basis(Vector3.UP, spot[1] * PI / 2.0), spot[0]) if spot is Array else Transform3D(Basis.IDENTITY, spot))
 
 
+func set_trees(list: Array) -> void:
+	var fresh := {}
+	for t: Dictionary in list:
+		fresh[Vector2i(int(t["x"]), int(t["y"]))] = t
+	for tile: Vector2i in trees:
+		if not fresh.has(tile):
+			_grid.set_point_solid(tile, false)
+	for tile: Vector2i in fresh:
+		_grid.set_point_solid(tile, true)
+	trees = fresh
+
+
+## The tree under a tap, or (-1, -1).
+func tree_under(from: Vector3, direction: Vector3) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	var best_distance := INF
+	for tile: Vector2i in trees:
+		var bounds := AABB(center(tile) + Vector3(-0.5, 0, -0.5), Vector3(1.0, 1.7, 1.0))
+		var hit: Variant = bounds.intersects_ray(from, direction)
+		if hit != null and from.distance_to(hit) < best_distance:
+			best = tile
+			best_distance = from.distance_to(hit)
+	return best
+
+
+## The shortest way to stand next to a tile. Empty when there is none, or when already there.
+func path_beside(from: Vector3, tile: Vector2i) -> PackedVector3Array:
+	var best := PackedVector3Array()
+	for step: Vector2i in [Vector2i.DOWN, Vector2i.RIGHT, Vector2i.LEFT, Vector2i.UP]:
+		if tile_at(from) == tile + step:
+			return PackedVector3Array()
+		if is_open(tile + step):
+			var way := path(from, tile + step)
+			if not way.is_empty() and (best.is_empty() or way.size() < best.size()):
+				best = way
+	return best
+
+
+## 0 sapling, 1 young, 2 grown, 3 with fruit.
+func tree_stage(tree: Dictionary, now_ms: float) -> int:
+	if now_ms >= tree["readyAt"]:
+		return 3
+	if now_ms >= tree["grownAt"]:
+		return 2
+	return 1 if (now_ms - tree["plantedAt"]) / (tree["grownAt"] - tree["plantedAt"]) >= YOUNG_FROM else 0
+
+
+func _draw_trees(now_ms: float) -> void:
+	var places := {}
+	for kind: String in _tree_layers:
+		places[kind] = [[], [], [], []]
+	for tile: Vector2i in trees:
+		if places.has(trees[tile]["kind"]):
+			places[trees[tile]["kind"]][tree_stage(trees[tile], now_ms)].append(tile)
+	if str(places) == _trees_drawn:
+		return
+	_trees_drawn = str(places)
+	for kind: String in _tree_layers:
+		for stage in 4:
+			var multi: MultiMesh = _tree_layers[kind][stage]
+			multi.instance_count = places[kind][stage].size()
+			for i in multi.instance_count:
+				multi.set_instance_transform(i, Transform3D(Basis.IDENTITY, center(places[kind][stage][i])))
+
+
 ## Why nothing can be built here, as an error name, or empty when it can.
 func why_not_build(kind: String, tile: Vector2i, player_tile: Vector2i) -> String:
 	if not Rect2i(0, 0, size, size).has_point(tile) or house.has_point(tile) or market.has_point(tile):
 		return "outside_field"
-	if decor.has(tile) or not planting_at(tile).is_empty():
+	if decor.has(tile) or trees.has(tile) or not planting_at(tile).is_empty():
 		return "tile_occupied"
 	if not _solid_kinds[kind]:
 		return ""
@@ -179,12 +261,15 @@ func _reachable() -> int:
 	return seen.size()
 
 
-## Nearest ripe crop, or (-1, -1).
+## Nearest ripe crop or fruit, or (-1, -1).
 func nearest_ripe(from: Vector3, now_ms: float) -> Vector2i:
 	var tiles: Array[Vector2i] = []
 	for p: Dictionary in plantings:
 		if now_ms >= p["readyAt"]:
 			tiles.append(Vector2i(int(p["x"]), int(p["y"])))
+	for tile: Vector2i in trees:
+		if now_ms >= trees[tile]["readyAt"]:
+			tiles.append(tile)
 	return _nearest(from, tiles)
 
 
@@ -224,6 +309,7 @@ func stage_of(planting: Dictionary, now_ms: float) -> int:
 
 ## Redraws only when a crop appears, disappears or changes stage.
 func refresh(now_ms: float) -> void:
+	_draw_trees(now_ms)
 	var places := {}
 	for crop: String in _layers:
 		places[crop] = [[], [], [], []]

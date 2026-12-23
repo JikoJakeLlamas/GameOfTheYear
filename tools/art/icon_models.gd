@@ -3,7 +3,8 @@ extends RefCounted
 
 const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "leche_flan", "scarf", "sunny", "cloudy", "rain", "storm", "moon", "energy",
 		"coffee", "pandesal", "halo_halo", "pancit", "adobo", "sinigang",
-		"grilled_fish", "okoy", "bait", "tilapia", "bangus", "hito", "hipon", "golden_fish", "fish"]
+		"grilled_fish", "okoy", "bait", "tilapia", "bangus", "hito", "hipon", "golden_fish", "fish",
+		"calamansi", "banana", "coconut", "mango", "calamansi_juice", "banana_cue", "buko_pie", "mango_shake"]
 const PLATE := Color("#eef1f4")
 
 
@@ -172,6 +173,64 @@ static func mesh(part: String) -> ArrayMesh:
 				for i in 5:
 					kit.box(Vector3(spot[0] + cos(i * 2.4) * 0.16, spot[1] + 0.08, spot[2] + sin(i * 2.4) * 0.13), Vector3(0.22, 0.04, 0.05), Color("#f08a2c") if i % 2 else Color("#8fbf4a"), Vector3(0, i * 1.3, 0))
 				kit.ball(Vector3(spot[0], spot[1] + 0.11, spot[2]), Vector3(0.26, 0.12, 0.14), Color("#f58a68"), 8)
+		"calamansi_sapling":
+			_potted(kit, Color("#a6d32f"))
+		"banana_sapling":
+			_potted(kit, Color("#ffd93c"))
+		"coconut_sapling":
+			_potted(kit, Color("#7a4d28"))
+		"mango_sapling":
+			_potted(kit, Color("#ffa02e"))
+		"calamansi":
+			for spot: Array in [[-0.22, 0.24, 0.1], [0.24, 0.24, 0.06], [0.0, 0.56, 0.0]]:
+				kit.ball(Vector3(spot[0], spot[1], spot[2]), Vector3(0.46, 0.44, 0.46), Color("#8dc63a") if spot[0] != 0.0 else Color("#b5d63c"), 16)
+			for side: float in [-1.0, 1.0]:
+				kit.ball(Vector3(side * 0.16, 0.82, 0.02), Vector3(0.32, 0.06, 0.17), Color("#3f8a2f"), 8)
+		"banana":
+			for bunch in 3:
+				for i in 8:
+					var along := i / 7.0
+					var angle := lerpf(PI + 0.25, TAU - 0.35, along)
+					var fat := 0.09 + 0.12 * sin(PI * clampf(along, 0.08, 0.92))
+					kit.ball(Vector3(cos(angle) * 0.46 + 0.02, 0.62 + sin(angle) * 0.4 + bunch * 0.13, 0.16 - bunch * 0.14), Vector3(fat * 1.5, fat * 1.2, fat * 1.2), Color("#ffd93c").darkened(0.07 * bunch) if i > 0 and i < 7 else Color("#7a5a2a"), 10)
+		"coconut":
+			kit.ball(Vector3(-0.16, 0.36, -0.12), Vector3.ONE * 0.7, Color("#7a4d28"), 16)
+			for spot: Array in [[-0.24, 0.52], [-0.08, 0.54], [-0.16, 0.42]]:
+				kit.ball(Vector3(spot[0], spot[1], 0.2), Vector3(0.08, 0.08, 0.04), Color("#3a2212"), 8)
+			kit.ball(Vector3(0.3, 0.24, 0.22), Vector3(0.56, 0.48, 0.5), Color("#6b4222"), 14)
+			kit.ball(Vector3(0.3, 0.4, 0.26), Vector3(0.5, 0.2, 0.44), Color("#fffdf4"), 14)
+			kit.ball(Vector3(0.3, 0.46, 0.27), Vector3(0.34, 0.12, 0.3), Color("#dfe9ea"), 12)
+		"mango":
+			kit.ball(Vector3(-0.12, 0.4, 0), Vector3(0.6, 0.76, 0.5), Color("#ffb52e"), 18)
+			kit.ball(Vector3(-0.2, 0.52, 0.04), Vector3(0.44, 0.48, 0.44), Color("#f58a3a"), 14)
+			kit.ball(Vector3(0.28, 0.28, 0.18), Vector3(0.5, 0.52, 0.38), Color("#ffc83c"), 16)
+			kit.tube(Vector3(-0.12, 0.8, 0), 0.03, 0.03, 0.14, Color("#6b4222"))
+			kit.ball(Vector3(0.08, 0.84, 0), Vector3(0.4, 0.06, 0.17), Color("#3f8a2f"), 8)
+		"calamansi_juice":
+			_glass(kit, Color("#d9e86a"), Color("#eef5a8"))
+			kit.ball(Vector3(0.26, 0.86, 0.1), Vector3(0.3, 0.3, 0.09), Color("#8dc63a"), 14)
+			kit.ball(Vector3(0.26, 0.86, 0.14), Vector3(0.22, 0.22, 0.06), Color("#f4f7c0"), 12)
+		"mango_shake":
+			_glass(kit, Color("#ffb52e"), Color("#ffd27a"))
+			kit.ball(Vector3(-0.02, 0.9, 0), Vector3(0.5, 0.26, 0.5), Color("#fff7e6"), 12)
+			for x: float in [-0.12, 0.06]:
+				kit.box(Vector3(x, 1.02, 0.1), Vector3(0.13, 0.12, 0.12), Color("#ffa02e"), Vector3(0.3, x * 5.0, 0.2))
+		"banana_cue":
+			kit.tube(Vector3(0, 0.05, 0), 0.6, 0.72, 0.08, PLATE)
+			for z: float in [-0.14, 0.16]:
+				kit.box(Vector3(0.02, 0.26, z), Vector3(1.25, 0.04, 0.04), Color("#d9b47a"), Vector3(0, 0, 0.12))
+				for i in 3:
+					kit.ball(Vector3(-0.3 + i * 0.3, 0.23 + i * 0.035, z), Vector3(0.29, 0.25, 0.24), Color("#b8641c"), 12)
+					kit.ball(Vector3(-0.32 + i * 0.3, 0.3 + i * 0.035, z + 0.03), Vector3(0.18, 0.12, 0.14), Color("#e8a040"), 8)
+		"buko_pie":
+			kit.tube(Vector3(0, 0.05, 0), 0.6, 0.72, 0.08, PLATE)
+			kit.tube(Vector3(0, 0.2, 0), 0.48, 0.56, 0.24, Color("#c98432"))
+			kit.tube(Vector3(0, 0.34, 0), 0.54, 0.5, 0.07, Color("#eebf6c"))
+			for i in 14:
+				var angle := TAU * i / 14.0
+				kit.ball(Vector3(cos(angle) * 0.53, 0.35, sin(angle) * 0.53), Vector3(0.2, 0.12, 0.2), Color("#dca050"), 7)
+			for turn: float in [0.5, 1.55, 2.6]:
+				kit.box(Vector3(0, 0.385, 0), Vector3(0.6, 0.02, 0.05), Color("#a86a24"), Vector3(0, turn, 0))
 		"rain", "storm":
 			_cloud(kit, 0.62, Color("#a9b8c8") if part == "rain" else Color("#77839a"))
 			for x: float in [-0.3, 0.0, 0.3]:
@@ -182,6 +241,24 @@ static func mesh(part: String) -> ArrayMesh:
 				kit.box(Vector3(-0.02, 0.06, 0.2), Vector3(0.11, 0.3, 0.06), Color("#ffd23c"), Vector3(0, 0, -0.45))
 				kit.box(Vector3(0.01, 0.16, 0.2), Vector3(0.24, 0.08, 0.06), Color("#ffd23c"))
 	return kit.build()
+
+
+## A young tree in a pot. The band shows which fruit it will give.
+static func _potted(kit: MeshKit, fruit: Color) -> void:
+	kit.tube(Vector3(0, 0.2, 0), 0.24, 0.34, 0.38, Color("#b8603a"))
+	kit.tube(Vector3(0, 0.36, 0), 0.38, 0.38, 0.1, fruit)
+	kit.tube(Vector3(0, 0.42, 0), 0.32, 0.32, 0.02, Color("#5a3a20"))
+	kit.tube(Vector3(0, 0.64, 0), 0.04, 0.03, 0.46, Color("#7a5230"))
+	for i in 6:
+		var angle := i * 2.4
+		kit.ball(Vector3(cos(angle) * 0.18, 0.68 + i * 0.07, sin(angle) * 0.14), Vector3(0.34, 0.12, 0.22), Color("#79c043") if i % 2 else Color("#4c9a35"), 8)
+
+
+static func _glass(kit: MeshKit, drink: Color, top: Color) -> void:
+	kit.tube(Vector3(0, 0.05, 0), 0.28, 0.26, 0.06, PLATE)
+	kit.tube(Vector3(0, 0.45, 0), 0.25, 0.36, 0.76, drink)
+	kit.tube(Vector3(0, 0.84, 0), 0.36, 0.36, 0.03, top)
+	kit.tube(Vector3(-0.16, 1.02, -0.05), 0.03, 0.03, 0.5, Color("#e2574c"))
 
 
 ## Seen from the side, looking right.

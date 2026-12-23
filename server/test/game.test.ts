@@ -323,6 +323,44 @@ test('fishing: what bites depends on the time and the weather', () => {
   for (const item of Object.keys(catalog.fishing.fish)) assert.ok(catalog.items[item].sellPrice, item);
 });
 
+test('fruit trees grow once, then give fruit again and again', () => {
+  const { clock, act, game, id } = setup();
+  const { growSeconds, regrowSeconds } = catalog.trees.calamansi;
+  const at = { x: 8, y: 9 };
+  assert.throws(() => act('plant_tree', { ...at, kind: 'calamansi' }), code('not_enough_items'));
+  game.db.exec('UPDATE players SET coins = 5000');
+  act('buy', { item: 'calamansi_sapling', qty: 20 });
+  for (const kind of ['oak', 'constructor', null]) assert.throws(() => act('plant_tree', { ...at, kind }), code('unknown_tree'));
+  assert.throws(() => act('plant_tree', { x: 2, y: 1, kind: 'calamansi' }), code('bad_tile'));
+  act('plant_tree', { ...at, kind: 'calamansi' });
+  // Nothing else fits on that tile, and a tree does not fit on other things.
+  assert.throws(() => act('plant', { ...at, crop: 'tomato' }), code('tile_occupied'));
+  assert.throws(() => act('place_decor', { ...at, kind: 'fence' }), code('tile_occupied'));
+  act('plant', { x: 9, y: 9, crop: 'tomato' });
+  assert.throws(() => act('plant_tree', { x: 9, y: 9, kind: 'calamansi' }), code('tile_occupied'));
+
+  clock.t += growSeconds * 1000 - 1;
+  assert.throws(() => act('pick', at), code('not_ready'));
+  clock.t += 1;
+  const request = rid();
+  act('pick', at, request);
+  assert.equal(act('pick', at, request).state.inventory.calamansi, 5);
+  assert.throws(() => act('pick', at), code('not_ready'));
+  // Waiting longer does not pile up fruit.
+  clock.t += regrowSeconds * 5000;
+  assert.equal(act('pick', at).state.inventory.calamansi, 10);
+  assert.throws(() => act('pick', at), code('not_ready'));
+  assert.throws(() => act('pick', { x: 1, y: 9 }), code('nothing_here'));
+
+  assert.equal(act('remove_tree', at).state.inventory.calamansi_sapling, 20);
+  assert.throws(() => act('remove_tree', at), code('nothing_here'));
+  for (let i = 0; i < catalog.maxTrees; i++) act('plant_tree', { x: i, y: 12, kind: 'calamansi' });
+  assert.throws(() => act('plant_tree', { x: 15, y: 12, kind: 'calamansi' }), code('too_many_trees'));
+  assert.equal(game.publicFarm(id, true)!.trees.length, catalog.maxTrees);
+  game.deletePlayer(id);
+  assert.equal(game.db.prepare('SELECT count(*) AS n FROM trees').get()!.n, 0);
+});
+
 test('everything made is worth more than what goes in', () => {
   for (const [item, { needs }] of Object.entries(catalog.craft.recipes)) {
     const cost = Object.entries(needs).reduce((sum, [need, qty]) => sum + catalog.items[need].sellPrice! * qty!, 0);

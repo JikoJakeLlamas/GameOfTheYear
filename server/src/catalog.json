@@ -22,6 +22,18 @@
     "scarf": { "name": "Scarf", "sellPrice": 90 },
     "grilled_fish": { "name": "Grilled tilapia", "sellPrice": 22 },
     "okoy": { "name": "Okoy", "sellPrice": 38 },
+    "calamansi_juice": { "name": "Calamansi juice", "sellPrice": 24 },
+    "banana_cue": { "name": "Banana cue", "sellPrice": 20 },
+    "buko_pie": { "name": "Buko pie", "sellPrice": 46 },
+    "mango_shake": { "name": "Mango shake", "sellPrice": 72 },
+    "calamansi_sapling": { "name": "Calamansi sapling", "buyPrice": 60 },
+    "calamansi": { "name": "Calamansi", "sellPrice": 3 },
+    "banana_sapling": { "name": "Banana sapling", "buyPrice": 100 },
+    "banana": { "name": "Banana", "sellPrice": 4 },
+    "coconut_sapling": { "name": "Coconut sapling", "buyPrice": 180 },
+    "coconut": { "name": "Coconut", "sellPrice": 9 },
+    "mango_sapling": { "name": "Mango sapling", "buyPrice": 300 },
+    "mango": { "name": "Mango", "sellPrice": 14 },
     "bait": { "name": "Bait", "buyPrice": 2 },
     "tilapia": { "name": "Tilapia", "sellPrice": 5 },
     "bangus": { "name": "Bangus", "sellPrice": 9 },
@@ -48,6 +60,13 @@
     "corn": { "name": "Corn", "seed": "corn_seed", "produce": "corn", "yield": 3, "growSeconds": 900 },
     "cabbage": { "name": "Cabbage", "seed": "cabbage_seed", "produce": "cabbage", "yield": 2, "growSeconds": 1200 }
   },
+  "maxTrees": 12,
+  "trees": {
+    "calamansi": { "name": "Calamansi tree", "sapling": "calamansi_sapling", "produce": "calamansi", "yield": 5, "growSeconds": 14400, "regrowSeconds": 10800 },
+    "banana": { "name": "Banana tree", "sapling": "banana_sapling", "produce": "banana", "yield": 6, "growSeconds": 43200, "regrowSeconds": 21600 },
+    "coconut": { "name": "Coconut tree", "sapling": "coconut_sapling", "produce": "coconut", "yield": 4, "growSeconds": 86400, "regrowSeconds": 28800 },
+    "mango": { "name": "Mango tree", "sapling": "mango_sapling", "produce": "mango", "yield": 5, "growSeconds": 129600, "regrowSeconds": 43200 }
+  },
   "craft": {
     "spots": 3,
     "batch": 5,
@@ -59,7 +78,11 @@
       "leche_flan": { "needs": { "egg": 4, "milk": 1 }, "seconds": 900 },
       "scarf": { "needs": { "wool": 2 }, "seconds": 1800 },
       "grilled_fish": { "needs": { "tilapia": 2, "tomato": 1 }, "seconds": 300 },
-      "okoy": { "needs": { "hipon": 1, "carrot": 1, "egg": 1 }, "seconds": 600 }
+      "okoy": { "needs": { "hipon": 1, "carrot": 1, "egg": 1 }, "seconds": 600 },
+      "calamansi_juice": { "needs": { "calamansi": 5 }, "seconds": 300 },
+      "banana_cue": { "needs": { "banana": 3 }, "seconds": 300 },
+      "buko_pie": { "needs": { "coconut": 2, "egg": 2 }, "seconds": 900 },
+      "mango_shake": { "needs": { "mango": 2, "milk": 1 }, "seconds": 600 }
     }
   },
   "weather": {
@@ -91,8 +114,8 @@
     "low": 20,
     "restSeconds": 120,
     "slowBy": 0.25,
-    "costs": { "plant": 1, "harvest": 1, "feed": 1, "collect": 1, "craft": 2, "cast": 2 },
-    "food": { "tomato": 4, "carrot": 5, "tomato_sauce": 30, "salad": 60, "cornbread": 70, "cheese": 80, "leche_flan": 100, "grilled_fish": 40, "okoy": 60 },
+    "costs": { "plant": 1, "harvest": 1, "feed": 1, "collect": 1, "craft": 2, "cast": 2, "plant_tree": 1, "pick": 1 },
+    "food": { "tomato": 4, "carrot": 5, "tomato_sauce": 30, "salad": 60, "cornbread": 70, "cheese": 80, "leche_flan": 100, "grilled_fish": 40, "okoy": 60, "calamansi_juice": 35, "banana_cue": 35, "buko_pie": 70, "mango_shake": 100, "banana": 6, "coconut": 12, "mango": 18 },
     "menus": {
       "cafe": {
         "coffee": { "name": "Coffee", "price": 8, "energy": 15 },
@@ -142,7 +165,8 @@
       { "id": "egg", "text": "Collect an egg", "tip": "Tap the chicken pen 10 minutes after feeding.", "event": "collect", "of": "egg", "qty": 1, "reward": { "coins": 20 } },
       { "id": "craft", "text": "Make something", "tip": "Press Craft. Tomato sauce takes 4 tomatoes.", "event": "craft", "qty": 1, "reward": { "coins": 15 } },
       { "id": "snack", "text": "Have a snack in town", "tip": "Work uses energy. Visit the Cafe to get it back.", "event": "eat_out", "qty": 1, "reward": { "coins": 15, "items": { "bait": 5 } } },
-      { "id": "fish", "text": "Catch a fish", "tip": "Press Fish in town. Tap when the float dips.", "event": "reel", "qty": 1, "reward": { "coins": 20 } }
+      { "id": "fish", "text": "Catch a fish", "tip": "Press Fish in town. Tap when the float dips.", "event": "reel", "qty": 1, "reward": { "coins": 20 } },
+      { "id": "tree", "text": "Plant a fruit tree", "tip": "Buy a sapling at the market, under Trees.", "event": "plant_tree", "qty": 1, "reward": { "coins": 20 } }
     ],
     "daily": [
       { "id": "tomato", "text": "Harvest 10 tomatoes", "event": "harvest", "of": "tomato", "qty": 10, "reward": { "coins": 10 } },
@@ -152,6 +176,7 @@
       { "id": "plant", "text": "Plant 12 crops", "event": "plant", "qty": 12, "reward": { "coins": 10 } },
       { "id": "sell", "text": "Sell 15 things", "event": "sell", "qty": 15, "reward": { "coins": 12 } },
       { "id": "craft", "text": "Make 3 things", "event": "craft", "qty": 3, "reward": { "coins": 15 } },
+      { "id": "fruit", "text": "Pick 5 fruits", "event": "pick", "qty": 5, "reward": { "coins": 12 }, "needs": "tree" },
       { "id": "fish", "text": "Catch 3 fish", "event": "reel", "qty": 3, "reward": { "coins": 15 } },
       { "id": "greet", "text": "Greet 3 times in town", "event": "greet", "qty": 3, "reward": { "coins": 8 } },
       { "id": "egg", "text": "Collect 4 eggs", "event": "collect", "of": "egg", "qty": 4, "reward": { "coins": 12 }, "needs": "chicken" },

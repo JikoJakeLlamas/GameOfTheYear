@@ -124,7 +124,7 @@ test('visitors see the farm but nothing private, and only while the owner allows
   act('place_decor', { kind: 'fence', x: 6, y: 9 });
   a.send({ t: 'visit', id: b.welcome.you });
   const { farm } = await a.next('farm');
-  assert.deepEqual(Object.keys(farm).sort(), ['animals', 'decor', 'house', 'name', 'plantings']);
+  assert.deepEqual(Object.keys(farm).sort(), ['animals', 'decor', 'house', 'name', 'plantings', 'trees']);
   assert.equal(farm.name, 'Player 2');
   assert.equal(farm.plantings.length, 1);
   assert.deepEqual(farm.decor, [{ x: 6, y: 9, kind: 'fence' }]);

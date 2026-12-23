@@ -40,6 +40,8 @@ const RED := Color("#a03a2e")
 var clock := Callable()  # returns server time in ms
 var build_tool := ""  # what a tap builds, "remove", or empty when not building
 var seed_crop := ""  # selected in the hotbar, or empty
+var sapling := ""  # the kind of tree selected in the hotbar, or empty
+var _scrolled_to := {}  # panel title -> how far down it is
 var joystick := Joystick.new()
 var minimap := Minimap.new()
 var _root: Control
@@ -407,7 +409,7 @@ func open_market(tab := "crops") -> void:
 	var tabs := HBoxContainer.new()
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
 	tabs.add_theme_constant_override("separation", 12)
-	for id: String in ["crops", "animals", "crafts"]:
+	for id: String in ["crops", "animals", "trees", "crafts"]:
 		var button := _button("Tab_" + id, id.capitalize(), func() -> void: open_market.call_deferred(id), GREEN if id == tab else BROWN)
 		button.custom_minimum_size = Vector2(170, 46)
 		tabs.add_child(button)
@@ -416,6 +418,8 @@ func open_market(tab := "crops") -> void:
 		_crop_rows(box)
 	elif tab == "animals":
 		_animal_rows(box)
+	elif tab == "trees":
+		_tree_rows(box)
 	else:
 		var grid := GridContainer.new()
 		grid.columns = 2
@@ -425,6 +429,25 @@ func open_market(tab := "crops") -> void:
 		for item: String in _catalog["craft"]["recipes"]:
 			_sell_row(grid, item, _catalog["items"][item]["name"])
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func _tree_rows(box: VBoxContainer) -> void:
+	for kind: String in _catalog["trees"]:
+		var tree: Dictionary = _catalog["trees"][kind]
+		var price := int(_catalog["items"][tree["sapling"]]["buyPrice"])
+		var row := _row(box, kind + "_tree", "%s\nGrows in %d hours" % [tree["name"], int(tree["growSeconds"]) / 3600], 170)
+		_trade_buttons(row, "Sapling: %d coins\nYou have %d" % [price, owned(tree["sapling"])], "buy", tree["sapling"], [["1", 1]], int(_state["coins"]) / price)
+		_sell_buttons(row, tree["produce"])
+	box.add_child(_label("Trees stay and give fruit again every few hours. You have %d of %d trees." % [_state["trees"].size(), _catalog["maxTrees"]], 18))
+
+
+func ask_dig_up(tile: Vector2i, kind: String) -> void:
+	var box := _open_panel("Dig up this %s?" % _catalog["trees"][kind]["name"].to_lower())
+	box.add_child(_label("You get the sapling back, but it must grow from the start again.", 19))
+	box.add_child(_button("DigUp", "Dig it up", func() -> void:
+		close_modal()
+		action_requested.emit("remove_tree", {"x": tile.x, "y": tile.y}), RED))
+	box.add_child(_button("Back", "Leave it", close_modal, GREEN))
 
 
 func _animal_rows(box: VBoxContainer) -> void:
@@ -525,11 +548,11 @@ func open_animals(kind: String) -> void:
 		elif _animals(kind).is_empty():
 			lines.append("No %s yet. Buy a baby for %d coins." % [animal["plural"].to_lower(), animal["buyPrice"]])
 		if count["growing"] > 0:
-			lines.append("%sGrown up in %s" % ["%d growing. " % count["growing"] if pet.is_empty() else "", _duration(count["next_grown"])])
+			lines.append("%sGrown up in %s" % ["%d growing. " % count["growing"] if pet.is_empty() else "", duration(count["next_grown"])])
 		if count["hungry"] > 0:
 			lines.append("%d hungry. You have %d feed." % [count["hungry"], owned("feed")])
 		if count["busy"] > 0:
-			lines.append("Next %s in %s" % [produce, _duration(count["next_ready"])])
+			lines.append("Next %s in %s" % [produce, duration(count["next_ready"])])
 		if count["ready"] > 0:
 			lines.append("%d %s ready!" % [count["ready"], produce])
 		status.text = "\n".join(lines)
@@ -562,7 +585,7 @@ func _stage(a: Dictionary) -> String:
 	return "Adult" if grown >= 1.0 else "Young" if grown >= 0.5 else "Baby"
 
 
-func _duration(ms: float) -> String:
+func duration(ms: float) -> String:
 	var seconds := ceili(ms / 1000.0)
 	if seconds >= 86400:
 		return "%d d %d h" % [seconds / 86400, seconds % 86400 / 3600]
@@ -602,6 +625,7 @@ func open_build() -> void:
 func _start_building() -> void:
 	build_tool = _catalog["decor"].keys()[0]
 	seed_crop = ""
+	sapling = ""
 	_show_building(true)
 	toast("Pick something below, then tap your field.")
 
@@ -737,7 +761,7 @@ func open_quests() -> void:
 			_quest_row(box, _quest("daily", entry["id"]), int(entry["amount"]), entry["done"])
 		_update_modal = func() -> void:
 			var left: float = quests["nextDayAt"] - clock.call()
-			heading.text = "Today's quests. New ones in %s" % _duration(left) if left > 0.0 else "New quests are ready. Play a little to see them."
+			heading.text = "Today's quests. New ones in %s" % duration(left) if left > 0.0 else "New quests are ready. Play a little to see them."
 		_update_modal.call()
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
@@ -872,14 +896,9 @@ func open_friends(list: Dictionary) -> void:
 	adding.add_child(edit)
 	adding.add_child(_button("AddCode", "Add", func() -> void: friend_action.emit("/add", {"code": edit.text}), GREEN))
 	box.add_child(adding)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(620, 300)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var rows := VBoxContainer.new()
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.add_theme_constant_override("separation", 10)
-	scroll.add_child(rows)
-	box.add_child(scroll)
 	for request: Dictionary in list["requests"]:
 		var id := int(request["id"])
 		_friend_row(rows, request["name"], "wants to be friends", Color("#ffd873"), [
@@ -893,6 +912,7 @@ func open_friends(list: Dictionary) -> void:
 			_button("Unfriend_%d" % id, "Remove", func() -> void: _ask_unfriend(id, friend["name"], list), BROWN)])
 	if rows.get_child_count() == 0:
 		rows.add_child(_label("No friends yet. Trade codes with someone you know,\nor tap a player in town and press Add friend.", 18))
+	_scrolled(box, rows, "Friends", 300).custom_minimum_size = Vector2(620, 300)
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
@@ -978,7 +998,7 @@ func open_energy() -> void:
 		if owned(item) > 0:
 			_food(grid, item, "%s  x%d" % [_catalog["items"][item]["name"], owned(item)], int(rules["food"][item]), "Eat", "eat", true)
 	if grid.get_child_count() > 0:
-		box.add_child(grid)
+		_scrolled(box, grid, "Energy", 420)
 	else:
 		grid.free()
 		box.add_child(_label("Nothing to eat in your bag. Grow tomatoes or carrots, make food\nunder Craft, or visit the Cafe or the Restaurant in town.", 18))
@@ -1048,14 +1068,14 @@ func open_craft() -> void:
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 12)
-	box.add_child(grid)
 	for item: String in _catalog["craft"]["recipes"]:
 		_recipe(grid, item, crafts.size() < times.size())
+	_scrolled(box, grid, "Craft", 418)
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 	_update_modal = func() -> void:
 		for i in crafts.size():
 			var left: float = crafts[i]["readyAt"] - clock.call()
-			times[i].text = "%d %s\n%s" % [crafts[i]["qty"], _catalog["items"][crafts[i]["item"]]["name"], _duration(left) if left > 0.0 else "Ready!"]
+			times[i].text = "%d %s\n%s" % [crafts[i]["qty"], _catalog["items"][crafts[i]["item"]]["name"], duration(left) if left > 0.0 else "Ready!"]
 			times[i].add_theme_color_override("font_color", TEXT if left > 0.0 else Color("#8fd06b"))
 		take.disabled = _finished_crafts() == 0
 	_update_modal.call()
@@ -1126,11 +1146,7 @@ func open_inventory() -> void:
 		box.add_child(_label("Your bag is empty."))
 		grid.free()
 	else:
-		var scroll := ScrollContainer.new()
-		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		scroll.add_child(grid)
-		box.add_child(scroll)
-		scroll.custom_minimum_size.y = minf(grid.get_combined_minimum_size().y, 460)
+		_scrolled(box, grid, "Inventory", 460)
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
@@ -1456,8 +1472,30 @@ func _draw_hotbar() -> void:
 		tile.get_child(0).modulate.a = 1.0 if count > 0 else 0.35
 		tile.pressed.connect(func() -> void:
 			seed_crop = "" if picked else crop
+			sapling = ""
 			seed_changed.emit()
 			toast("Tap a tile to plant %s." % crop if not picked else "Seed put away.")
+			_draw_hotbar.call_deferred())
+		_hotbar.add_child(tile)
+	_draw_saplings()
+
+
+## Saplings join the seeds while the player has any.
+func _draw_saplings() -> void:
+	if not sapling.is_empty() and owned(_catalog["trees"][sapling]["sapling"]) == 0:
+		sapling = ""
+		seed_changed.emit()
+	for kind: String in _catalog["trees"]:
+		var count := owned(_catalog["trees"][kind]["sapling"])
+		if count == 0:
+			continue
+		var picked := kind == sapling
+		var tile := _bar_tile("Sapling_" + kind, kind + "_sapling", picked, str(count))
+		tile.pressed.connect(func() -> void:
+			sapling = "" if picked else kind
+			seed_crop = ""
+			seed_changed.emit()
+			toast("Tap your field where the tree should stand." if not picked else "Sapling put away.")
 			_draw_hotbar.call_deferred())
 		_hotbar.add_child(tile)
 
@@ -1493,6 +1531,7 @@ func _layer() -> Control:
 
 func _open_panel(title: String) -> VBoxContainer:
 	if not is_modal_open():
+		_scrolled_to.clear()
 		_toast.hide()  # it was about the world, and would cover the panel
 	close_modal()
 	joystick.release()
@@ -1514,6 +1553,29 @@ func _open_panel(title: String) -> VBoxContainer:
 		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(heading)
 	return box
+
+
+## A part of a panel that moves under the finger when it is taller than `most`. Redrawing keeps its place.
+func _scrolled(box: VBoxContainer, content: Control, id: String, most: float) -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.name = "Scroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.scroll_deadzone = 12
+	scroll.add_child(content)
+	box.add_child(scroll)
+	scroll.custom_minimum_size.y = minf(content.get_combined_minimum_size().y, most)
+	# Cards and buttons would otherwise keep the finger's movement to themselves.
+	for part: Control in [content] + content.find_children("*", "Control", true, false):
+		if part.mouse_filter == Control.MOUSE_FILTER_STOP:
+			part.mouse_filter = Control.MOUSE_FILTER_PASS
+	var back_to: int = _scrolled_to.get(id, 0)
+	if back_to > 0:
+		(func() -> void:
+			await get_tree().process_frame
+			if is_instance_valid(scroll):
+				scroll.scroll_vertical = back_to).call()
+	scroll.get_v_scroll_bar().value_changed.connect(func(value: float) -> void: _scrolled_to[id] = int(value))
+	return scroll
 
 
 func _logo_row(box: VBoxContainer) -> VBoxContainer:

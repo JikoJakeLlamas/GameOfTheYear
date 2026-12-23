@@ -10,7 +10,7 @@ export type Quest = {
   of?: string; // only this item, crop or animal counts
   qty: number;
   reward: { coins?: number; items?: Record<string, number | undefined> };
-  needs?: string; // offered only to players who have this animal
+  needs?: string; // offered only to players who have this animal, or a 'tree'
 };
 export type QuestCatalog = {
   guide: Quest[]; // done in order
@@ -65,12 +65,13 @@ export class Quests {
     return Math.min(quest.qty, Number(n));
   }
 
-  /** The same three all day: only animals the player already had when the day began matter. */
+  /** The same three all day: only animals and trees the player already had when the day began matter. */
   private dailies(playerId: number, day: number): Quest[] {
     const { daily, dailyCount } = catalog.quests;
     const had = new Set(
       this.db.prepare('SELECT DISTINCT kind FROM animals WHERE player_id = ? AND born_at < ?').all(playerId, this.dayStart(day)).map((r) => String(r.kind)),
     );
+    if (this.db.prepare('SELECT 1 FROM trees WHERE player_id = ? AND planted_at < ?').get(playerId, this.dayStart(day))) had.add('tree');
     const order = (q: Quest) => hash(`${day}:${playerId}:${q.id}`);
     return daily
       .filter((q) => !q.needs || had.has(q.needs))

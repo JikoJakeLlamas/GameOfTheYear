@@ -6,7 +6,9 @@ import { Weather, type WeatherCatalog } from './weather.ts';
 
 type Item = { name: string; buyPrice?: number; sellPrice?: number };
 type Crop = { name: string; seed: string; produce: string; yield: number; growSeconds: number };
+/** Trees stay: after each picking the next fruit takes regrowSeconds. */
 /** Animals hatch or are born as babies. Once grown, each feeding gives one product after produceSeconds. */
+type Tree = { name: string; sapling: string; produce: string; yield: number; growSeconds: number; regrowSeconds: number };
 type Animal = {
   name: string;
   plural: string;
@@ -42,6 +44,8 @@ export type Catalog = {
   items: Record<string, Item>;
   crops: Record<string, Crop>;
   animals: Record<string, Animal>;
+  maxTrees: number;
+  trees: Record<string, Tree>;
   /** The key of a recipe is also the item it makes. One batch fills one spot, and takes the same time for any amount. */
   craft: { spots: number; batch: number; recipes: Record<string, { needs: Record<string, number | undefined>; seconds: number }> };
   weather: WeatherCatalog;
@@ -155,6 +159,16 @@ CREATE TABLE IF NOT EXISTS crafts (
   ready_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS crafts_by_player ON crafts (player_id);
+CREATE TABLE IF NOT EXISTS trees (
+  player_id INTEGER NOT NULL REFERENCES players(id),
+  x INTEGER NOT NULL,
+  y INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  planted_at INTEGER NOT NULL,
+  grown_at INTEGER NOT NULL,
+  ready_at INTEGER NOT NULL, -- when the next fruit can be picked
+  PRIMARY KEY (player_id, x, y)
+) STRICT;
 CREATE TABLE IF NOT EXISTS casts (
   player_id INTEGER PRIMARY KEY REFERENCES players(id),
   item TEXT NOT NULL, -- what will bite. Players only learn it by catching it
@@ -283,7 +297,7 @@ export class Game {
   deletePlayer(id: number) {
     this.transaction(() => {
       for (const erase of this.beforeDelete) erase(id);
-      for (const table of ['casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'animals', 'inventory'])
+      for (const table of ['trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
       this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
@@ -350,6 +364,10 @@ export class Game {
       account,
       quests: this.quests.state(playerId),
       decor: this.db.prepare('SELECT x, y, kind FROM decor WHERE player_id = ? ORDER BY y, x').all(playerId).map((r) => ({ ...r })),
+      trees: this.db
+        .prepare('SELECT x, y, kind, planted_at AS plantedAt, grown_at AS grownAt, ready_at AS readyAt FROM trees WHERE player_id = ? ORDER BY y, x')
+        .all(playerId)
+        .map((r) => ({ ...r })),
       crafts: this.db.prepare('SELECT item, qty, ready_at AS readyAt FROM crafts WHERE player_id = ? ORDER BY id').all(playerId).map((r) => ({ ...r })),
       house: this.paint(playerId),
       visits: VISITS[Number(p.visits_open)]!,
@@ -358,7 +376,7 @@ export class Game {
 
   /** Runs one player action at most once per requestId, inside a single transaction. */
   act(playerId: number, action: string, body: Params) {
-    const all = { ...this.actions, ...this.animalActions, ...this.buildActions, ...this.craftActions, ...this.foodActions, ...this.fishingActions };
+    const all = { ...this.actions, ...this.animalActions, ...this.buildActions, ...this.craftActions, ...this.foodActions, ...this.fishingActions, ...this.treeActions };
     const handler = Object.hasOwn(all, action) ? all[action] : undefined;
     if (!handler) throw new GameError(404, 'not_found');
     const { requestId, ...params } = body;
@@ -485,8 +503,8 @@ export class Game {
 
   /** What visitors may see. No coins, bag, account or quests. Null when the owner does not want this visitor. */
   publicFarm(playerId: number, toFriend: boolean) {
-    const { name, plantings, animals, decor, house, visits } = this.state(playerId);
-    return visits === 'everyone' || (visits === 'friends' && toFriend) ? { name, plantings, animals, decor, house } : null;
+    const { name, plantings, trees, animals, decor, house, visits } = this.state(playerId);
+    return visits === 'everyone' || (visits === 'friends' && toFriend) ? { name, plantings, trees, animals, decor, house } : null;
   }
 
   private buildActions: Record<string, (playerId: number, p: Params) => object> = {
@@ -579,6 +597,47 @@ export class Game {
     },
   };
 
+  private treeActions: Record<string, (playerId: number, p: Params) => object> = {
+    plant_tree: (id, p) => {
+      const { x, y } = this.tile(p);
+      const { kind } = p;
+      if (typeof kind !== 'string' || !Object.hasOwn(catalog.trees, kind)) throw new GameError(400, 'unknown_tree');
+      this.needFree(id, x, y);
+      const { n } = this.db.prepare('SELECT count(*) AS n FROM trees WHERE player_id = ?').get(id)!;
+      if (Number(n) >= catalog.maxTrees) throw new GameError(409, 'too_many_trees');
+      const tree = catalog.trees[kind];
+      this.takeItem(id, tree.sapling, 1);
+      const at = this.now();
+      const grownAt = this.weather.ripeAt(at, tree.growSeconds);
+      this.db.prepare('INSERT INTO trees (player_id, x, y, kind, planted_at, grown_at, ready_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, x, y, kind, at, grownAt, grownAt);
+      return { kind };
+    },
+
+    pick: (id, p) => {
+      const { x, y, tree, readyAt } = this.treeAt(id, p);
+      const at = this.now();
+      if (at < readyAt) throw new GameError(409, 'not_ready');
+      this.db.prepare('UPDATE trees SET ready_at = ? WHERE player_id = ? AND x = ? AND y = ?').run(this.weather.ripeAt(at, tree.regrowSeconds), id, x, y);
+      this.addItem(id, tree.produce, tree.yield);
+      return { item: tree.produce, qty: tree.yield };
+    },
+
+    /** Gives the sapling back, but the growing starts over. */
+    remove_tree: (id, p) => {
+      const { x, y, tree } = this.treeAt(id, p);
+      this.db.prepare('DELETE FROM trees WHERE player_id = ? AND x = ? AND y = ?').run(id, x, y);
+      this.addItem(id, tree.sapling, 1);
+      return { item: tree.sapling };
+    },
+  };
+
+  private treeAt(id: number, p: Params) {
+    const { x, y } = this.tile(p);
+    const row = this.db.prepare('SELECT kind, ready_at FROM trees WHERE player_id = ? AND x = ? AND y = ?').get(id, x, y);
+    if (!row) throw new GameError(409, 'nothing_here');
+    return { x, y, tree: catalog.trees[String(row.kind)], readyAt: Number(row.ready_at) };
+  }
+
   private fishingActions: Record<string, (playerId: number, p: Params) => object> = {
     /** A new cast replaces the last one, so a fish that got away needs no cleaning up. */
     cast: (id) => {
@@ -640,7 +699,7 @@ export class Game {
   }
 
   private needFree(id: number, x: number, y: number) {
-    for (const table of ['plantings', 'decor'])
+    for (const table of ['plantings', 'decor', 'trees'])
       if (this.db.prepare(`SELECT 1 FROM ${table} WHERE player_id = ? AND x = ? AND y = ?`).get(id, x, y)) throw new GameError(409, 'tile_occupied');
   }
 

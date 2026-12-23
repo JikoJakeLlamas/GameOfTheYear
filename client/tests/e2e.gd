@@ -51,6 +51,8 @@ func _ready() -> void:
 	elif scenario == "build":
 		await run_build()
 		await run_craft()
+	elif scenario == "trees":
+		await run_trees()
 		await run_fishing()
 	elif scenario == "friends":
 		await run_weather()
@@ -651,8 +653,90 @@ func run_craft() -> void:
 	check(true, "crafts sell at the market")
 
 
-func run_fishing() -> void:
+func run_trees() -> void:
+	await call_test("rich")
+	await game._connect_again()
+	game.hud.open_market("trees")
+	await wait(0.3)
+	var screen := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
+	check(screen.encloses(game.hud._modal.get_child(0).get_child(0).get_global_rect()), "the tree market fits the screen")
+	await press(find("buy_1_calamansi_sapling"))
+	await until(func() -> bool: return coins() == 440)
+	await shot("130-tree-market")
 	await press(find("Close"))
+	await press(find("Sapling_calamansi"))
+	check(game.farm._overlay.visible, "a sapling shows the grid")
+	await tap_tile(Vector2i(11, 9))
+	await until(func() -> bool: return game.farm.trees.size() == 1)
+	check(find("Sapling_calamansi") == null and not game.farm._overlay.visible, "the last sapling is used up")
+	check(not game.farm.is_open(Vector2i(11, 9)) and game.farm.tile_at(game.avatar.position) != Vector2i(11, 9), "the player stands next to the tree")
+	await tap_tile(Vector2i(11, 9))
+	await until(func() -> bool: return game.hud._toast.text.begins_with("Calamansi tree: first fruit in"))
+	await skip(14_400_000)
+	await game._connect_again()
+	game.avatar.position = game.farm.center(Vector2i(6, 12))
+	game.camera.snap()
+	await press(find("Harvest"))
+	await until(func() -> bool: return game.hud.owned("calamansi") == 5)
+	check(game.farm.trees.size() == 1, "the tree stays after picking")
+	await tap_tile(Vector2i(11, 9))
+	await until(func() -> bool: return game.hud._toast.text.begins_with("Calamansi tree: fruit in"))
+	await press(find("Build"))
+	await press(find("Decorate"))
+	await press(find("Build_remove"))
+	await tap_tile(Vector2i(11, 9))
+	await until(func() -> bool: return find("DigUp") != null)
+	await press(find("DigUp"))
+	await until(func() -> bool: return game.farm.trees.is_empty() and game.hud.owned("calamansi_sapling") == 1)
+	check(game.farm.is_open(Vector2i(11, 9)), "digging up gives the sapling back")
+	await press(find("Build_done"))
+	# Every kind at every age, for the picture.
+	var now := game.now_ms()
+	var show: Array = []
+	for kind: String in game.catalog["trees"]:
+		for stage in 4:
+			show.append({"x": 5 + stage * 3, "y": 6 + game.catalog["trees"].keys().find(kind) * 3, "kind": kind, "plantedAt": now - [1, 5, 9, 9][stage] * 1000.0, "grownAt": now + [9, 5, -1, -1][stage] * 100000.0, "readyAt": now + [9, 5, 9, -1][stage] * 100000.0})
+	show[1]["plantedAt"] = now - 900000.0
+	for i in [5, 9, 13]:
+		show[i]["plantedAt"] = now - 900000.0
+	game.farm.set_trees(show)
+	game.farm.refresh(now)
+	game.avatar.position = game.farm.center(Vector2i(10, 12))
+	game.camera.snap()
+	await wait(0.2)
+	await shot("131-orchard")
+	await game._connect_again()
+
+	# A finger on a card moves the list, and does not press what is under it.
+	await call_test("pantry")
+	await game._connect_again()
+	await press(find("Craft"))
+	await wait(0.2)
+	check(screen.encloses(game.hud._modal.get_child(0).get_child(0).get_global_rect()), "the craft panel fits the screen")
+	var scroll: ScrollContainer = find("Scroll")
+	var from := (find("Make_1_cheese") as Button).get_global_rect().get_center()
+	touch(0, from, true)
+	for i in 12:
+		var drag := InputEventScreenDrag.new()
+		drag.position = to_window(from - Vector2(0, 14 * (i + 1)))
+		drag.relative = to_window(from - Vector2(0, 14)) - to_window(from)
+		Input.parse_input_event(drag)
+		await get_tree().process_frame
+	touch(0, from - Vector2(0, 168), false)
+	await wait(0.3)
+	check(scroll.scroll_vertical > 80 and game.state["crafts"].is_empty(), "a finger scrolls the recipes")
+	scroll.scroll_vertical = 1000
+	await wait(0.2)
+	var down := scroll.scroll_vertical
+	await press(find("Make_1_mango_shake"))
+	await until(func() -> bool: return game.state["crafts"].size() == 1)
+	await wait(0.2)
+	check((find("Scroll") as ScrollContainer).scroll_vertical == down, "the list stays where it was")
+	await shot("132-recipes")
+	await press(find("Close"))
+
+
+func run_fishing() -> void:
 	await press(find("Town"))
 	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
 	game.avatar.position = game.town.center(Vector2i(45, 27))

@@ -26,7 +26,11 @@ func _initialize() -> void:
 	# By name: scripts run with -s start before class names are known.
 	var models: GDScript = load("res://scripts/decor_models.gd")
 	var crafts: GDScript = load(OS.get_cmdline_user_args()[0] + "/tools/art/icon_models.gd")
-	for kind: String in models.PARTS + crafts.PARTS + ["remove"]:
+	var trees: GDScript = load("res://scripts/tree_models.gd")
+	var orchard: Array[String] = []
+	for kind: String in ["calamansi", "banana", "coconut", "mango"]:
+		orchard.append_array([kind + "_tree", kind + "_sapling"])
+	for kind: String in models.PARTS + crafts.PARTS + orchard + ["remove"]:
 		if kind == "rail":
 			continue
 		var holder := Node3D.new()
@@ -42,6 +46,11 @@ func _initialize() -> void:
 				bar.rotation = Vector3(-0.6, 0, turn)
 				bar.position.y = 0.45
 				holder.add_child(bar)
+		elif kind in orchard:
+			var model := MeshInstance3D.new()
+			model.mesh = trees.stages(kind.get_slice("_", 0))[3] if kind.ends_with("_tree") else crafts.mesh(kind)
+			holder.add_child(model)
+			bounds = model.mesh.get_aabb()
 		else:
 			for piece: Array in [[kind, 0.0]] + ([["rail", 0.0], ["rail", PI]] if kind == "fence" else []):
 				var model := MeshInstance3D.new()

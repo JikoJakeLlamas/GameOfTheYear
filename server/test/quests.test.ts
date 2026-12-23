@@ -63,6 +63,8 @@ test('the guide leads from the first seed to the first egg and pays once per que
   act('cast', {});
   clock.t += 6000;
   assert.deepEqual(act('reel', {}).done, ['Catch a fish']);
+  game.db.prepare("INSERT INTO inventory VALUES (?, 'banana_sapling', 1)").run(id);
+  assert.deepEqual(act('plant_tree', { x: 5, y: 15, kind: 'banana' }).done, ['Plant a fruit tree']);
   assert.equal(game.state(id).quests.guide, null);
 });
 
@@ -79,6 +81,8 @@ test('daily quests stay the same all day, pay once, and change at midnight in th
   // An animal bought today changes nothing before tomorrow.
   act('buy_animal', { kind: 'chicken' });
   act('buy_animal', { kind: 'cow' });
+  act('buy', { item: 'mango_sapling', qty: 1 });
+  act('plant_tree', { x: 5, y: 15, kind: 'mango' });
   assert.deepEqual(game.state(id).quests.daily!.map((q) => q.id), first.map((q) => q.id));
 
   const seen = new Set<string>();
@@ -114,11 +118,11 @@ test('every quest in the catalog can be finished', () => {
   const produce = Object.values(catalog.crops).map((c) => c.produce);
   for (const q of [...guide, ...daily]) {
     const allowed = {
-      plant: Object.keys(catalog.crops), harvest: produce, sell: Object.keys(catalog.items), craft: Object.keys(catalog.craft.recipes), eat_out: [], reel: Object.keys(catalog.fishing.fish), rename: [], visit: [], greet: [],
+      plant: Object.keys(catalog.crops), harvest: produce, sell: Object.keys(catalog.items), craft: Object.keys(catalog.craft.recipes), eat_out: [], plant_tree: Object.keys(catalog.trees), pick: Object.values(catalog.trees).map((t) => t.produce), reel: Object.keys(catalog.fishing.fish), rename: [], visit: [], greet: [],
       own: Object.keys(catalog.animals), feed: Object.keys(catalog.animals), collect: Object.values(catalog.animals).map((a) => a.produce),
     }[q.event] as string[] | undefined;
     assert.ok(allowed && (!q.of || allowed.includes(q.of)), q.text);
     for (const item of Object.keys(q.reward.items ?? {})) assert.ok(catalog.items[item], item);
-    assert.ok(!q.needs || catalog.animals[q.needs]);
+    assert.ok(!q.needs || q.needs === 'tree' || catalog.animals[q.needs]);
   }
 });

@@ -6,7 +6,7 @@ const PING_SECONDS := 60.0
 const DRAG_LIMIT := 18.0
 const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
-	"plant": "plant", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop",
+	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
 	"paint_house": "craft", "cast": "splash", "reel": "splash",
 }
@@ -21,6 +21,7 @@ const MESSAGES := {
 	"early": "Too soon! Wait until the float dips.",
 	"late": "Too slow! It got away.",
 	"got_away": "It got away! Try again.",
+	"too_many_trees": "Your farm has all the trees it can hold.",
 	"spots_full": "All your work spots are busy.",
 	"nothing_to_collect": "Nothing to collect yet.",
 	"pen_full": "This pen is full.",
@@ -152,7 +153,7 @@ func _ready() -> void:
 	crowd.quests_changed.connect(func(finished: Array) -> void:
 		_celebrate("", finished)
 		_connect_again())
-	hud.seed_changed.connect(func() -> void: farm.show_grid(hud.is_building() or not hud.seed_crop.is_empty()))
+	hud.seed_changed.connect(func() -> void: farm.show_grid(hud.is_building() or not (hud.seed_crop + hud.sapling).is_empty()))
 	avatar.arrived.connect(func() -> void:
 		place.unmark()
 		if _goal.is_valid():
@@ -440,6 +441,7 @@ func _build_visited(their_farm: Dictionary) -> Farm:
 	visited.title = "%s's farm" % their_farm["name"]
 	visited.plantings = their_farm["plantings"]
 	visited.set_decor(their_farm["decor"])
+	visited.set_trees(their_farm["trees"])
 	visited.paint_house(their_farm["house"])
 	add_child(visited)
 	_visited_herd = Herd.new()
@@ -479,6 +481,7 @@ func _apply(new_state: Dictionary) -> void:
 	_clock_offset_ms = state["serverTime"] - Time.get_unix_time_from_system() * 1000.0
 	farm.plantings = state["plantings"]
 	farm.set_decor(state["decor"])
+	farm.set_trees(state["trees"])
 	farm.paint_house(state["house"])
 	farm.refresh(now_ms())
 	herd.set_animals(state["animals"])
@@ -509,7 +512,7 @@ func perform(action: String, params: Dictionary) -> bool:
 	_last_result = result
 	var news := ""
 	match action:
-		"harvest", "collect":
+		"harvest", "collect", "pick":
 			news = ("+%d %s" % [result["qty"], catalog["items"][result["item"]]["name"]])
 		"craft":
 			news = "Making %d %s." % [result["qty"], catalog["items"][result["item"]]["name"]]
@@ -530,6 +533,10 @@ func perform(action: String, params: Dictionary) -> bool:
 			news = "Fed %d. Thank you!" % result["fed"]
 		"buy_animal":
 			news = "Welcome to the farm, little one!"
+		"plant_tree":
+			news = "%s planted! First fruit in %s." % [catalog["trees"][result["kind"]]["name"], hud.duration(farm.trees[Vector2i(int(params["x"]), int(params["y"]))]["readyAt"] - now_ms())]
+		"remove_tree":
+			news = "%s is back in your bag." % catalog["items"][result["item"]]["name"]
 		"remove_decor":
 			news = "%s is back in your bag." % catalog["items"][result["kind"]]["name"]
 		"paint_house":
@@ -666,7 +673,14 @@ func tap(screen: Vector2) -> void:
 	if farm.hits_building(farm.house, from, direction):
 		hud.open_paint()
 		return
+	var tree := farm.tree_under(from, direction)
+	if tree.x >= 0:
+		_go_beside(tree, _use_tree.bind(tree))
+		return
 	var hit: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
+	if hit != null and not hud.sapling.is_empty() and farm.pen_at(farm.tile_at(hit)).is_empty():
+		_plant_sapling(farm.tile_at(hit))
+		return
 	if hit != null and not farm.pen_at(farm.tile_at(hit)).is_empty():
 		var kind := farm.pen_at(farm.tile_at(hit))
 		_go(Scenery.gate(kind), hud.open_animals.bind(kind))
@@ -680,6 +694,8 @@ func _build_on(tile: Vector2i) -> void:
 	if hud.build_tool == "remove":
 		if farm.decor.has(tile):
 			perform("remove_decor", where)
+		elif farm.trees.has(tile):
+			hud.ask_dig_up(tile, farm.trees[tile]["kind"])
 		else:
 			_explain("nothing_here")
 		return
@@ -768,11 +784,16 @@ func _harvest_nearest() -> void:
 	var tile := farm.nearest_ripe(avatar.position, now_ms())
 	if tile.x < 0:
 		hud.toast("Nothing is ready to harvest yet.")
+	elif farm.trees.has(tile):
+		_go_beside(tile, _use_tree.bind(tile))
 	else:
 		_go(tile, _use_tile.bind(tile))
 
 
 func _plant_nearest() -> void:
+	if not hud.sapling.is_empty():
+		hud.toast("Tap your field where the tree should stand.")
+		return
 	if hud.seed_crop.is_empty():
 		hud.toast("Pick a seed from the bar first.")
 		return
@@ -788,6 +809,43 @@ func _go(tile: Vector2i, goal: Callable) -> void:
 	_goal = goal
 	place.mark(tile)
 	avatar.walk(place.path(avatar.position, tile))
+
+
+## Trees cannot be walked through, so the player stops next to them.
+func _go_beside(tile: Vector2i, goal: Callable) -> void:
+	_stop_fishing()
+	place.mark(tile)
+	var way := farm.path_beside(avatar.position, tile)
+	if way.is_empty():
+		avatar.walk(way)
+		place.unmark()
+		_goal = Callable()
+		goal.call()
+		return
+	_goal = goal
+	avatar.walk(way)
+
+
+func _use_tree(tile: Vector2i) -> void:
+	if not farm.trees.has(tile):
+		return
+	var to := farm.center(tile) - avatar.position
+	avatar.rotation.y = atan2(to.x, to.z)
+	var tree: Dictionary = farm.trees[tile]
+	var left: float = tree["readyAt"] - now_ms()
+	if left > 0.0:
+		hud.toast("%s: %s in %s" % [catalog["trees"][tree["kind"]]["name"], "fruit" if now_ms() >= tree["grownAt"] else "first fruit", hud.duration(left)])
+	else:
+		perform("pick", {"x": tile.x, "y": tile.y})
+
+
+func _plant_sapling(tile: Vector2i) -> void:
+	var problem := farm.why_not_build("tree", tile, farm.tile_at(avatar.position))
+	if not problem.is_empty():
+		_explain(problem)
+		return
+	var kind := hud.sapling
+	_go_beside(tile, func() -> void: perform("plant_tree", {"x": tile.x, "y": tile.y, "kind": kind}))
 
 
 func _use_tile(tile: Vector2i) -> void:
