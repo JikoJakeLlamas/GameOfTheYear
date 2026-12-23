@@ -28,6 +28,13 @@ type Energy = {
   food: Record<string, number | undefined>; // items that can be eaten from the bag
   menus: Record<string, Record<string, { name: string; price: number; energy: number } | undefined>>; // eaten on the spot, by building
 };
+type Fishing = {
+  bait: string;
+  waitSeconds: number[]; // shortest and longest wait for a bite
+  windowSeconds: number; // how long the player has to pull
+  graceSeconds: number; // extra time for a slow connection
+  fish: Record<string, { chance: number; when?: string; weather?: string[]; hint: string }>;
+};
 type Rect = { x: number; y: number; w: number; h: number };
 export type Catalog = {
   starter: { coins: number; items: Record<string, number> };
@@ -39,6 +46,7 @@ export type Catalog = {
   craft: { spots: number; batch: number; recipes: Record<string, { needs: Record<string, number | undefined>; seconds: number }> };
   weather: WeatherCatalog;
   energy: Energy;
+  fishing: Fishing;
   farm: { size: number; house: Rect; market: Rect };
   /** Farm decorations. The key is also the item kept in the bag. Solid ones cannot be walked through. */
   decor: Record<string, { price: number; solid: boolean }>;
@@ -147,6 +155,11 @@ CREATE TABLE IF NOT EXISTS crafts (
   ready_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS crafts_by_player ON crafts (player_id);
+CREATE TABLE IF NOT EXISTS casts (
+  player_id INTEGER PRIMARY KEY REFERENCES players(id),
+  item TEXT NOT NULL, -- what will bite. Players only learn it by catching it
+  bite_at INTEGER NOT NULL
+) STRICT;
 CREATE TABLE IF NOT EXISTS house_paint (
   player_id INTEGER PRIMARY KEY REFERENCES players(id),
   roof TEXT NOT NULL,
@@ -189,6 +202,8 @@ export class Game {
   /** Lets other parts erase what they store about a player. */
   readonly beforeDelete: ((playerId: number) => void)[] = [];
   readonly weather: Weather;
+  /** Tests replace this. */
+  random: () => number = Math.random;
   private quests: Quests;
 
   constructor(dbPath: string, now: () => number = Date.now) {
@@ -268,7 +283,7 @@ export class Game {
   deletePlayer(id: number) {
     this.transaction(() => {
       for (const erase of this.beforeDelete) erase(id);
-      for (const table of ['crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'animals', 'inventory'])
+      for (const table of ['casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
       this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
@@ -343,7 +358,7 @@ export class Game {
 
   /** Runs one player action at most once per requestId, inside a single transaction. */
   act(playerId: number, action: string, body: Params) {
-    const all = { ...this.actions, ...this.animalActions, ...this.buildActions, ...this.craftActions, ...this.foodActions };
+    const all = { ...this.actions, ...this.animalActions, ...this.buildActions, ...this.craftActions, ...this.foodActions, ...this.fishingActions };
     const handler = Object.hasOwn(all, action) ? all[action] : undefined;
     if (!handler) throw new GameError(404, 'not_found');
     const { requestId, ...params } = body;
@@ -563,6 +578,40 @@ export class Game {
       return { item, coins: -dish.price, energy: this.eat(id, dish.energy) };
     },
   };
+
+  private fishingActions: Record<string, (playerId: number, p: Params) => object> = {
+    /** A new cast replaces the last one, so a fish that got away needs no cleaning up. */
+    cast: (id) => {
+      const { bait, waitSeconds, windowSeconds } = catalog.fishing;
+      this.takeItem(id, bait, 1);
+      const [least, most] = waitSeconds as [number, number];
+      const waitMs = Math.round((least + (most - least) * this.random()) * 1000);
+      this.db
+        .prepare('INSERT INTO casts (player_id, item, bite_at) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET item = excluded.item, bite_at = excluded.bite_at')
+        .run(id, this.whatBites(), this.now() + waitMs);
+      return { waitMs, windowMs: windowSeconds * 1000 };
+    },
+
+    reel: (id) => {
+      const { windowSeconds, graceSeconds } = catalog.fishing;
+      const cast = this.db.prepare('SELECT item, bite_at FROM casts WHERE player_id = ?').get(id);
+      const late = this.now() - Number(cast?.bite_at);
+      if (!cast || late < 0 || late > (windowSeconds + graceSeconds) * 1000) throw new GameError(409, 'got_away');
+      this.db.prepare('DELETE FROM casts WHERE player_id = ?').run(id);
+      this.addItem(id, String(cast.item), 1);
+      return { item: cast.item, qty: 1 };
+    },
+  };
+
+  private whatBites(): string {
+    const weather = this.weather.current();
+    const fish = Object.entries(catalog.fishing.fish).filter(
+      ([, f]) => (!f.when || f.when === (this.weather.isNight() ? 'night' : 'day')) && (!f.weather || f.weather.includes(weather)),
+    );
+    let pick = this.random() * fish.reduce((sum, [, f]) => sum + f.chance, 0);
+    for (const [item, { chance }] of fish) if ((pick -= chance) < 0) return item;
+    return fish[0]![0];
+  }
 
   private eat(id: number, gives: number) {
     const before = this.energy(id).amount;

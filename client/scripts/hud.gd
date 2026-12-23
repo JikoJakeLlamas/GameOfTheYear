@@ -18,6 +18,7 @@ signal plant_pressed
 signal shop_pressed
 signal travel_pressed
 signal greet_pressed
+signal fish_pressed
 signal greeting_chosen(what: String)
 signal hide_chosen(id: int, report: bool)
 signal unhide_chosen
@@ -48,6 +49,7 @@ var _coins: Label
 var _clock: Label
 var _place: Label
 var _weather: Button
+var _fish_label: Label
 var _badges := {}  # sidebar button -> number on its corner
 var _tracker: Button
 var _build_bar: HBoxContainer
@@ -405,13 +407,13 @@ func open_market(tab := "crops") -> void:
 	elif tab == "animals":
 		_animal_rows(box)
 	else:
-		var rows := VBoxContainer.new()
-		rows.add_theme_constant_override("separation", 8)
-		box.add_child(rows)
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 24)
+		grid.add_theme_constant_override("v_separation", 10)
+		box.add_child(grid)
 		for item: String in _catalog["craft"]["recipes"]:
-			var stock := owned(item)
-			_trade_buttons(_row(rows, item, _catalog["items"][item]["name"]), "%d coins\nYou have %d" % [_catalog["items"][item]["sellPrice"], stock],
-					"sell", item, [["1", 1], ["all", clampi(stock, 1, 999)]], stock)
+			_sell_row(grid, item, _catalog["items"][item]["name"])
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
@@ -451,12 +453,12 @@ func _buy_animal_button(kind: String, width: int) -> Button:
 	return button
 
 
-func _row(box: VBoxContainer, icon: String, text: String) -> HBoxContainer:
+func _row(box: Container, icon: String, text: String, width := 150) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	row.add_child(_picture(icon, 60))
 	var title := _label(text, 18)
-	title.custom_minimum_size.x = 150
+	title.custom_minimum_size.x = width
 	row.add_child(title)
 	box.add_child(row)
 	return row
@@ -907,6 +909,33 @@ func _ask_unfriend(id: int, friend_name: String, list: Dictionary) -> void:
 	box.add_child(_button("Back", "Keep friend", func() -> void: open_friends.call_deferred(list), GREEN))
 
 
+## While the line is out, the button pulls it in.
+func show_fishing(line_is_out: bool) -> void:
+	_fish_label.text = "Pull!" if line_is_out else "Fish"
+	if line_is_out:
+		toast("Wait... Tap when the float dips!", 1.6)
+
+
+func open_fishing_shop() -> void:
+	var box := _open_panel("Fishing Shop")
+	_redraw_modal = open_fishing_shop
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 8)
+	box.add_child(rows)
+	var bait: String = _catalog["fishing"]["bait"]
+	var price := int(_catalog["items"][bait]["buyPrice"])
+	_trade_buttons(_row(rows, bait, "Bait\nOne for each try", 170), "%d coins\nYou have %d" % [price, owned(bait)], "buy", bait, [["1", 1], ["10", 10]], int(_state["coins"]) / price, 120)
+	for fish: String in _catalog["fishing"]["fish"]:
+		_sell_row(rows, fish, "%s\n%s" % [_catalog["items"][fish]["name"], _catalog["fishing"]["fish"][fish]["hint"]], 170)
+	box.add_child(_label("Press Fish to go to the dock. Tap when the float dips.", 18))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func _sell_row(parent: Container, item: String, title: String, width := 150) -> void:
+	var stock := owned(item)
+	_trade_buttons(_row(parent, item, title, width), "%d coins\nYou have %d" % [_catalog["items"][item]["sellPrice"], stock], "sell", item, [["1", 1], ["all", clampi(stock, 1, 999)]], stock, 120)
+
+
 ## Counts the rest since the server last said how much there was.
 func energy() -> int:
 	var rules: Dictionary = _catalog["energy"]
@@ -1095,9 +1124,9 @@ func open_inventory() -> void:
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
-func _trade_buttons(row: HBoxContainer, text: String, action: String, item: String, choices: Array, limit: int) -> void:
+func _trade_buttons(row: HBoxContainer, text: String, action: String, item: String, choices: Array, limit: int, width := 160) -> void:
 	var info := _label(text, 18)
-	info.custom_minimum_size.x = 160
+	info.custom_minimum_size.x = width
 	row.add_child(info)
 	for choice: Array in choices:
 		var qty: int = choice[1]
@@ -1387,6 +1416,7 @@ func _build_controls() -> void:
 		"town": [Vector2(-218, -278), func() -> void: travel_pressed.emit()],
 		"greet": [Vector2(-218, -168), func() -> void: greet_pressed.emit()],
 		"farm": [Vector2(-114, -118), func() -> void: travel_pressed.emit()],
+		"fish": [Vector2(-218, -278), func() -> void: fish_pressed.emit()],
 	}
 	for id: String in actions:
 		var button := _icon_button(id, id.capitalize(), actions[id][1], 62, true)
@@ -1397,7 +1427,9 @@ func _build_controls() -> void:
 		button.offset_right = corner.x + button.custom_minimum_size.x
 		button.offset_bottom = corner.y + button.custom_minimum_size.y
 		_play.add_child(button)
-		_shown_in[button] = {"shop": ["farm", "town"], "town": ["farm", "visit"], "greet": ["town"], "farm": ["town"]}.get(id, ["farm"])
+		if id == "fish":
+			_fish_label = button.get_child(1)
+		_shown_in[button] = {"shop": ["farm", "town"], "town": ["farm", "visit"], "greet": ["town"], "farm": ["town"], "fish": ["town"]}.get(id, ["farm"])
 	_shown_in[_hotbar] = ["farm"]
 	_show_buttons()
 	_build_bar = _hotbar.duplicate()

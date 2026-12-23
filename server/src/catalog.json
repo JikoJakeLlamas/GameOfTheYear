@@ -20,6 +20,14 @@
     "cheese": { "name": "Cheese", "sellPrice": 58 },
     "leche_flan": { "name": "Leche flan", "sellPrice": 66 },
     "scarf": { "name": "Scarf", "sellPrice": 90 },
+    "grilled_fish": { "name": "Grilled tilapia", "sellPrice": 22 },
+    "okoy": { "name": "Okoy", "sellPrice": 38 },
+    "bait": { "name": "Bait", "buyPrice": 2 },
+    "tilapia": { "name": "Tilapia", "sellPrice": 5 },
+    "bangus": { "name": "Bangus", "sellPrice": 9 },
+    "hito": { "name": "Hito", "sellPrice": 10 },
+    "hipon": { "name": "Shrimp", "sellPrice": 14 },
+    "golden_fish": { "name": "Golden fish", "sellPrice": 60 },
     "path": { "name": "Stone path" },
     "fence": { "name": "Fence" },
     "flowers": { "name": "Flowers" },
@@ -49,7 +57,9 @@
       "cornbread": { "needs": { "corn": 4, "egg": 1 }, "seconds": 600 },
       "cheese": { "needs": { "milk": 2 }, "seconds": 900 },
       "leche_flan": { "needs": { "egg": 4, "milk": 1 }, "seconds": 900 },
-      "scarf": { "needs": { "wool": 2 }, "seconds": 1800 }
+      "scarf": { "needs": { "wool": 2 }, "seconds": 1800 },
+      "grilled_fish": { "needs": { "tilapia": 2, "tomato": 1 }, "seconds": 300 },
+      "okoy": { "needs": { "hipon": 1, "carrot": 1, "egg": 1 }, "seconds": 600 }
     }
   },
   "weather": {
@@ -63,13 +73,26 @@
       "storm": { "name": "Storm", "chance": 1, "growth": 1.5 }
     }
   },
+  "fishing": {
+    "bait": "bait",
+    "waitSeconds": [2, 6],
+    "windowSeconds": 1.6,
+    "graceSeconds": 6,
+    "fish": {
+      "tilapia": { "chance": 5, "hint": "Any time" },
+      "bangus": { "chance": 4, "when": "day", "hint": "By day" },
+      "hito": { "chance": 4, "when": "night", "hint": "At night" },
+      "hipon": { "chance": 4, "weather": ["rain", "storm"], "hint": "In rain or storms" },
+      "golden_fish": { "chance": 0.3, "hint": "Any time, very rare" }
+    }
+  },
   "energy": {
     "max": 100,
     "low": 20,
     "restSeconds": 120,
     "slowBy": 0.25,
-    "costs": { "plant": 1, "harvest": 1, "feed": 1, "collect": 1, "craft": 2 },
-    "food": { "tomato": 4, "carrot": 5, "tomato_sauce": 30, "salad": 60, "cornbread": 70, "cheese": 80, "leche_flan": 100 },
+    "costs": { "plant": 1, "harvest": 1, "feed": 1, "collect": 1, "craft": 2, "cast": 2 },
+    "food": { "tomato": 4, "carrot": 5, "tomato_sauce": 30, "salad": 60, "cornbread": 70, "cheese": 80, "leche_flan": 100, "grilled_fish": 40, "okoy": 60 },
     "menus": {
       "cafe": {
         "coffee": { "name": "Coffee", "price": 8, "energy": 15 },
@@ -118,7 +141,8 @@
       { "id": "feed", "text": "Feed a chicken", "tip": "It grows up in 10 minutes. Then tap its pen.", "event": "feed", "of": "chicken", "qty": 1, "reward": { "coins": 10 } },
       { "id": "egg", "text": "Collect an egg", "tip": "Tap the chicken pen 10 minutes after feeding.", "event": "collect", "of": "egg", "qty": 1, "reward": { "coins": 20 } },
       { "id": "craft", "text": "Make something", "tip": "Press Craft. Tomato sauce takes 4 tomatoes.", "event": "craft", "qty": 1, "reward": { "coins": 15 } },
-      { "id": "snack", "text": "Have a snack in town", "tip": "Work uses energy. Visit the Cafe to get it back.", "event": "eat_out", "qty": 1, "reward": { "coins": 15 } }
+      { "id": "snack", "text": "Have a snack in town", "tip": "Work uses energy. Visit the Cafe to get it back.", "event": "eat_out", "qty": 1, "reward": { "coins": 15, "items": { "bait": 5 } } },
+      { "id": "fish", "text": "Catch a fish", "tip": "Press Fish in town. Tap when the float dips.", "event": "reel", "qty": 1, "reward": { "coins": 20 } }
     ],
     "daily": [
       { "id": "tomato", "text": "Harvest 10 tomatoes", "event": "harvest", "of": "tomato", "qty": 10, "reward": { "coins": 10 } },
@@ -128,6 +152,7 @@
       { "id": "plant", "text": "Plant 12 crops", "event": "plant", "qty": 12, "reward": { "coins": 10 } },
       { "id": "sell", "text": "Sell 15 things", "event": "sell", "qty": 15, "reward": { "coins": 12 } },
       { "id": "craft", "text": "Make 3 things", "event": "craft", "qty": 3, "reward": { "coins": 15 } },
+      { "id": "fish", "text": "Catch 3 fish", "event": "reel", "qty": 3, "reward": { "coins": 15 } },
       { "id": "greet", "text": "Greet 3 times in town", "event": "greet", "qty": 3, "reward": { "coins": 8 } },
       { "id": "egg", "text": "Collect 4 eggs", "event": "collect", "of": "egg", "qty": 4, "reward": { "coins": 12 }, "needs": "chicken" },
       { "id": "milk", "text": "Collect 2 milk", "event": "collect", "of": "milk", "qty": 2, "reward": { "coins": 20 }, "needs": "cow" }

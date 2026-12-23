@@ -13,6 +13,9 @@ const MESSAGES := {
 	"not_enough_feed": "Not enough animal feed. Buy more at the market.",
 	"nobody_hungry": "Nobody is hungry right now.",
 	"not_hungry": "You are full of energy already!",
+	"early": "Too soon! Wait until the float dips.",
+	"late": "Too slow! It got away.",
+	"got_away": "It got away! Try again.",
 	"spots_full": "All your work spots are busy.",
 	"nothing_to_collect": "Nothing to collect yet.",
 	"pen_full": "This pen is full.",
@@ -49,6 +52,7 @@ var api := Api.new()
 var hud := Hud.new()
 var farm := Farm.new()
 var town: Town  # built on the first visit
+var angler := Angler.new()  # the fishing line, inside the town
 var crowd := Crowd.new()  # other players, inside the town
 var place: Place = farm
 var visited: Farm  # someone else's farm, while looking around there
@@ -62,6 +66,7 @@ var state: Dictionary
 
 var _clock_offset_ms := 0.0
 var _busy := false
+var _last_result := {}  # what the server said about the latest action
 var _travelling := false
 var _goal := Callable()
 var _press_at := Vector2.INF
@@ -122,6 +127,13 @@ func _ready() -> void:
 		hud.toast("Someone wants to be your friend! Look under Social."))
 	hud.social_pressed.connect(_open_friends)
 	hud.friend_action.connect(_friend_action)
+	hud.fish_pressed.connect(_fish)
+	angler.finished.connect(func(result: String) -> void:
+		hud.show_fishing(false)
+		if result == "caught":
+			perform("reel", {})
+		else:
+			_explain(result))
 	crowd.changed.connect(_show_crowd)
 	crowd.taken_over.connect(func() -> void: hud.toast("Your farmer is in town on another device."))
 	crowd.signed_out.connect(_ping)
@@ -312,6 +324,8 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_PREDELETE:
 		if is_instance_valid(crowd) and crowd.get_parent() == null:
 			crowd.free()
+		if is_instance_valid(angler) and angler.get_parent() == null:
+			angler.free()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		if is_playing() and hud.is_modal_open():
 			hud.close_modal()
@@ -365,6 +379,7 @@ func _enter(new_state: Dictionary) -> void:
 ## Only the current place is drawn and animated.
 func _travel(their_farm := {}) -> void:
 	_travelling = true
+	_stop_fishing()
 	hud.stop_building()
 	_goal = Callable()
 	avatar.walk(PackedVector3Array())
@@ -377,6 +392,7 @@ func _travel(their_farm := {}) -> void:
 		crowd.player = avatar
 		crowd.greetings = catalog["greetings"]
 		town.add_child(crowd)
+		town.add_child(angler)
 		add_child(town)
 	place = farm if place == town else town
 	if visited:
@@ -467,6 +483,7 @@ func perform(action: String, params: Dictionary) -> bool:
 	_apply(reply["data"]["state"])
 	avatar.speed = _pace()
 	var result: Dictionary = reply["data"]["result"]
+	_last_result = result
 	var news := ""
 	match action:
 		"harvest", "collect":
@@ -478,6 +495,9 @@ func perform(action: String, params: Dictionary) -> bool:
 			for item: String in result["items"]:
 				made.append("+%d %s" % [result["items"][item], catalog["items"][item]["name"]])
 			news = ", ".join(made)
+		"reel":
+			news = "You caught a %s!" % catalog["items"][result["item"]]["name"].to_lower()
+			avatar.emote("jump")
 		"eat", "eat_out":
 			news = "Yum! +%d energy" % result["energy"]
 			avatar.emote("jump")
@@ -539,11 +559,14 @@ func _process(delta: float) -> void:
 			_visited_herd.refresh(now_ms())
 		farm.refresh(now_ms())
 		herd.refresh(now_ms())
+	if angler.active and hud.is_modal_open():
+		_stop_fishing()
 	if is_playing() and not hud.is_modal_open() and not _travelling:
 		var direction := hud.joystick.value
 		if direction == Vector2.ZERO:
 			direction = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 		if direction != Vector2.ZERO:
+			_stop_fishing()
 			_goal = Callable()
 			place.unmark()
 			avatar.steer(direction, delta, place.can_stand)
@@ -590,6 +613,9 @@ func _spread() -> float:
 
 
 func tap(screen: Vector2) -> void:
+	if angler.active:
+		angler.pull()
+		return
 	var from := camera.project_ray_origin(screen)
 	var direction := camera.project_ray_normal(screen)
 	if hud.is_building():
@@ -661,10 +687,49 @@ func _tap_town(from: Vector3, direction: Vector3) -> void:
 func _enter_building(id: String) -> void:
 	if id == "market":
 		hud.open_market()
+	elif id == "fishing":
+		hud.open_fishing_shop()
 	elif catalog["energy"]["menus"].has(id):
 		hud.open_menu(id)
 	else:
 		hud.toast("The %s will open in a later version." % TownScenery.BUILDINGS[id]["name"])
+
+
+## The button casts the line, and pulls it in once it is out.
+func _fish() -> void:
+	if angler.active:
+		angler.pull()
+	elif not _has_bait():
+		hud.toast("You need bait. The Fishing Shop sells it.")
+		_go(town.door("fishing"), hud.open_fishing_shop)
+	elif TownScenery.DOCK.has_point(town.tile_at(avatar.position)) and not avatar.is_walking() and town.tile_at(avatar.position).x > TownScenery.DOCK.position.x:
+		_cast()
+	else:
+		# Not always the same spot, so players do not stand inside each other.
+		_go(TownScenery.DOCK.end - Vector2i(randi_range(1, 3), 2), _cast)
+
+
+func _has_bait() -> bool:
+	return hud.owned(catalog["fishing"]["bait"]) > 0
+
+
+func _cast() -> void:
+	if _busy or not _has_bait():
+		return
+	var spot := avatar.position
+	if not await perform("cast", {}):
+		return
+	if place != town or _travelling or hud.is_modal_open() or avatar.position != spot:
+		return
+	avatar.rotation.y = atan2(Angler.FLOAT_AT.x, Angler.FLOAT_AT.z)
+	angler.start(spot, _last_result["waitMs"] / 1000.0, _last_result["windowMs"] / 1000.0)
+	hud.show_fishing(true)
+
+
+func _stop_fishing() -> void:
+	if angler.active:
+		angler.stop()
+		hud.show_fishing(false)
 
 
 func _visit_market() -> void:
@@ -694,6 +759,7 @@ func _plant_nearest() -> void:
 
 
 func _go(tile: Vector2i, goal: Callable) -> void:
+	_stop_fishing()
 	_goal = goal
 	place.mark(tile)
 	avatar.walk(place.path(avatar.position, tile))

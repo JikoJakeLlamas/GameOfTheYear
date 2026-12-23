@@ -49,6 +49,7 @@ func _ready() -> void:
 	elif scenario == "build":
 		await run_build()
 		await run_craft()
+		await run_fishing()
 	elif scenario == "friends":
 		await run_weather()
 		await run_friends()
@@ -617,6 +618,35 @@ func run_craft() -> void:
 	await press(find("sell_all_salad"))
 	await until(func() -> bool: return coins() == before + 190)
 	check(true, "crafts sell at the market")
+
+
+func run_fishing() -> void:
+	await press(find("Close"))
+	await press(find("Town"))
+	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
+	game.avatar.position = game.town.center(Vector2i(45, 27))
+	game.camera.snap()
+	await press(find("Fish"))
+	await until(func() -> bool: return find("buy_10_bait") != null)
+	check(true, "without bait, the shop comes first")
+	await press(find("buy_10_bait"))
+	await until(func() -> bool: return game.hud.owned("bait") == 10)
+	await wait(0.2)
+	await shot("110-fishing-shop")
+	await press(find("Close"))
+	await press(find("Fish"))
+	await until(func() -> bool: return game.angler.active)
+	await press(find("Fish"))
+	check(not game.angler.active and game.hud._toast.text.begins_with("Too soon"), "pulling too soon scares the fish")
+	await press(find("Fish"))
+	await until(func() -> bool: return game.angler.active)
+	check(game.hud._fish_label.text == "Pull!" and TownScenery.DOCK.has_point(game.town.tile_at(game.avatar.position)), "fishing is done on the dock")
+	await until(func() -> bool: return game.angler.biting)
+	await shot("111-bite")
+	await click(Vector2(640, 500))
+	await until(func() -> bool: return game.hud._toast.text.begins_with("You caught a"))
+	check(game.hud.owned("bait") == 8 and not game.angler.active, "a tap in time catches a fish")
+	await shot("112-caught")
 
 
 func run_weather() -> void:

@@ -277,6 +277,52 @@ test('work uses energy, and rest and food bring it back', () => {
   for (const item of Object.keys(catalog.energy.food)) assert.ok(catalog.items[item], item);
 });
 
+test('fishing: bait, the right moment, and one fish per cast', () => {
+  const { clock, act, game, id } = setup();
+  const { windowSeconds, graceSeconds } = catalog.fishing;
+  assert.throws(() => act('cast', {}), code('not_enough_items'));
+  act('buy', { item: 'bait', qty: 5 });
+  assert.throws(() => act('reel', {}), code('got_away'));
+  game.random = () => 0;
+  const cast = act('cast', {});
+  assert.deepEqual([cast.state.inventory.bait, cast.state.energy.amount], [4, 98]);
+  // The answer must not give the fish away.
+  assert.deepEqual(Object.keys(cast.result).sort(), ['help', 'quests', 'waitMs', 'windowMs']);
+  const { waitMs } = cast.result as unknown as { waitMs: number };
+  clock.t += waitMs - 1;
+  assert.throws(() => act('reel', {}), code('got_away'));
+  clock.t += 1;
+  const request = rid();
+  act('reel', {}, request);
+  assert.equal(act('reel', {}, request).state.inventory.tilapia, 1);
+  assert.throws(() => act('reel', {}), code('got_away'));
+  act('cast', {});
+  clock.t += waitMs + (windowSeconds + graceSeconds) * 1000 + 1;
+  assert.throws(() => act('reel', {}), code('got_away'));
+  act('cast', {});
+  game.deletePlayer(id);
+  assert.equal(game.db.prepare('SELECT count(*) AS n FROM casts').get()!.n, 0);
+});
+
+test('fishing: what bites depends on the time and the weather', () => {
+  const { clock, game } = setup();
+  const day = catalog.weather.dayMinutes * 60_000;
+  const bites = (hour: number, weather: string) => {
+    clock.t = 1000 * day + (hour / 24) * day;
+    game.weather.fixed = weather;
+    const seen = new Set<string>();
+    for (let i = 0; i < 1000; i++) {
+      game.random = () => i / 1000;
+      seen.add(game['whatBites']());
+    }
+    return [...seen].sort();
+  };
+  assert.deepEqual(bites(12, 'sunny'), ['bangus', 'golden_fish', 'tilapia']);
+  assert.deepEqual(bites(23, 'cloudy'), ['golden_fish', 'hito', 'tilapia']);
+  assert.deepEqual(bites(12, 'storm'), ['bangus', 'golden_fish', 'hipon', 'tilapia']);
+  for (const item of Object.keys(catalog.fishing.fish)) assert.ok(catalog.items[item].sellPrice, item);
+});
+
 test('everything made is worth more than what goes in', () => {
   for (const [item, { needs }] of Object.entries(catalog.craft.recipes)) {
     const cost = Object.entries(needs).reduce((sum, [need, qty]) => sum + catalog.items[need].sellPrice! * qty!, 0);

@@ -1,8 +1,9 @@
 extends RefCounted
-## Things players make or eat, and the weather. Only their icons are used, so these models are not part of the game.
+## Things players make, eat or catch, and the weather. Only their icons are used, so these models are not part of the game.
 
 const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "leche_flan", "scarf", "sunny", "cloudy", "rain", "storm", "moon", "energy",
-		"coffee", "pandesal", "halo_halo", "pancit", "adobo", "sinigang"]
+		"coffee", "pandesal", "halo_halo", "pancit", "adobo", "sinigang",
+		"grilled_fish", "okoy", "bait", "tilapia", "bangus", "hito", "hipon", "golden_fish", "fish"]
 const PLATE := Color("#eef1f4")
 
 
@@ -120,6 +121,57 @@ static func mesh(part: String) -> ArrayMesh:
 				kit.box(Vector3(spot[0], 0.52, spot[1]), Vector3(0.26, 0.15, 0.2), Color("#b87a5a"), Vector3(0, spot[0] * 5.0, 0))
 			for spot: Array in [[0.3, 0.16], [-0.32, -0.06], [0.04, 0.0]]:
 				kit.ball(Vector3(spot[0], 0.52, spot[1]), Vector3(0.3, 0.08, 0.17), Color("#4d9a3a"), 8)
+		"tilapia":
+			_fish(kit, 0.45, 0.56, Color("#8fa3a0"), Color("#6d807e"))
+			for x: float in [-0.12, 0.04, 0.2]:
+				kit.box(Vector3(x, 0.47, 0.13), Vector3(0.05, 0.34, 0.06), Color("#6d807e"))
+		"bangus":
+			_fish(kit, 0.45, 0.36, Color("#c3d3e2"), Color("#7f97b0"))
+		"golden_fish":
+			_fish(kit, 0.45, 0.5, Color("#ffc83c"), Color("#f08a2c"))
+			for spot: Array in [[-0.5, 0.85], [0.42, 0.9], [0.05, 0.98]]:
+				kit.ball(Vector3(spot[0], spot[1], 0), Vector3.ONE * 0.1, Color("#fff3b0"), 6)
+		"hito":
+			_fish(kit, 0.45, 0.32, Color("#5b5a63"), Color("#3f3e47"))
+			for y: float in [0.3, 0.4, 0.52]:
+				kit.box(Vector3(0.56, y, 0.06), Vector3(0.3, 0.025, 0.025), Color("#2c2b33"), Vector3(0, 0, (y - 0.42) * 3.0))
+		"hipon":
+			for i in 8:
+				var angle := lerpf(-0.5, 3.3, i / 7.0)
+				var fat := 0.34 - i * 0.028
+				kit.ball(Vector3(cos(angle) * 0.32, 0.42 + sin(angle) * 0.3, 0), Vector3(fat, fat, fat * 0.8), Color("#f58a68") if i % 2 else Color("#ffab8a"), 10)
+			for turn: float in [-0.5, 0.0]:
+				kit.box(Vector3(-0.42, 0.14, 0), Vector3(0.24, 0.07, 0.1), Color("#e2653f"), Vector3(0, 0, turn))
+			for turn: float in [0.5, 0.9]:
+				kit.box(Vector3(0.46, 0.5, 0.05), Vector3(0.5, 0.025, 0.025), Color("#e2653f"), Vector3(0, 0, turn))
+			kit.ball(Vector3(0.34, 0.34, 0.14), Vector3.ONE * 0.08, Color("#222222"), 8)
+		"bait":
+			kit.tube(Vector3(0, 0.22, 0), 0.36, 0.4, 0.4, Color("#8fa3b5"))
+			kit.tube(Vector3(0, 0.24, 0), 0.4, 0.41, 0.2, Color("#e2a03c"))
+			kit.tube(Vector3(0, 0.43, 0), 0.36, 0.36, 0.02, Color("#5a3a20"))
+			for worm: Array in [[-0.14, 0.1, 0.0], [0.16, 0.0, 2.0]]:
+				for i in 7:
+					kit.ball(Vector3(worm[0] + sin(i * 0.9 + worm[2]) * 0.09, 0.44 + i * 0.075, worm[1]), Vector3.ONE * 0.14, Color("#e58a8a") if i % 3 else Color("#d06f72"), 8)
+		"fish":
+			_fish(kit, 0.36, 0.42, Color("#5fb4e0"), Color("#3778b5"))
+			kit.box(Vector3(0.52, 0.8, 0), Vector3(0.035, 0.6, 0.035), Color("#f4f4f4"))
+			kit.ball(Vector3(0.52, 0.86, 0), Vector3.ONE * 0.2, Color("#e2412c"), 10)
+		"grilled_fish":
+			kit.tube(Vector3(0, 0.05, 0), 0.6, 0.72, 0.08, PLATE)
+			kit.ball(Vector3(-0.02, 0.2, 0.05), Vector3(0.86, 0.22, 0.46), Color("#c07a3c"), 14)
+			kit.prism(Vector3(-0.5, 0.2, 0.05), Vector3(0.36, 0.28, 0.1), Color("#8d5226"), Vector3(-PI / 2.0, 0, -PI / 2.0))
+			for x: float in [-0.18, 0.0, 0.18]:
+				kit.box(Vector3(x, 0.31, 0.05), Vector3(0.05, 0.03, 0.34), Color("#5a2c14"), Vector3(0, 0.4, 0))
+			kit.ball(Vector3(0.3, 0.29, 0.1), Vector3.ONE * 0.07, Color("#222222"), 8)
+			for x: float in [0.2, 0.42]:
+				kit.tube(Vector3(x, 0.13, -0.34), 0.13, 0.13, 0.07, Color("#e2412c"))
+		"okoy":
+			kit.tube(Vector3(0, 0.05, 0), 0.6, 0.72, 0.08, PLATE)
+			for spot: Array in [[-0.24, 0.16, 0.06], [0.26, 0.17, -0.04], [0.0, 0.29, 0.1]]:
+				kit.ball(Vector3(spot[0], spot[1], spot[2]), Vector3(0.6, 0.17, 0.52), Color("#e39a3c"), 9)
+				for i in 5:
+					kit.box(Vector3(spot[0] + cos(i * 2.4) * 0.16, spot[1] + 0.08, spot[2] + sin(i * 2.4) * 0.13), Vector3(0.22, 0.04, 0.05), Color("#f08a2c") if i % 2 else Color("#8fbf4a"), Vector3(0, i * 1.3, 0))
+				kit.ball(Vector3(spot[0], spot[1] + 0.11, spot[2]), Vector3(0.26, 0.12, 0.14), Color("#f58a68"), 8)
 		"rain", "storm":
 			_cloud(kit, 0.62, Color("#a9b8c8") if part == "rain" else Color("#77839a"))
 			for x: float in [-0.3, 0.0, 0.3]:
@@ -130,6 +182,16 @@ static func mesh(part: String) -> ArrayMesh:
 				kit.box(Vector3(-0.02, 0.06, 0.2), Vector3(0.11, 0.3, 0.06), Color("#ffd23c"), Vector3(0, 0, -0.45))
 				kit.box(Vector3(0.01, 0.16, 0.2), Vector3(0.24, 0.08, 0.06), Color("#ffd23c"))
 	return kit.build()
+
+
+## Seen from the side, looking right.
+static func _fish(kit: MeshKit, y: float, tall: float, color: Color, fins: Color) -> void:
+	kit.ball(Vector3(0.05, y, 0), Vector3(0.95, tall, 0.26), color, 18)
+	kit.prism(Vector3(-0.5, y, 0), Vector3(tall * 0.95, 0.34, 0.08), fins, Vector3(0, 0, -PI / 2.0))
+	kit.prism(Vector3(0.0, y + tall * 0.5, 0), Vector3(0.42, 0.2, 0.06), fins)
+	kit.prism(Vector3(0.05, y - tall * 0.1, 0.14), Vector3(0.18, 0.18, 0.04), fins, Vector3(0, 0, 2.2))
+	kit.ball(Vector3(0.34, y + tall * 0.12, 0.12), Vector3.ONE * 0.11, Color.WHITE, 8)
+	kit.ball(Vector3(0.36, y + tall * 0.12, 0.17), Vector3.ONE * 0.06, Color("#222222"), 8)
 
 
 static func _cloud(kit: MeshKit, y: float, color: Color) -> void:

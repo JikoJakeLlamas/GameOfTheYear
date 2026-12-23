@@ -31,6 +31,16 @@ export class Weather {
     return kinds[0]![0];
   }
 
+  current(): string {
+    return this.kindAt(Math.floor(this.now() / this.slotMs));
+  }
+
+  /** The same hours as in the client's daylight.gd. */
+  isNight(): boolean {
+    const hour = ((this.now() / 60_000 / catalog.weather.dayMinutes) % 1) * 24;
+    return hour < 5 || hour >= 19;
+  }
+
   forecast() {
     const first = Math.floor(this.now() / this.slotMs);
     return Array.from({ length: catalog.weather.forecast }, (_, i) => ({ kind: this.kindAt(first + i), from: (first + i) * this.slotMs }));
