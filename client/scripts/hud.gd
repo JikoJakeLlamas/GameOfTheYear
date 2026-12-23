@@ -21,6 +21,7 @@ signal greet_pressed
 signal greeting_chosen(what: String)
 signal hide_chosen(id: int, report: bool)
 signal unhide_chosen
+signal visit_chosen(id: int)
 signal seed_changed
 
 const GOLD := Color("#d9b36c")
@@ -48,10 +49,8 @@ var _tracker: Button
 var _build_bar: HBoxContainer
 var _tracker_text: Label
 var _tracker_tip: Label
-var _on_farm := true
-var _shop_button: Button
-var _farm_only: Array[Control] = []
-var _town_only: Array[Control] = []
+var _where := "farm"  # farm, town or visit
+var _shown_in := {}  # button -> the places where it is useful
 var _cover: ColorRect
 var _cover_text: Label
 var _portrait: SubViewport
@@ -132,13 +131,15 @@ func set_place_title(title: String) -> void:
 	_place.text = title
 
 
-func show_place(title: String, on_farm: bool) -> void:
+func show_place(title: String, where: String) -> void:
 	set_place_title(title)
-	_on_farm = on_farm
-	for control in _farm_only:
-		control.visible = on_farm
-	for control in _town_only:
-		control.visible = not on_farm
+	_where = where
+	_show_buttons()
+
+
+func _show_buttons() -> void:
+	for control: Control in _shown_in:
+		control.visible = _where in _shown_in[control] and not is_building()
 
 
 ## Keeps controls clear of camera notches and rounded corners.
@@ -310,6 +311,9 @@ func open_account() -> void:
 		for provider: String in account:
 			box.add_child(_label("%s: %s" % [provider.capitalize(), account[provider]], 19))
 	_sign_in_buttons(box, account, open_account)
+	var open: bool = _state["visitsOpen"]
+	box.add_child(_button("Visits", "Farm visits: %s" % ("open to everyone" if open else "closed"), func() -> void:
+		action_requested.emit("set_visits", {"open": not open}), GREEN if open else BROWN))
 	if not account.is_empty():
 		box.add_child(_button("SignOut", "Sign out", func() -> void: sign_out_pressed.emit(), BLUE))
 	var last := HBoxContainer.new()
@@ -553,7 +557,7 @@ func is_building() -> bool:
 
 
 func open_build() -> void:
-	if not _on_farm:
+	if _where != "farm":
 		toast("Go home to your farm to build.")
 		return
 	stop_building()
@@ -580,9 +584,7 @@ func stop_building() -> void:
 
 func _show_building(on: bool) -> void:
 	_build_bar.visible = on
-	for control in _farm_only:
-		control.visible = not on
-	_shop_button.visible = not on
+	_show_buttons()
 	_draw_hotbar()
 	_draw_build_bar()
 	seed_changed.emit()
@@ -802,6 +804,9 @@ func open_player(id: int, player_name: String) -> void:
 	box.add_child(_button("SayHello", "Say hello", func() -> void:
 		close_modal()
 		greeting_chosen.emit("hello"), GREEN))
+	box.add_child(_button("Visit", "Visit their farm", func() -> void:
+		close_modal()
+		visit_chosen.emit(id), GREEN))
 	box.add_child(_button("HidePlayer", "Hide this player", choose.bind(false), BLUE))
 	box.add_child(_button("ReportPlayer", "Bad name: report and hide", choose.bind(true), RED))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
@@ -1036,14 +1041,9 @@ func _build_controls() -> void:
 		button.offset_right = corner.x + button.custom_minimum_size.x
 		button.offset_bottom = corner.y + button.custom_minimum_size.y
 		_play.add_child(button)
-		if id in ["farm", "greet"]:
-			_town_only.append(button)
-			button.visible = false
-		elif id == "shop":
-			_shop_button = button
-		else:
-			_farm_only.append(button)
-	_farm_only.append(_hotbar)
+		_shown_in[button] = {"shop": ["farm", "town"], "town": ["farm", "visit"], "greet": ["town"], "farm": ["town"]}.get(id, ["farm"])
+	_shown_in[_hotbar] = ["farm"]
+	_show_buttons()
 	_build_bar = _hotbar.duplicate()
 	_build_bar.visible = false
 	_play.add_child(_build_bar)

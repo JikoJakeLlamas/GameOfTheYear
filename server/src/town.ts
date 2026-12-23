@@ -10,6 +10,7 @@ const DEPTH = 45;
 const TICK_MS = 200;
 const CHECK_MS = 5000;
 const SAY_EVERY_MS = 1200;
+const VISIT_EVERY_MS = 1000;
 const MESSAGES_PER_CHECK = 100; // the game sends about 25
 const MAX_WAITING_BYTES = 256 * 1024;
 /** Close codes the client knows. */
@@ -31,6 +32,7 @@ type Person = {
   alive: boolean;
   messages: number;
   saidAt: number;
+  visitedAt: number;
 };
 
 /**
@@ -73,7 +75,7 @@ export class Town {
       const { name, avatar } = this.game.state(player);
       const person: Person = {
         id: this.nextId++, player, token, name, avatar, x: WIDTH / 2, z: DEPTH - 4,
-        socket: ws, room: new Set(), moved: false, alive: true, messages: 0, saidAt: 0,
+        socket: ws, room: new Set(), moved: false, alive: true, messages: 0, saidAt: 0, visitedAt: 0,
       };
       this.enter(person);
       this.quest(person, 'visit');
@@ -144,6 +146,12 @@ export class Town {
       person.saidAt = now;
       for (const p of [person, ...this.others(person)]) this.send(p, { t: 'say', id: person.id, what: m.what });
       this.quest(person, 'greet');
+    } else if (m.t === 'visit') {
+      const now = performance.now();
+      if (person.visitedAt && now - person.visitedAt < VISIT_EVERY_MS) return;
+      person.visitedAt = now;
+      const owner = this.others(person).find((p) => p.id === m.id);
+      this.send(person, { t: 'farm', farm: owner ? this.game.publicFarm(owner.player) : null });
     } else if (m.t === 'hide' || m.t === 'report') {
       const target = this.others(person).find((p) => p.id === m.id);
       if (!target) return;

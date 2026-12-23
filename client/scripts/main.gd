@@ -39,6 +39,8 @@ var farm := Farm.new()
 var town: Town  # built on the first visit
 var crowd := Crowd.new()  # other players, inside the town
 var place: Place = farm
+var visited: Farm  # someone else's farm, while looking around there
+var _visited_herd: Herd
 var avatar := Avatar.new()
 var herd := Herd.new()
 var camera := CameraRig.new()
@@ -98,6 +100,12 @@ func _ready() -> void:
 		crowd.hide_player(id, report)
 		hud.toast("Thank you. We will check that name." if report else "You will not see each other in town."))
 	hud.unhide_chosen.connect(crowd.unhide_all)
+	hud.visit_chosen.connect(crowd.visit)
+	crowd.farm_received.connect(func(their_farm: Variant) -> void:
+		if their_farm == null:
+			hud.toast("That farm is not open for visits right now.")
+		elif place == town and not _travelling:
+			_travel(their_farm))
 	crowd.changed.connect(_show_crowd)
 	crowd.taken_over.connect(func() -> void: hud.toast("Your farmer is in town on another device."))
 	crowd.signed_out.connect(_ping)
@@ -297,14 +305,16 @@ func _enter(new_state: Dictionary) -> void:
 	_apply(new_state)
 
 
-## Swaps the farm and the town. Only the current one is drawn and animated.
-func _travel() -> void:
+## Goes through the gate: home and town lead to each other, and a visited farm leads back to town.
+## Only the current place is drawn and animated.
+func _travel(their_farm := {}) -> void:
 	_travelling = true
 	hud.stop_building()
 	_goal = Callable()
 	avatar.walk(PackedVector3Array())
 	place.unmark()
-	await hud.cover("Going to town..." if place == farm else "Going home...")
+	var visiting := not their_farm.is_empty()
+	await hud.cover("Visiting %s..." % their_farm["name"] if visiting else "Going home..." if place == town else "Going to town...")
 	if town == null:
 		town = Town.new()
 		town.build(catalog)
@@ -312,8 +322,16 @@ func _travel() -> void:
 		crowd.greetings = catalog["greetings"]
 		town.add_child(crowd)
 		add_child(town)
-	place = town if place == farm else farm
-	for each: Place in [farm, town]:
+	if visiting:
+		place = _build_visited(their_farm)
+	else:
+		place = farm if place == town else town
+		if visited:
+			visited.queue_free()
+			_visited_herd.queue_free()
+			visited = null
+			_visited_herd = null
+	for each: Place in [farm, town] + ([visited] if visited else []):
 		each.visible = each == place
 		each.process_mode = PROCESS_MODE_INHERIT if each == place else PROCESS_MODE_DISABLED
 	avatar.position = place.center(place.arrival)
@@ -323,13 +341,30 @@ func _travel() -> void:
 	herd.move_to(place)
 	camera.snap()
 	hud.minimap.place = place
-	hud.show_place(place.title, place == farm)
+	hud.show_place(place.title, "farm" if place == farm else "town" if place == town else "visit")
 	if place == town:
 		crowd.enter(api.base_url, api.token)
 	else:
 		crowd.leave()
 	_travelling = false
 	hud.uncover()
+
+
+func _build_visited(their_farm: Dictionary) -> Farm:
+	visited = Farm.new()
+	visited.build(catalog)
+	visited.title = "%s's farm" % their_farm["name"]
+	visited.plantings = their_farm["plantings"]
+	visited.set_decor(their_farm["decor"])
+	visited.paint_house(their_farm["house"])
+	add_child(visited)
+	_visited_herd = Herd.new()
+	_visited_herd.setup(catalog, visited, avatar, true)
+	add_child(_visited_herd)
+	_visited_herd.set_animals(their_farm["animals"])
+	visited.refresh(now_ms())
+	_visited_herd.refresh(now_ms())
+	return visited
 
 
 func _show_crowd(count: int) -> void:
@@ -381,6 +416,8 @@ func perform(action: String, params: Dictionary) -> bool:
 			news = "%s is back in your bag." % catalog["items"][result["kind"]]["name"]
 		"paint_house":
 			news = "Your house looks new!"
+		"set_visits":
+			news = "Other players can visit your farm." if result["open"] else "Your farm is closed to visitors."
 		"rename":
 			news = "Hello, %s!" % result["name"]
 	if result["help"] > 0:
@@ -414,6 +451,9 @@ func _process(delta: float) -> void:
 		_ping()
 	if is_playing() and _refresh_left <= 0.0:
 		_refresh_left = 0.5
+		if visited:
+			visited.refresh(now_ms())
+			_visited_herd.refresh(now_ms())
 		farm.refresh(now_ms())
 		herd.refresh(now_ms())
 	if is_playing() and not hud.is_modal_open() and not _travelling:
@@ -480,6 +520,11 @@ func tap(screen: Vector2) -> void:
 		return
 	if place == town:
 		_tap_town(from, direction)
+		return
+	if place == visited:
+		var ground: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
+		if ground != null and place.is_open(place.tile_at(ground)):
+			_go(place.tile_at(ground), Callable())
 		return
 	if farm.hits_building(farm.market, from, direction):
 		_visit_market()

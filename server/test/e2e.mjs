@@ -8,9 +8,11 @@ const client = join(root, 'client');
 const shots = process.argv[2];
 
 // A few windows at a time: six at once makes a small PC too slow for the simulated taps.
+// camera and town measure the top frame rate, which starves any other window.
 const batches = [
   { farming: 8799, animals: 8801, crowd: 8804 },
-  { camera: 8800, account: 8802, town: 8803, build: 8805 },
+  { account: 8802, build: 8805 },
+  { camera: 8800, town: 8803 },
 ];
 spawnSync(godot, ['--headless', '--path', client, '--import'], { stdio: 'ignore', timeout: 60_000 });
 const play = ([scenario, port]) =>

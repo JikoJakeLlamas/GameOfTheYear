@@ -115,6 +115,34 @@ test('hiding works both ways, and a reported name reaches the admin', async () =
   assert.equal(again.people.length, 1);
 });
 
+test('visitors see the farm but nothing private, and only while the owner allows it', async () => {
+  const { visit, game } = await setup();
+  const [a, b] = [await visit(1), await visit(2)];
+  let n = 0;
+  const act = (action: string, params: object) => game.act(b.player, action, { ...params, requestId: `visit-req-${++n}` });
+  act('plant', { x: 5, y: 9, crop: 'tomato' });
+  act('place_decor', { kind: 'fence', x: 6, y: 9 });
+  a.send({ t: 'visit', id: b.welcome.you });
+  const { farm } = await a.next('farm');
+  assert.deepEqual(Object.keys(farm).sort(), ['animals', 'decor', 'house', 'name', 'plantings']);
+  assert.equal(farm.name, 'Player 2');
+  assert.equal(farm.plantings.length, 1);
+  assert.deepEqual(farm.decor, [{ x: 6, y: 9, kind: 'fence' }]);
+  const later = () => new Promise((r) => setTimeout(r, 1100));
+
+  assert.throws(() => act('set_visits', { open: 'yes' }), { code: 'bad_request' });
+  assert.equal(act('set_visits', { open: false }).state.visitsOpen, false);
+  await later();
+  a.send({ t: 'visit', id: b.welcome.you });
+  assert.equal((await a.next('farm')).farm, null);
+  act('set_visits', { open: true });
+  b.send({ t: 'hide', id: a.welcome.you });
+  await a.next('leave');
+  await later();
+  a.send({ t: 'visit', id: b.welcome.you });
+  assert.equal((await a.next('farm')).farm, null);
+});
+
 test('suspended and erased players leave the town', async () => {
   const { visit, game, app } = await setup();
   const [a, b, c] = [await visit(1), await visit(2), await visit(3)];

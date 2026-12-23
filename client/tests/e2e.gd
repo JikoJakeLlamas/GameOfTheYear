@@ -256,6 +256,9 @@ func run_animals() -> void:
 func run_account() -> void:
 	await game.perform("buy", {"item": "tomato_seed", "qty": 2})
 	await press(find("Account"))
+	await press(find("Visits"))
+	await until(func() -> bool: return not game.state["visitsOpen"])
+	check((find("Visits") as Button).text == "Farm visits: closed", "players can close their farm to visitors")
 	await shot("14-guest-account")
 	await press(find("Email"))
 	(find("EmailEdit") as LineEdit).text = "tala@example.com"
@@ -424,6 +427,26 @@ func run_crowd() -> void:
 	await press(find("Unhide"))
 	await until(func() -> bool: return game.crowd._people.size() == 1 and game.crowd.hidden == 0)
 	check(true, "hidden players can be shown again")
+	for act: Dictionary in [{"action": "plant", "x": 9, "y": 12, "crop": "tomato"}, {"action": "place_decor", "kind": "fence", "x": 11, "y": 12}, {"action": "place_decor", "kind": "flowers", "x": 12, "y": 12}]:
+		await visitor_acts(act)
+	await visit_kiko()
+	await until(func() -> bool: return game.place == game.visited and not game.hud._cover.visible)
+	check(game.hud._place.text == "Kiko's farm" and game.visited.decor.size() == 2 and game.visited.plantings.size() == 1, "a visit shows the other farm")
+	check(find("Town").visible and not find("Harvest").visible and not find("Shop").visible and not game.farm.visible, "visitors can only look around")
+	await tap_tile(Vector2i(9, 13))
+	await wait(1.0)
+	check(game.state["plantings"].is_empty() and game.visited.plantings.size() == 1, "tapping changes nothing on either farm")
+	await shot("60-visit")
+	await press(find("Build"))
+	check(not game.hud.is_modal_open(), "nobody builds on another farm")
+	await press(find("Town"))
+	await until(func() -> bool: return game.place == game.town and game.visited == null and game.crowd._people.size() == 1 and not game.hud._cover.visible)
+	check(true, "the gate leads back to town")
+	await visitor_acts({"action": "set_visits", "open": false})
+	await visit_kiko()
+	await until(func() -> bool: return game.hud._toast.text.begins_with("That farm is not open"))
+	check(game.place == game.town, "a closed farm cannot be visited")
+
 	await press(find("Farm"))
 	await until(func() -> bool: return game.place == game.farm and not game.hud._cover.visible)
 	check(game.crowd._socket == null and game.hud._place.text == "My Farm", "going home leaves the shared town")
@@ -490,6 +513,19 @@ func run_build() -> void:
 	await shot("52-new-house")
 	await restart()
 	check(game.farm.decor.size() == 16 and game.state["house"]["roof"] == "#4a6d9c", "everything is still there after a restart")
+
+
+func visit_kiko() -> void:
+	var kiko: Avatar = game.crowd._people.values()[0]
+	await wait(0.3)
+	await click(game.camera.unproject_position(kiko.position + Vector3(0, 0.9, 0)))
+	await until(func() -> bool: return find("Visit") != null)
+	await press(find("Visit"))
+
+
+func visitor_acts(body: Dictionary) -> void:
+	body["requestId"] = "visitor-%d" % Time.get_ticks_usec()
+	await call_test("visitor-acts?body=" + JSON.stringify(body).uri_encode())
 
 
 func visitor_does(message: Dictionary) -> void:

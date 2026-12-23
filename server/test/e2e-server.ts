@@ -53,6 +53,11 @@ for (const port of ports) {
       visitor!.send(url.searchParams.get('message')!);
       return res.end('{}');
     }
+    if (url.pathname === '/test/visitor-acts') {
+      const { action, ...body } = JSON.parse(url.searchParams.get('body')!);
+      game.act(game.authenticate('e'.repeat(64)), action, body);
+      return res.end('{}');
+    }
     if (url.pathname === '/test/heard') return res.end(JSON.stringify({ heard }));
     if (url.pathname === '/test/rich') {
       game.db.exec('UPDATE players SET coins = 500, rev = rev + 1');

@@ -7,9 +7,12 @@ var _catalog: Dictionary
 var _farm: Farm
 var _avatar: Avatar
 var _place: Place
+var _visiting := false
 
 
-func setup(catalog: Dictionary, farm: Farm, avatar: Avatar) -> void:
+## While visiting, the owner's pets stay by their house and nobody asks for food.
+func setup(catalog: Dictionary, farm: Farm, avatar: Avatar, visiting := false) -> void:
+	_visiting = visiting
 	_catalog = catalog
 	_farm = farm
 	_place = farm
@@ -23,8 +26,9 @@ func set_animals(animals: Array) -> void:
 			var critter := Critter.new()
 			critter.kind = info["kind"]
 			critter.player = _avatar
-			if Scenery.PENS.has(critter.kind):
-				critter.pen = Rect2(Scenery.PENS[critter.kind]).grow(-1.0)
+			critter.quiet = _visiting
+			if _visiting or Scenery.PENS.has(critter.kind):
+				critter.pen = Rect2(Scenery.PENS[critter.kind]).grow(-1.0) if Scenery.PENS.has(critter.kind) else Rect2(3, 5.4, 14, 1.0)
 				critter.position = Vector3(randf_range(critter.pen.position.x, critter.pen.end.x), 0, randf_range(critter.pen.position.y, critter.pen.end.y))
 			else:
 				critter.follow = _avatar

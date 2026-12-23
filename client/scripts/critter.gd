@@ -28,6 +28,7 @@ var follow: Node3D
 var can_stand := Callable()
 var action := ""  # what it is doing right now, or empty
 var greetings := 0
+var quiet := false  # never shows what it needs
 var _body: Node3D
 var _head: Node3D
 var _tail: Node3D
@@ -78,7 +79,7 @@ func refresh(now_ms: float, produce: String) -> void:
 		_build()
 	_body.scale = Vector3.ONE * (lerpf(0.8, 1.0, grown) if look == "chick" else lerpf(0.5, 1.0, grown))
 	var icon := ""
-	if grown >= 1.0:
+	if grown >= 1.0 and not quiet:
 		if info["readyAt"] == null:
 			icon = "feed"
 		elif now_ms >= info["readyAt"]:

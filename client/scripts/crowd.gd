@@ -7,6 +7,7 @@ signal said(what: String)  # the server accepted this player's own greeting
 signal taken_over  # the same account entered town on another device
 signal signed_out
 signal quests_changed(finished: Array)
+signal farm_received(farm: Variant)  # someone's farm to visit, or null when they do not allow it
 
 const ELSEWHERE := 4001
 const SIGNED_OUT := 4003
@@ -55,6 +56,10 @@ func say(what: String) -> void:
 ## Both players stop seeing each other. Reporting also tells the owner of the game.
 func hide_player(id: int, report: bool) -> void:
 	_send({"t": "report" if report else "hide", "id": id})
+
+
+func visit(id: int) -> void:
+	_send({"t": "visit", "id": id})
 
 
 func unhide_all() -> void:
@@ -112,6 +117,7 @@ func _process(delta: float) -> void:
 func _connect_socket() -> void:
 	_socket = WebSocketPeer.new()
 	_socket.handshake_headers = PackedStringArray(["Authorization: Bearer " + _token])
+	_socket.inbound_buffer_size = 256 * 1024  # a full farm must fit in one message
 	_connecting = 0.0
 	if _socket.connect_to_url(_url) != OK:
 		_drop()
@@ -154,6 +160,9 @@ func _receive(message: Dictionary) -> void:
 		"moves":
 			for move: Array in message["list"]:
 				_move(int(move[0]), Vector3(move[1], 0, move[2]))
+			return
+		"farm":
+			farm_received.emit(message["farm"])
 			return
 		"quests":
 			quests_changed.emit(message["finished"])

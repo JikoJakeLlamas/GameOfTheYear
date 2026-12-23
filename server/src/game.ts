@@ -192,6 +192,7 @@ export class Game {
         PRAGMA user_version = 1;`);
     }
     if (Number(user_version) < 2) this.db.exec('ALTER TABLE players ADD COLUMN suspended_reason TEXT; PRAGMA user_version = 2;');
+    if (Number(user_version) < 3) this.db.exec('ALTER TABLE players ADD COLUMN visits_open INTEGER NOT NULL DEFAULT 1; PRAGMA user_version = 3;');
   }
 
   /** The client makes the secret token, so repeating a lost registration returns the same player. */
@@ -271,7 +272,7 @@ export class Game {
   }
 
   state(playerId: number) {
-    const p = this.db.prepare('SELECT name, avatar, coins, rev FROM players WHERE id = ?').get(playerId)!;
+    const p = this.db.prepare('SELECT name, avatar, coins, rev, visits_open FROM players WHERE id = ?').get(playerId)!;
     const inventory: Record<string, number> = {};
     for (const r of this.db.prepare('SELECT item, qty FROM inventory WHERE player_id = ? AND qty > 0').all(playerId))
       inventory[String(r.item)] = Number(r.qty);
@@ -299,6 +300,7 @@ export class Game {
       quests: this.quests.state(playerId),
       decor: this.db.prepare('SELECT x, y, kind FROM decor WHERE player_id = ? ORDER BY y, x').all(playerId).map((r) => ({ ...r })),
       house: this.paint(playerId),
+      visitsOpen: p.visits_open === 1,
     };
   }
 
@@ -427,6 +429,12 @@ export class Game {
     },
   };
 
+  /** What visitors may see. No coins, bag, account or quests. Null when the owner does not want visits. */
+  publicFarm(playerId: number) {
+    const { name, plantings, animals, decor, house, visitsOpen } = this.state(playerId);
+    return visitsOpen ? { name, plantings, animals, decor, house } : null;
+  }
+
   private buildActions: Record<string, (playerId: number, p: Params) => object> = {
     /** Uses one from the bag, or buys one. */
     place_decor: (id, p) => {
@@ -449,6 +457,12 @@ export class Game {
       this.db.prepare('DELETE FROM decor WHERE player_id = ? AND x = ? AND y = ?').run(id, x, y);
       this.addItem(id, String(row.kind), 1);
       return { kind: row.kind };
+    },
+
+    set_visits: (id, p) => {
+      if (typeof p.open !== 'boolean') throw new GameError(400, 'bad_request');
+      this.db.prepare('UPDATE players SET visits_open = ? WHERE id = ?').run(p.open ? 1 : 0, id);
+      return { open: p.open };
     },
 
     paint_house: (id, p) => {

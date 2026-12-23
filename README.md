@@ -2,7 +2,7 @@
 
 Mobile 3D farming game. The full brief is in [docs/Llama_Town_Story.md](docs/Llama_Town_Story.md).
 
-**Now playable (phase 1):** create a farmer, plant tomato, carrot, corn or cabbage, harvest after 5 to 20 real minutes (also while the game is closed), trade at the market. Every player gets a baby llama that follows them and grows up in three real days. Chickens and cows are bought as babies, then give eggs and milk after each feeding. Walk out of the south gate, or press **Town**, to visit the town: the Market trades there too, townsfolk answer when tapped, and the other twelve buildings are closed for now. Up to 16 players share one copy of the town: they see each other walk, and **Greet** says a ready-made line. There is no free chat. Tap a player to hide them or report their name. Models are simple shapes built in code. Barn, greenhouse, pond and other surroundings are decoration only. **Quests** guides new players in nine steps, then gives three small tasks a day that change at midnight in the Philippines. Rewards are paid at once. **Build** places decorations on the field and paints the house. Removed decorations go back into the bag, and nothing may be closed off completely. Craft and Social are dimmed because they do not exist yet.
+**Now playable (phase 1):** create a farmer, plant tomato, carrot, corn or cabbage, harvest after 5 to 20 real minutes (also while the game is closed), trade at the market. Every player gets a baby llama that follows them and grows up in three real days. Chickens and cows are bought as babies, then give eggs and milk after each feeding. Walk out of the south gate, or press **Town**, to visit the town: the Market trades there too, townsfolk answer when tapped, and the other twelve buildings are closed for now. Up to 16 players share one copy of the town: they see each other walk, and **Greet** says a ready-made line. There is no free chat. Tap a player to visit their farm, hide them or report their name. Visitors can only look; they never see coins, bags or accounts. Close your own farm to visitors under the portrait. Models are simple shapes built in code. Barn, greenhouse, pond and other surroundings are decoration only. **Quests** guides new players in nine steps, then gives three small tasks a day that change at midnight in the Philippines. Rewards are paid at once. **Build** places decorations on the field and paints the house. Removed decorations go back into the bag, and nothing may be closed off completely. Craft and Social are dimmed because they do not exist yet.
 
 ## Play on Windows
 
@@ -73,7 +73,7 @@ npm run typecheck
 node test/e2e.mjs [screenshot folder]
 ```
 
-The last command opens the real game and plays the full loop with simulated taps, in about two minutes, three or four windows at a time. Leave the mouse alone while it runs.
+The last command opens the real game and plays the full loop with simulated taps, in about two minutes, up to three windows at a time. Leave the mouse alone while it runs.
 
 ## Before release
 
