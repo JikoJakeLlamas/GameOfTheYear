@@ -326,6 +326,16 @@ func open_account() -> void:
 	var next: String = {"everyone": "friends", "friends": "nobody", "nobody": "everyone"}[who]
 	box.add_child(_button("Visits", "Farm visits: %s" % {"everyone": "everyone", "friends": "friends only", "nobody": "closed"}[who], func() -> void:
 		action_requested.emit("set_visits", {"who": next}), BROWN if who == "nobody" else GREEN))
+	var sound := HBoxContainer.new()
+	sound.add_theme_constant_override("separation", 12)
+	for bus: String in ["Music", "Effects"]:
+		var on := Sounds.it.is_on(bus)
+		var button := _button(bus, "%s: %s" % ["Music" if bus == "Music" else "Sounds", "on" if on else "off"], func() -> void:
+			Sounds.it.turn(bus, not on)
+			open_account.call_deferred(), GREEN if on else BROWN)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sound.add_child(button)
+	box.add_child(sound)
 	if not account.is_empty():
 		box.add_child(_button("SignOut", "Sign out", func() -> void: sign_out_pressed.emit(), BLUE))
 	var last := HBoxContainer.new()

@@ -5,6 +5,7 @@ extends Node3D
 var title := ""
 var exit: Rect2i  # stepping here leads to the other place
 var arrival: Vector2i  # where players appear
+var waters: Array[Vector3] = []  # where water can be heard
 var _grid := AStarGrid2D.new()
 var _marker: MeshInstance3D
 

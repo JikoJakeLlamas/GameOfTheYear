@@ -88,6 +88,7 @@ func _process(delta: float) -> void:
 			_finish("late")
 			return
 		biting = true
+		Sounds.play("bite")
 		_left = _window
 	var dip := -0.16 + 0.08 * sin(_clock * 22.0) if biting else 0.03 * sin(_clock * 2.4)
 	_float.position = FLOAT_AT + Vector3(0, dip, 0)

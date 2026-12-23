@@ -30,6 +30,7 @@ func build(catalog: Dictionary) -> void:
 	title = "Town"
 	exit = Rect2i(25, 44, 4, 1)
 	arrival = Vector2i(27, 41)
+	waters = [Vector3(27, 0, 24), Vector3(50, 0, 23), Vector3(50, 0, 28)]
 	_lay_out(TownScenery.REGION, TownScenery.solid(), TownScenery.TREES + TownScenery.BLOSSOMS)
 	var scenery := TownScenery.new()
 	scenery.build()

@@ -25,6 +25,7 @@ func build(catalog: Dictionary) -> void:
 	title = "My Farm"
 	exit = Rect2i(8, 25, 4, 1)
 	arrival = Vector2i(10, 21)
+	waters = [Vector3(-5, 0, 16)]
 	_lay_out(Scenery.YARD, [house, market] + Scenery.SOLID.values() + Scenery.PENS.values(), Scenery.TREES + Scenery.BLOSSOMS)
 
 	_scenery = Scenery.new()

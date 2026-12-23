@@ -18,6 +18,8 @@ const WEATHER := {
 	"sunny": [1.0, 1.0, 0.0, 1.0], "cloudy": [0.55, 1.05, 0.0, 1.2],
 	"rain": [0.45, 0.98, 0.65, 1.5], "storm": [0.3, 0.85, 1.0, 2.6],
 }
+signal thunder
+
 const DROPS := 420
 const CHANGE_SECONDS := 4.0
 
@@ -105,7 +107,12 @@ func _process(delta: float) -> void:
 		if _next_flash <= 0.0:
 			_next_flash = randf_range(8.0, 18.0)
 			_flash = 0.5
+			thunder.emit()
 	_draw_light()
+
+
+func rain() -> float:
+	return _now[2]
 
 
 func _draw_light() -> void:

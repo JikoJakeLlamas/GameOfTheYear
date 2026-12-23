@@ -45,6 +45,7 @@ var _next_action := randf_range(1.0, 5.0)
 var _near := false
 var _spot := Vector3(randf_range(-1.6, 1.6), 0, randf_range(-1.6, 1.6))  # keeps greeters from piling up
 var _look := ""
+var _seen_at := 0.0  # server time of the last refresh
 var _habits: Dictionary
 
 
@@ -71,6 +72,7 @@ func growth(now_ms: float) -> float:
 
 
 func refresh(now_ms: float, produce: String) -> void:
+	_seen_at = now_ms
 	var grown := growth(now_ms)
 	var look := "chick" if kind == "chicken" and grown < 0.5 else kind
 	_habits = HABITS["calf" if kind == "cow" and grown < 0.5 else look]
@@ -114,7 +116,13 @@ func _notice_player() -> void:
 		_near = true
 		greetings += 1
 		_start(_habits["greet"])
+		call_out()
 		_show_heart()
+
+
+## Makes its own kind of sound.
+func call_out() -> void:
+	Sounds.animal(_look, growth(_seen_at), position.distance_to(player.position))
 
 
 func _choose_action(delta: float) -> void:

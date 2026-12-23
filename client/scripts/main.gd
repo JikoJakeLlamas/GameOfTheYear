@@ -5,6 +5,11 @@ extends Node3D
 const PING_SECONDS := 60.0
 const DRAG_LIMIT := 18.0
 const SERVER_FILE := "user://test_server.txt"
+const SOUNDS := {
+	"plant": "plant", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop",
+	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
+	"paint_house": "craft", "cast": "splash", "reel": "splash",
+}
 const MESSAGES := {
 	"offline": "No connection. Please try again.",
 	"not_ready": "Not ready yet.",
@@ -61,6 +66,7 @@ var avatar := Avatar.new()
 var herd := Herd.new()
 var camera := CameraRig.new()
 var daylight := Daylight.new()
+var sounds := Sounds.new()
 var catalog: Dictionary
 var state: Dictionary
 
@@ -88,9 +94,13 @@ func _ready() -> void:
 		elif arg.begins_with("--session="):
 			session = arg.trim_prefix("--session=").validate_filename()
 	api.setup(url, session)
+	add_child(sounds)
 	add_child(api)
 	add_child(hud)
 	add_child(daylight)
+	daylight.thunder.connect(func() -> void:
+		await get_tree().create_timer(randf_range(0.6, 1.8)).timeout
+		Sounds.play("thunder", -6.0, 0.15))
 	hud.create_requested.connect(_create_player)
 	hud.retry_requested.connect(_connect)
 	hud.guest_chosen.connect(func() -> void: hud.show_creator(catalog))
@@ -124,6 +134,7 @@ func _ready() -> void:
 	crowd.friend_answered.connect(_explain)
 	crowd.requests_changed.connect(func(count: int) -> void:
 		hud.show_requests(count)
+		Sounds.play("chime", -5.0, 0.0)
 		hud.toast("Someone wants to be your friend! Look under Social."))
 	hud.social_pressed.connect(_open_friends)
 	hud.friend_action.connect(_friend_action)
@@ -133,6 +144,7 @@ func _ready() -> void:
 		if result == "caught":
 			perform("reel", {})
 		else:
+			Sounds.play("oops", -4.0)
 			_explain(result))
 	crowd.changed.connect(_show_crowd)
 	crowd.taken_over.connect(func() -> void: hud.toast("Your farmer is in town on another device."))
@@ -412,6 +424,7 @@ func _travel(their_farm := {}) -> void:
 	herd.move_to(place)
 	camera.snap()
 	hud.minimap.place = place
+	sounds.set_song("town" if place == town else "farm")
 	hud.show_place(place.title, "farm" if place == farm else "town" if place == town else "visit")
 	if place == town:
 		crowd.enter(api.base_url, api.token)
@@ -442,6 +455,13 @@ func _build_visited(their_farm: Dictionary) -> Farm:
 func _look_up() -> void:
 	daylight.hour = Daylight.hour_at(now_ms(), catalog)
 	daylight.weather = Daylight.weather_at(now_ms(), state["weather"])
+	var nearest := 99.0
+	for spot in place.waters:
+		nearest = minf(nearest, avatar.position.distance_to(spot))
+	sounds.outside = true
+	sounds.water = clampf(1.0 - (nearest - 3.0) / 9.0, 0.0, 1.0)
+	sounds.rain = daylight.rain()
+	sounds.night = 1.0 if Daylight.is_night(daylight.hour) else 0.0
 	if town:
 		town.sky_talk = "night" if daylight.weather in ["sunny", "cloudy"] and Daylight.is_night(daylight.hour) else daylight.weather
 
@@ -477,8 +497,11 @@ func perform(action: String, params: Dictionary) -> bool:
 		if reply["error"] in ["unauthorized", "suspended"]:
 			_restart()
 		else:
+			Sounds.play("oops", -4.0)
 			_explain(reply["error"])
 		return false
+	if SOUNDS.has(action):
+		Sounds.play(SOUNDS[action], -4.0)
 	var was_tired := hud.is_tired()
 	_apply(reply["data"]["state"])
 	avatar.speed = _pace()
@@ -536,6 +559,8 @@ func _celebrate(news: String, finished: Array) -> void:
 		lines.append("Quest done: %s! %s" % [quest["text"], hud.reward_text(quest["reward"])])
 	if not lines.is_empty():
 		hud.toast("\n".join(lines), 2.2 if finished.is_empty() else 4.0)
+	if not finished.is_empty():
+		Sounds.play("fanfare", -5.0, 0.0)
 	if not finished.is_empty() and avatar.is_inside_tree():
 		avatar.emote("jump")
 

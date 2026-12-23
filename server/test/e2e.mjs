@@ -20,7 +20,7 @@ const batches = [
 spawnSync(godot, ['--headless', '--path', client, '--import'], { stdio: 'ignore', timeout: 60_000 });
 const play = ([scenario, port]) =>
   new Promise((done) => {
-    const args = ['--path', client, 'res://tests/e2e.tscn', '--', `--server=http://127.0.0.1:${port}`, `--session=e2e-${scenario}`, `--scenario=${scenario}`];
+    const args = ['--audio-driver', 'Dummy', '--path', client, 'res://tests/e2e.tscn', '--', `--server=http://127.0.0.1:${port}`, `--session=e2e-${scenario}`, `--scenario=${scenario}`];
     if (shots) args.push(`--shots=${shots}`);
     const run = spawn(godot, args, { stdio: ['ignore', 'pipe', 'inherit'], timeout: 90_000 });
     let output = '';

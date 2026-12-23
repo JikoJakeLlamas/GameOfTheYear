@@ -8,6 +8,7 @@ var _farm: Farm
 var _avatar: Avatar
 var _place: Place
 var _visiting := false
+var _next_call := 3.0
 
 
 ## While visiting, the owner's pets stay by their house and nobody asks for food.
@@ -17,6 +18,17 @@ func setup(catalog: Dictionary, farm: Farm, avatar: Avatar, visiting := false) -
 	_farm = farm
 	_place = farm
 	_avatar = avatar
+
+
+## Now and then, one of the animals in earshot says something.
+func _process(delta: float) -> void:
+	_next_call -= delta
+	if _next_call > 0.0:
+		return
+	_next_call = randf_range(3.5, 9.0)
+	var near := _critters.values().filter(func(c: Critter) -> bool: return c.visible and c.position.distance_to(_avatar.position) < Sounds.HEARING)
+	if not near.is_empty():
+		(near.pick_random() as Critter).call_out()
 
 
 func set_animals(animals: Array) -> void:

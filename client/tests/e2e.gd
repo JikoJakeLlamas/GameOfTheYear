@@ -32,6 +32,8 @@ func _ready() -> void:
 		get_tree().quit(1 if failed else 0))
 	DirAccess.remove_absolute(token_file)
 	Daylight.fixed_hour = 10.0
+	Sounds.settings_file = token_file.replace(".token", ".sound")
+	DirAccess.remove_absolute(Sounds.settings_file)
 	await call_test("ready")
 	await wait(0.5)
 	await create_farmer()
@@ -259,6 +261,27 @@ func run_animals() -> void:
 	await wait(0.6)
 	check(is_equal_approx(llama._body.scale.x, 1.0), "the llama is an adult after three days")
 	await shot("13-adult-llama")
+	var heard := game.sounds.played
+	check(heard.get("cluck_1", 0) + heard.get("cluck_2", 0) + heard.get("peep", 0) > 0 and heard.get("hum_1", 0) + heard.get("hum_2", 0) > 0, "the hen and the llama can be heard")
+	check(["tap", "plant", "harvest", "coin", "munch", "pop", "fanfare"].all(func(s: String) -> bool: return heard.get(s, 0) > 0), "work makes its sounds")
+	Sounds.it._animal_wait = 0.0
+	Sounds.animal("cow", 1.0, 3.0)
+	check(heard.get("moo_1", 0) + heard.get("moo_2", 0) == 1, "cows moo")
+	Sounds.it._animal_wait = 0.0
+	Sounds.animal("cow", 1.0, 30.0)
+	check(heard.get("moo_1", 0) + heard.get("moo_2", 0) == 1, "but not from far away")
+	var talk := 0
+	for i in 40:
+		Sounds.it._animal_wait = 0.0
+		game.herd._next_call = 0.0
+		var before := _voices_heard()
+		game.herd._process(0.1)
+		talk += _voices_heard() - before
+	check(talk == 40, "animals talk by themselves")
+
+
+func _voices_heard() -> int:
+	return ["cluck_1", "cluck_2", "peep", "hum_1", "hum_2", "moo_1", "moo_2"].reduce(func(sum: int, s: String) -> int: return sum + game.sounds.played.get(s, 0), 0)
 
 
 func run_food() -> void:
@@ -302,6 +325,14 @@ func run_food() -> void:
 func run_account() -> void:
 	await game.perform("buy", {"item": "tomato_seed", "qty": 2})
 	await press(find("Account"))
+	var fits := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
+	check(fits.encloses(game.hud._modal.get_child(0).get_child(0).get_global_rect()), "the account panel fits the screen")
+	check(game.sounds._songs["farm"].playing, "music plays")
+	await press(find("Music"))
+	await wait(0.2)
+	check((find("Music") as Button).text == "Music: off" and AudioServer.is_bus_mute(AudioServer.get_bus_index("Music")), "music can be turned off")
+	check(not AudioServer.is_bus_mute(AudioServer.get_bus_index("Effects")), "sounds stay on by themselves")
+	await shot("120-account")
 	await press(find("Visits"))
 	await until(func() -> bool: return game.state["visits"] == "friends")
 	check((find("Visits") as Button).text == "Farm visits: friends only", "players choose who may visit")
@@ -657,6 +688,7 @@ func run_weather() -> void:
 	var wet: Dictionary = game.farm.planting_at(Vector2i(11, 10))
 	check(roundi(wet["readyAt"] - wet["plantedAt"]) == 200_000, "rain makes a tomato grow in 200 seconds")
 	await wait(1.0)
+	check(game.sounds._loops["rain"].playing, "rain can be heard")
 	check(find("Weather").text == "Rain" and game.daylight._rain.visible, "it rains for the player")
 	game.daylight.snap()
 	game.avatar.position = game.farm.center(Vector2i(9, 9))
