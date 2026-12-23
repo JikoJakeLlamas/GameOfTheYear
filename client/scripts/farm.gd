@@ -3,9 +3,14 @@ extends Place
 ## The player's plot: crops, walkable tiles and paths. Never decides game outcomes.
 
 const YOUNG_FROM := 0.3  # a sapling is a young tree after this part of its growing
+const BAND := 8  # rows of crops that are drawn together
 const STAGE_STARTS: Array[float] = [0.0, 0.1, 0.45, 1.0]  # seed, sprout, growing, mature
 
-var size := 20
+var size := 20  # tiles from west to east
+var rows := 0  # and from north to south. More land adds rows.
+var land := 0
+var for_sale := false  # a sign offers more land
+var _land_tiers: Array
 var house: Rect2i
 var market: Rect2i
 var plantings: Array = []
@@ -17,24 +22,20 @@ var _solid_kinds := {}
 var _scenery: Scenery
 var _paint := ""
 var _decor_layers := {}  # mesh name -> MultiMesh
-var _layers := {}  # crop -> one MultiMesh per stage
+var _layers := {}  # [crop, stage, band of rows] -> MultiMesh, made when first needed
+var _crop_meshes := {}  # crop -> one mesh per stage
 var _drawn := ""
 var _overlay: MeshInstance3D
 
 
-func build(catalog: Dictionary) -> void:
+func build(catalog: Dictionary, first_land := 1) -> void:
 	size = int(catalog["farm"]["size"])
 	house = _rect(catalog["farm"]["house"])
 	market = _rect(catalog["farm"]["market"])
 	title = "My Farm"
-	exit = Rect2i(8, 25, 4, 1)
-	arrival = Vector2i(10, 21)
 	waters = [Vector3(-5, 0, 16)]
-	_lay_out(Scenery.YARD, [house, market] + Scenery.SOLID.values() + Scenery.PENS.values(), Scenery.TREES + Scenery.BLOSSOMS)
-
-	_scenery = Scenery.new()
-	_scenery.build(house, market)
-	add_child(_scenery)
+	_land_tiers = catalog["land"]
+	set_land(first_land)
 	for kind: String in catalog["decor"]:
 		_solid_kinds[kind] = catalog["decor"][kind]["solid"]
 	for part: String in DecorModels.PARTS + ["lamplight"]:
@@ -47,15 +48,7 @@ func build(catalog: Dictionary) -> void:
 		add_child(holder)
 		_decor_layers[part] = holder.multimesh
 	for crop: String in catalog["crops"]:
-		_layers[crop] = []
-		for mesh in CropModels.stages(crop):
-			var layer := MultiMeshInstance3D.new()
-			layer.multimesh = MultiMesh.new()
-			layer.multimesh.transform_format = MultiMesh.TRANSFORM_3D
-			layer.multimesh.mesh = mesh
-			layer.material_override = MeshKit.windy(0.1, 0.17)
-			add_child(layer)
-			_layers[crop].append(layer.multimesh)
+		_crop_meshes[crop] = CropModels.stages(crop)
 	_solid_kinds["tree"] = true
 	for kind: String in catalog["trees"]:
 		_tree_layers[kind] = []
@@ -67,24 +60,55 @@ func build(catalog: Dictionary) -> void:
 			layer.material_override = MeshKit.windy(0.05, 0.6)
 			add_child(layer)
 			_tree_layers[kind].append(layer.multimesh)
-	_overlay = _sheet(Vector2(size, size), Color(1, 1, 1, 0.35))
-	_overlay.position = Vector3(size / 2.0, 0.03, size / 2.0)
 	var line := Image.create(48, 48, true, Image.FORMAT_RGBA8)
 	line.fill(Color(1, 1, 1, 0.12))
 	line.fill_rect(Rect2i(0, 0, 48, 2), Color.WHITE)
 	line.fill_rect(Rect2i(0, 0, 2, 48), Color.WHITE)
 	line.generate_mipmaps()
-	var material: StandardMaterial3D = (_overlay.mesh as PlaneMesh).material
-	material.albedo_texture = ImageTexture.create_from_image(line)
-	material.uv1_scale = Vector3(size, size, 1)
+	((_overlay.mesh as PlaneMesh).material as StandardMaterial3D).albedo_texture = ImageTexture.create_from_image(line)
+
+
+## Lays out the farm for this much land. Call set_decor, set_trees and paint_house afterwards.
+func set_land(tier: int) -> void:
+	if tier == land:
+		return
+	land = tier
+	rows = int(_land_tiers[tier - 1]["rows"])
+	exit = Rect2i(8, rows + 5, 4, 1)
+	arrival = Vector2i(10, rows + 1)
+	var selling := for_sale and tier < _land_tiers.size()
+	var plants := Scenery.trees(rows)
+	_lay_out(Scenery.yard(rows), [house, market] + Scenery.SOLID.values() + Scenery.PENS.values(), plants[0] + plants[1] + ([_sale_tile()] if selling else []))
+	decor = {}
+	trees = {}
+	_paint = ""
+	if _scenery:
+		_scenery.free()
+	_scenery = Scenery.new()
+	_scenery.build(house, market, rows, selling)
+	add_child(_scenery)
+	if _overlay == null:
+		_overlay = _sheet(Vector2(size, rows), Color(1, 1, 1, 0.35))
+	var sheet: PlaneMesh = _overlay.mesh
+	sheet.size = Vector2(size, rows)
+	(sheet.material as StandardMaterial3D).uv1_scale = Vector3(size, rows, 1)
+	_overlay.position = Vector3(size / 2.0, 0.04, rows / 2.0)
+
+
+func _sale_tile() -> Vector2i:
+	return Scenery.SALE + Vector2i(0, rows - Scenery.FIRST_ROWS)
+
+
+func hits_sale_sign(from: Vector3, direction: Vector3) -> bool:
+	return for_sale and land < _land_tiers.size() and hits_building(Rect2i(_sale_tile() - Vector2i(1, 0), Vector2i(3, 1)), from, direction)
 
 
 ## What the minimap draws, bottom first: [area, color] pairs.
 func map_patches() -> Array:
 	var sand := Color("#d3ab70")
 	var patches := [
-		[Rect2(-1.8, 5, 23.8, 1.2), sand], [Rect2(-1.8, 20.8, 23.8, 1.2), sand], [Rect2(-2, 5, 1.2, 17), sand],
-		[Rect2(21, 5, 1.2, 17), sand], [Rect2(9.4, 22, 1.2, 12), sand],
+		[Rect2(-1.8, 5, 23.8, 1.2), sand], [Rect2(-1.8, rows + 0.8, 23.8, 1.2), sand], [Rect2(-2, 5, 1.2, rows - 3), sand],
+		[Rect2(21, 5, 1.2, rows - 3), sand], [Rect2(9.4, rows + 2, 1.2, 12), sand],
 		[Rect2(house), Scenery.ROOF], [Rect2(market), Color("#f1b13c")],
 	]
 	for name_of: String in Scenery.SOLID:
@@ -100,7 +124,7 @@ func map_patches() -> Array:
 
 
 func is_field(tile: Vector2i) -> bool:
-	return Rect2i(0, 0, size, size).has_point(tile) and is_open(tile) and not decor.has(tile)
+	return Rect2i(0, 0, size, rows).has_point(tile) and is_open(tile) and not decor.has(tile)
 
 
 ## The kind of animal whose pen covers this tile, or empty.
@@ -233,7 +257,7 @@ func _draw_trees(now_ms: float) -> void:
 
 ## Why nothing can be built here, as an error name, or empty when it can.
 func why_not_build(kind: String, tile: Vector2i, player_tile: Vector2i) -> String:
-	if not Rect2i(0, 0, size, size).has_point(tile) or house.has_point(tile) or market.has_point(tile):
+	if not Rect2i(0, 0, size, rows).has_point(tile) or house.has_point(tile) or market.has_point(tile):
 		return "outside_field"
 	if decor.has(tile) or trees.has(tile) or not planting_at(tile).is_empty():
 		return "tile_occupied"
@@ -280,7 +304,7 @@ func nearest_empty(from: Vector3) -> Vector2i:
 		used[Vector2i(int(p["x"]), int(p["y"]))] = true
 	var tiles: Array[Vector2i] = []
 	for x in size:
-		for y in size:
+		for y in rows:
 			var tile := Vector2i(x, y)
 			if is_field(tile) and not used.has(tile):
 				tiles.append(tile)
@@ -311,22 +335,33 @@ func stage_of(planting: Dictionary, now_ms: float) -> int:
 func refresh(now_ms: float) -> void:
 	_draw_trees(now_ms)
 	var places := {}
-	for crop: String in _layers:
-		places[crop] = [[], [], [], []]
 	for p: Dictionary in plantings:
-		if places.has(p["crop"]):
-			places[p["crop"]][stage_of(p, now_ms)].append(center(Vector2i(int(p["x"]), int(p["y"]))))
+		if _crop_meshes.has(p["crop"]):
+			var key := [p["crop"], stage_of(p, now_ms), int(p["y"]) / BAND]
+			if not places.has(key):
+				places[key] = []
+			places[key].append(center(Vector2i(int(p["x"]), int(p["y"]))))
 	var signature := str(places)
 	if signature == _drawn:
 		return
 	_drawn = signature
-	for crop: String in _layers:
-		for stage in STAGE_STARTS.size():
-			var multi: MultiMesh = _layers[crop][stage]
-			var spots: Array = places[crop][stage]
-			multi.instance_count = spots.size()
-			for i in spots.size():
-				multi.set_instance_transform(i, Transform3D(Basis.IDENTITY, spots[i]))
+	for key: Array in places:
+		if not _layers.has(key):
+			var layer := MultiMeshInstance3D.new()
+			layer.multimesh = MultiMesh.new()
+			layer.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+			layer.multimesh.mesh = _crop_meshes[key[0]][key[1]]
+			layer.material_override = MeshKit.windy(0.1, 0.17)
+			if key[1] < 2:
+				layer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(layer)
+			_layers[key] = layer.multimesh
+	for key: Array in _layers:
+		var multi: MultiMesh = _layers[key]
+		var spots: Array = places.get(key, [])
+		multi.instance_count = spots.size()
+		for i in spots.size():
+			multi.set_instance_transform(i, Transform3D(Basis.IDENTITY, spots[i]))
 
 
 func _rect(r: Dictionary) -> Rect2i:

@@ -60,7 +60,13 @@
     "corn": { "name": "Corn", "seed": "corn_seed", "produce": "corn", "yield": 3, "growSeconds": 900 },
     "cabbage": { "name": "Cabbage", "seed": "cabbage_seed", "produce": "cabbage", "yield": 2, "growSeconds": 1200 }
   },
-  "maxTrees": 12,
+  "land": [
+    { "rows": 20, "price": 0, "trees": 12 },
+    { "rows": 25, "price": 500, "trees": 16 },
+    { "rows": 30, "price": 1500, "trees": 20 },
+    { "rows": 35, "price": 4000, "trees": 24 },
+    { "rows": 40, "price": 8000, "trees": 28 }
+  ],
   "trees": {
     "calamansi": { "name": "Calamansi tree", "sapling": "calamansi_sapling", "produce": "calamansi", "yield": 5, "growSeconds": 14400, "regrowSeconds": 10800 },
     "banana": { "name": "Banana tree", "sapling": "banana_sapling", "produce": "banana", "yield": 6, "growSeconds": 43200, "regrowSeconds": 21600 },

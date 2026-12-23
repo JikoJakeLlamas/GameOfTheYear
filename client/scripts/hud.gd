@@ -438,7 +438,7 @@ func _tree_rows(box: VBoxContainer) -> void:
 		var row := _row(box, kind + "_tree", "%s\nGrows in %d hours" % [tree["name"], int(tree["growSeconds"]) / 3600], 170)
 		_trade_buttons(row, "Sapling: %d coins\nYou have %d" % [price, owned(tree["sapling"])], "buy", tree["sapling"], [["1", 1]], int(_state["coins"]) / price)
 		_sell_buttons(row, tree["produce"])
-	box.add_child(_label("Trees stay and give fruit again every few hours. You have %d of %d trees." % [_state["trees"].size(), _catalog["maxTrees"]], 18))
+	box.add_child(_label("Trees stay and give fruit again every few hours. You have %d of %d trees." % [_state["trees"].size(), int(_catalog["land"][int(_state["land"]) - 1]["trees"])], 18))
 
 
 func ask_dig_up(tile: Vector2i, kind: String) -> void:
@@ -619,6 +619,40 @@ func open_build() -> void:
 		close_modal()
 		_start_building(), GREEN))
 	box.add_child(_button("PaintHouse", "Paint the house", open_paint, BLUE))
+	box.add_child(_button("MoreLand", "Get more land", open_land, BLUE))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func open_land() -> void:
+	var box := _open_panel("Your land")
+	var tiers: Array = _catalog["land"]
+	var land := int(_state["land"])
+	var wide := int(_catalog["farm"]["size"])
+	var now: Dictionary = tiers[land - 1]
+	var steps := HBoxContainer.new()
+	steps.alignment = BoxContainer.ALIGNMENT_CENTER
+	steps.add_theme_constant_override("separation", 10)
+	for i in tiers.size():
+		var step := ColorRect.new()
+		step.custom_minimum_size = Vector2(26 + i * 6, 14 + i * 8)
+		step.size_flags_vertical = Control.SIZE_SHRINK_END
+		step.color = GREEN if i < land else Color("#5a4636")
+		steps.add_child(step)
+	box.add_child(steps)
+	box.add_child(_label("Field %d of %d: %d x %d tiles, up to %d fruit trees." % [land, tiers.size(), wide, int(now["rows"]), int(now["trees"])], 20))
+	if land < tiers.size():
+		var next: Dictionary = tiers[land]
+		var price := int(next["price"])
+		box.add_child(_label("Next: %d x %d tiles, up to %d fruit trees.\nEverything on your farm stays where it is." % [wide, int(next["rows"]), int(next["trees"])], 20))
+		var buy := _button("BuyLand", "Buy for %d coins" % price, func() -> void:
+			close_modal()
+			action_requested.emit("expand_land", {"land": land + 1}), GREEN)
+		buy.disabled = int(_state["coins"]) < price
+		if buy.disabled:
+			buy.text = "%d coins. You need %d more." % [price, price - int(_state["coins"])]
+		box.add_child(buy)
+	else:
+		box.add_child(_label("All the land here is yours. Well done!", 20))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 

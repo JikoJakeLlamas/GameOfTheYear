@@ -3,7 +3,9 @@ extends Landscape
 ## Everything around the plantable field: ground, buildings, fence and plants. Decoration only.
 
 const YARD := Rect2i(-9, -7, 47, 33)
-## Solid scenery, all outside the plantable 20x20 field.
+const FIRST_ROWS := 20  # of the field. Everything south of it moves when the land grows.
+const SALE := Vector2i(14, 23)
+## Solid scenery, all outside the plantable field.
 const SOLID := {
 	"silo": Rect2i(21, -1, 2, 2), "barn": Rect2i(23, -1, 6, 5), "greenhouse": Rect2i(32, 0, 5, 6),
 	"shed": Rect2i(-8, 0, 5, 4), "windmill": Rect2i(-7, -6, 3, 3), "well": Rect2i(-5, 7, 2, 2),
@@ -17,10 +19,12 @@ const BLOSSOMS: Array[Vector2i] = [Vector2i(9, -4), Vector2i(-3, 21), Vector2i(1
 var _rotor: Node3D
 var _house_node: MeshInstance3D
 var _house_at: Rect2i
+var _more := 0  # rows added to the field
 
 
-func build(house: Rect2i, market: Rect2i) -> void:
+func build(house: Rect2i, market: Rect2i, rows := FIRST_ROWS, for_sale := false) -> void:
 	_random.seed = 11
+	_more = rows - FIRST_ROWS
 	_farm_ground(house)
 	_house_at = house
 	paint_house(ROOF, WALL)
@@ -33,6 +37,37 @@ func build(house: Rect2i, market: Rect2i) -> void:
 	_pens()
 	_plants(house)
 	_light_pools()
+	if for_sale:
+		_sale_sign()
+
+
+static func yard(rows: int) -> Rect2i:
+	return YARD.grow_side(SIDE_BOTTOM, rows - FIRST_ROWS)
+
+
+## [green trees, blossom trees] for a field of this many rows. Added land gets groves on both sides.
+static func trees(rows: int) -> Array:
+	var more := rows - FIRST_ROWS
+	var lists := []
+	for list: Array[Vector2i] in [TREES, BLOSSOMS]:
+		var moved: Array[Vector2i] = []
+		for tile in list:
+			moved.append(tile + Vector2i(0, more) if tile.y > FIRST_ROWS else tile)
+		lists.append(moved)
+	for y in range(22, FIRST_ROWS + more, 3):
+		lists[y % 2].append(Vector2i(25 + (y * 5) % 11, y))
+		lists[1 - y % 2].append(Vector2i(-7 + y % 4, y))
+	return lists
+
+
+func _sale_sign() -> void:
+	var kit := MeshKit.new()
+	var at := Vector3(SALE.x + 0.5, 0, SALE.y + _more + 0.5)
+	for side: float in [-1.0, 1.0]:
+		kit.box(at + Vector3(side * 0.9, 0.55, -0.1), Vector3(0.14, 1.1, 0.14), WOOD)
+		_planter(kit, at + Vector3(side * 1.3, 0, 0), 0.8)
+	_sign(kit, at + Vector3(0, 1.05, 0.05), "More land")
+	add_child(kit.node())
 
 
 ## Where a player stands to look after a pen.
@@ -48,12 +83,13 @@ func _process(delta: float) -> void:
 func _farm_ground(house: Rect2i) -> void:
 	var door := Vector2(house.position.x + house.size.x / 2.0, house.end.y)
 	var paths: Array[PackedVector2Array] = [
-		[Vector2(10, 34), Vector2(10, 21.6)], [Vector2(-1.6, 21.4), Vector2(21.6, 21.4)],
-		[Vector2(-1.4, 21.4), Vector2(-1.4, 5.8)], [Vector2(21.6, 21.4), Vector2(21.6, 5.0)],
+		[Vector2(10, 34 + _more), Vector2(10, 21.6 + _more)], [Vector2(-1.6, 21.4 + _more), Vector2(21.6, 21.4 + _more)],
+		[Vector2(-1.4, 21.4 + _more), Vector2(-1.4, 5.8)], [Vector2(21.6, 21.4 + _more), Vector2(21.6, 5.0)],
 		[Vector2(-1.4, 5.8), Vector2(21.6, 5.4)], [door, door + Vector2(0, 1)],
-		[Vector2(21.6, 5.0), Vector2(26, 4.8)], [Vector2(-40, 30), Vector2(60, 30)],
+		[Vector2(21.6, 5.0), Vector2(26, 4.8)], [Vector2(-40, 30 + _more), Vector2(60, 30 + _more)],
 	]
-	var kit := _ground(Rect2(-26, -26, 80, 66), 0.5, paths)
+	_ground(Rect2(-26, -26, 80, 66 + _more), 0.5, paths)
+	var kit := MeshKit.new()
 	# Stepping stones from the door.
 	for i in 6:
 		kit.ball(Vector3(door.x + (0.22 if i % 2 else -0.22), 0.0, door.y + 0.15 + i * 0.3), Vector3(0.5, 0.08, 0.36), STONE, 8)
@@ -66,58 +102,116 @@ func paint_house(roof: Color, walls: Color) -> void:
 	_house_node = house_model(roof, walls)
 	_house_node.position = _middle(_house_at)
 	add_child(_house_node)
+	_house_node.add_child(_smoke(Vector3(-1.6, 4.5, -0.75)))
 
 
 static func house_model(roof: Color, walls: Color) -> MeshInstance3D:
-	var c := Vector3.ZERO
 	var kit := MeshKit.new()
-	kit.box(c + Vector3(0, 0.12, -0.1), Vector3(4.8, 0.3, 3.5), STONE)
-	kit.box(c + Vector3(0, 1.15, -0.2), Vector3(4.4, 2.0, 3.0), walls)
-	for x: float in [-2.18, -0.72, 0.72, 2.18]:
-		kit.box(c + Vector3(x, 1.15, 1.31), Vector3(0.14, 2.0, 0.08), WOOD)
-	kit.box(c + Vector3(0, 2.1, 1.31), Vector3(4.4, 0.14, 0.08), WOOD)
+	var trim := Color("#f7efe2")
+	var shutter := roof.darkened(0.25)
+	kit.box(Vector3(0, 0.1, -0.1), Vector3(4.86, 0.26, 3.56), STONE.darkened(0.12))
+	for i in 11:
+		kit.box(Vector3(-2.2 + i * 0.44, 0.13, 1.66), Vector3(0.41, 0.24, 0.12), STONE.lightened(0.08 * (i % 3)))
+	kit.box(Vector3(0, 1.15, -0.2), Vector3(4.4, 2.0, 3.0), walls)
+	# Timber frame with slanted braces.
+	for x: float in [-2.16, -0.76, 0.76, 2.16]:
+		kit.box(Vector3(x, 1.15, 1.31), Vector3(0.15, 2.0, 0.1), WOOD)
+	for y: float in [0.32, 2.08]:
+		kit.box(Vector3(0, y, 1.31), Vector3(4.44, 0.13, 0.1), WOOD)
+	for x: float in [-2.21, 2.21]:
+		for z: float in [-1.6, -0.2, 1.2]:
+			kit.box(Vector3(x, 1.15, z), Vector3(0.08, 2.0, 0.14), WOOD)
 	# Main roof runs sideways, with a front gable over the porch.
-	kit.roof(c + Vector3(0, 2.1, -0.2), 3.4, 1.6, 5.0, roof, walls, PI / 2.0)
-	kit.roof(c + Vector3(0, 2.1, 0.45), 2.2, 1.35, 2.4, roof, walls)
-	kit.box(c + Vector3(0, 2.55, 1.44), Vector3(0.1, 0.9, 0.06), WOOD)
-	_window(kit, c + Vector3(0, 2.62, 1.45), Vector2(0.4, 0.45))
-	_window(kit, c + Vector3(-1.45, 1.2, 1.32))
-	_window(kit, c + Vector3(1.45, 1.2, 1.32))
-	kit.box(c + Vector3(0, 0.9, 1.33), Vector3(0.8, 1.35, 0.1), DARK_WOOD)
-	kit.ball(c + Vector3(0.25, 0.9, 1.42), Vector3.ONE * 0.09, Color("#f0c14b"), 6)
+	kit.roof(Vector3(0, 2.1, -0.2), 3.4, 1.6, 5.0, roof, walls, PI / 2.0)
+	kit.roof(Vector3(0, 2.1, 0.45), 2.2, 1.35, 2.4, roof, walls)
+	kit.box(Vector3(0, 3.05, 1.45), Vector3(0.09, 0.4, 0.06), WOOD)
+	_window(kit, Vector3(0, 2.55, 1.45), Vector2(0.42, 0.42))
+	for x: float in [-1.45, 1.45]:
+		_window(kit, Vector3(x, 1.25, 1.34), Vector2(0.52, 0.72), shutter, true)
+	# Round-topped door with a step, a mat and a lantern.
+	kit.box(Vector3(0, 0.98, 1.33), Vector3(0.98, 1.5, 0.08), trim)
+	kit.box(Vector3(0, 0.95, 1.37), Vector3(0.78, 1.38, 0.08), shutter)
+	for x: float in [-0.18, 0.18]:
+		for y: float in [0.65, 1.2]:
+			kit.box(Vector3(x, y, 1.42), Vector3(0.26, 0.42, 0.03), shutter.lightened(0.14))
+	kit.ball(Vector3(0.31, 0.93, 1.45), Vector3.ONE * 0.09, Color("#f0c14b"), 8)
+	kit.box(Vector3(0, 0.14, 1.95), Vector3(1.9, 0.2, 0.75), STONE.lightened(0.1))
+	kit.box(Vector3(0, 0.25, 1.95), Vector3(0.8, 0.03, 0.42), Color("#b5713c"))
 	for side: float in [-0.95, 0.95]:
-		kit.box(c + Vector3(side, 1.0, 1.75), Vector3(0.12, 1.75, 0.12), WOOD)
-	kit.slab(c + Vector3(0, 1.95, 1.65).rotated(Vector3.UP, 0), Vector2(-1.15, 0), Vector2(1.15, 0), 0.75, roof.darkened(0.12))
-	kit.box(c + Vector3(-1.75, 2.2, -0.2), Vector3(0.62, 3.8, 0.62), STONE.darkened(0.08))
-	kit.box(c + Vector3(-1.75, 4.1, -0.2), Vector3(0.78, 0.18, 0.78), STONE.lightened(0.1))
-	for side: float in [-1.5, 1.5]:
-		for i in 7:
-			var at := c + Vector3(side + (i - 3) * 0.2, 0.28, 1.72 + 0.1 * (i % 2))
-			kit.ball(at, Vector3(0.34, 0.32, 0.3), Color("#4d8f35"), 6)
-			kit.ball(at + Vector3(0, 0.17, 0.05), Vector3.ONE * 0.17, [Color("#f48fb1"), Color("#ffffff"), Color("#c58be0"), Color("#ffc84a")][i % 4], 5)
+		kit.box(Vector3(side, 1.05, 2.05), Vector3(0.13, 1.7, 0.13), trim)
+		kit.box(Vector3(side * 0.86, 1.72, 2.05), Vector3(0.34, 0.08, 0.08), trim, Vector3(0, 0, 0.75 if side > 0 else -0.75))
+		_lantern(kit, Vector3(side * 0.68, 1.35, 1.46))
+	kit.slab(Vector3(0, 1.95, 1.8), Vector2(-1.2, 0), Vector2(1.2, 0), 0.95, roof.darkened(0.12))
+	for i in 7:
+		kit.box(Vector3(-1.02 + i * 0.34, 1.93, 2.27), Vector3(0.3, 0.16, 0.05), roof.lightened(0.08 * (i % 2)))
+	# Brick chimney.
+	for i in 9:
+		kit.box(Vector3(-1.6, 2.35 + i * 0.2, -0.75), Vector3(0.62, 0.19, 0.62), Color("#a8604a").darkened(0.1 * (i % 2)))
+	kit.box(Vector3(-1.6, 4.2, -0.75), Vector3(0.8, 0.14, 0.8), STONE.lightened(0.1))
+	kit.tube(Vector3(-1.6, 4.36, -0.75), 0.17, 0.15, 0.24, Color("#8a4a38"))
+	for side: float in [-1.55, 1.55]:
+		for i in 6:
+			var at := Vector3(side + (i - 2.5) * 0.24, 0.24, 1.88 + 0.08 * (i % 2))
+			kit.ball(at, Vector3(0.32, 0.3, 0.3), Color("#4d8f35"), 6)
+			kit.leaves(at, Vector3(0.32, 0.3, 0.3), 7, 0.14, Color("#62a843"), 0.1)
+			kit.ball(at + Vector3(0, 0.18, 0.06), Vector3.ONE * 0.13, PETALS[i % 4], 6)
 	return kit.node()
 
 
 func _market(rect: Rect2i) -> void:
 	var c := _middle(rect)
 	var kit := MeshKit.new()
-	kit.box(c + Vector3(0, 0.45, 0.55), Vector3(3.6, 0.9, 0.7), WOOD)
-	for i in 8:
-		kit.box(c + Vector3(-1.58 + i * 0.45, 0.45, 0.91), Vector3(0.05, 0.86, 0.02), DARK_WOOD)
-	for side: float in [-1.7, 1.7]:
-		kit.box(c + Vector3(side, 1.1, 0.12), Vector3(0.12, 2.2, 0.12), DARK_WOOD)
-		kit.box(c + Vector3(side, 1.2, -0.8), Vector3(0.12, 2.4, 0.12), DARK_WOOD)
-	for i in 8:
-		kit.box(c + Vector3(-1.68 + i * 0.48, 2.3, -0.42), Vector3(0.48, 0.08, 1.35), Color("#d63f31") if i % 2 == 0 else Color("#fff7ea"), Vector3(0.22, 0, 0))
+	kit.box(c + Vector3(0, 0.03, 0), Vector3(3.9, 0.08, 1.95), WOOD.darkened(0.2))
+	for i in 9:
+		kit.box(c + Vector3(-1.6 + i * 0.4, 0.45, 0.88), Vector3(0.37, 0.82, 0.07), WOOD.lightened(0.07 * (i % 3)))
+	kit.box(c + Vector3(0, 0.45, 0.52), Vector3(3.56, 0.84, 0.66), DARK_WOOD)
+	kit.box(c + Vector3(0, 0.88, 0.58), Vector3(3.8, 0.08, 0.84), WOOD.lightened(0.2))
+	for side: float in [-1.75, 1.75]:
+		kit.box(c + Vector3(side, 1.1, 0.12), Vector3(0.13, 2.2, 0.13), DARK_WOOD)
+		kit.box(c + Vector3(side, 1.25, -0.8), Vector3(0.13, 2.5, 0.13), DARK_WOOD)
+	_lantern(kit, c + Vector3(1.55, 1.78, 0.25))
+	# Striped cloth with a scalloped edge.
+	for i in 9:
+		var cloth := Color("#d63f31") if i % 2 == 0 else Color("#fff7ea")
+		var x := -1.76 + i * 0.44
+		kit.box(c + Vector3(x, 2.3, -0.42), Vector3(0.44, 0.08, 1.4), cloth, Vector3(0.22, 0, 0))
+		kit.ball(c + Vector3(x, 2.1, 0.27), Vector3(0.43, 0.34, 0.07), cloth, 10)
 	var goods: Array[Color] = [Color("#ea2f22"), Color("#f28322"), Color("#ffd23c"), Color("#8fcf5a")]
 	for crate in 4:
-		var x := -1.28 + crate * 0.85
-		kit.box(c + Vector3(x, 0.94, 0.56), Vector3(0.76, 0.12, 0.6), DARK_WOOD)
-		for i in 6:
-			kit.ball(c + Vector3(x - 0.22 + (i % 3) * 0.22, 1.04, 0.44 + (i / 3) * 0.24), Vector3.ONE * 0.23, goods[crate], 7)
-	kit.box(c + Vector3(0, 1.0, -0.05), Vector3(0.44, 0.7, 0.28), Color("#3e8e7e"))
-	kit.ball(c + Vector3(0, 1.56, -0.05), Vector3(0.34, 0.38, 0.34), Color("#c98d63"))
-	kit.ball(c + Vector3(0, 1.64, -0.1), Vector3(0.38, 0.32, 0.36), Color("#3a2a22"))
+		var x := -1.32 + crate * 0.86
+		kit.box(c + Vector3(x, 0.96, 0.56), Vector3(0.76, 0.1, 0.6), DARK_WOOD, Vector3(0.12, 0, 0))
+		for z: float in [0.27, 0.86]:
+			kit.box(c + Vector3(x, 1.0, z), Vector3(0.78, 0.14, 0.05), WOOD.lightened(0.15))
+		for i in 8:
+			var at := c + Vector3(x - 0.27 + (i % 4) * 0.18, 1.07 + 0.04 * (i % 2), 0.44 + (i / 4) * 0.23)
+			match crate:
+				1:
+					kit.tube(at, 0.08, 0.02, 0.3, goods[1], Vector3(PI / 2.0 + 0.2, 0, 0), 7)
+					kit.leaf(at + Vector3(0, 0, -0.12), Vector3(0.03, 0.12, -0.12), 0.1, Color("#4c9a35"))
+				2:
+					kit.ball(at, Vector3(0.14, 0.14, 0.32), goods[2], 7)
+					kit.leaf(at + Vector3(0, -0.02, 0.05), Vector3(0.07, 0.06, 0.16), 0.1, Color("#79c043"))
+				_:
+					kit.ball(at, Vector3.ONE * 0.2, goods[crate], 8)
+					kit.leaf(at + Vector3(0, 0.08, 0), Vector3(0.08, 0.03, 0.05), 0.06, Color("#3f8a2f"))
+	kit.box(c + Vector3(-1.45, 0.62, 0.95), Vector3(0.5, 0.34, 0.04), Color("#33241a"))
+	kit.ball(c + Vector3(-1.45, 0.62, 0.98), Vector3(0.2, 0.2, 0.05), Color("#f0c14b"), 10)
+	_barrel(kit, c + Vector3(1.72, 0, 1.0))
+	for i in 5:
+		kit.ball(c + Vector3(1.72 + cos(i * 1.3) * 0.1, 0.66, 1.0 + sin(i * 1.3) * 0.1), Vector3.ONE * 0.17, Color("#e2472f"), 7)
+	# The seller.
+	var who := c + Vector3(0, 0, -0.05)
+	kit.box(who + Vector3(0, 1.05, 0), Vector3(0.46, 0.7, 0.28), Color("#3e8e7e"))
+	kit.box(who + Vector3(0, 1.0, 0.13), Vector3(0.32, 0.6, 0.05), Color("#fff3da"))
+	for side: float in [-1.0, 1.0]:
+		kit.capsule(who + Vector3(side * 0.28, 1.08, 0.12), 0.07, 0.42, Color("#3e8e7e"), Vector3(-0.6, 0, side * 0.12))
+		kit.ball(who + Vector3(side * 0.3, 0.95, 0.27), Vector3.ONE * 0.13, Color("#c98d63"), 7)
+		kit.ball(who + Vector3(side * 0.07, 1.62, 0.17), Vector3(0.05, 0.065, 0.03), Color("#222222"), 6)
+		kit.ball(who + Vector3(side * 0.12, 1.55, 0.155), Vector3(0.07, 0.045, 0.03), Color("#e58a72"), 6)
+	kit.ball(who + Vector3(0, 1.6, 0), Vector3(0.36, 0.39, 0.36), Color("#c98d63"), 12)
+	kit.ball(who + Vector3(0, 1.68, -0.05), Vector3(0.4, 0.33, 0.38), Color("#3a2a22"), 10)
+	kit.tube(who + Vector3(0, 1.79, 0), 0.32, 0.3, 0.04, Color("#e8c46b"))
+	kit.tube(who + Vector3(0, 1.88, 0), 0.18, 0.15, 0.15, Color("#e8c46b"))
 	add_child(kit.node())
 
 
@@ -130,11 +224,22 @@ func _barn() -> void:
 	var front := c + Vector3(0, 0, 1.82)
 	var outline := PackedVector2Array([Vector2(-2.5, 2.6), Vector2(2.5, 2.6), Vector2(1.6, 4.0), Vector2(0, 4.7), Vector2(-1.6, 4.0)])
 	kit.wall(front, outline, red)
-	for i in 9:
-		kit.box(front + Vector3(-2.2 + i * 0.55, 1.3, 0), Vector3(0.04, 2.6, 0.02), red.darkened(0.25))
+	kit.box(c + Vector3(0, 0.12, -0.2), Vector3(5.2, 0.26, 4.2), STONE)
+	for i in 15:
+		var x := -2.33 + i * 0.333
+		var tall := 2.55 + (minf(1.0, (2.5 - absf(x)) / 0.9) * 1.4 + maxf(0.0, (1.6 - absf(x)) / 1.6) * 0.65)
+		kit.box(front + Vector3(x, tall / 2.0 + 0.08, -0.01), Vector3(0.3, tall, 0.05), red.darkened(0.07 * (i % 3)))
 	for side: float in [-1.0, 1.0]:
-		kit.slab(c + Vector3(0, 0, -0.1), Vector2(side * 2.75, 2.35), Vector2(side * 1.6, 4.1), 4.4, SLATE)
-		kit.slab(c + Vector3(0, 0, -0.1), Vector2(side * 1.65, 4.08), Vector2(0, 4.82), 4.4, SLATE.lightened(0.1))
+		kit.box(front + Vector3(side * 2.45, 1.35, 0.03), Vector3(0.16, 2.6, 0.1), trim)
+		_window(kit, front + Vector3(side * 1.85, 1.5, 0.05), Vector2(0.4, 0.5), trim)
+		_lantern(kit, front + Vector3(side * 1.42, 2.25, 0.12))
+		for i in 4:
+			kit.box(c + Vector3(side * 2.52, 1.45, -1.7 + i), Vector3(0.05, 2.2, 0.1), red.darkened(0.2))
+	kit.box(front + Vector3(0, 2.68, 0.04), Vector3(5.0, 0.13, 0.1), trim)
+	for side: float in [-1.0, 1.0]:
+		for piece: Array in [[Vector2(side * 1.6, 4.1), Vector2(side * 2.75, 2.35)], [Vector2(0, 4.82), Vector2(side * 1.68, 4.08)]]:
+			kit.slab(c + Vector3(0, 0, -0.1), piece[0], piece[1], 4.4, SLATE.darkened(0.25))
+			kit._shingles(c + Vector3(0, 0, -0.1), piece[0], piece[1], 4.4, SLATE.lightened(0.08), 0.0)
 		kit.slab(front + Vector3(0, 0, 0.28), Vector2(side * 2.72, 2.35), Vector2(side * 1.6, 4.0), 0.1, trim)
 		kit.slab(front + Vector3(0, 0, 0.28), Vector2(side * 1.6, 4.0), Vector2(0, 4.7), 0.1, trim)
 		kit.box(front + Vector3(side * 0.62, 1.05, 0.03), Vector3(1.2, 2.0, 0.08), red.lightened(0.06))
@@ -144,17 +249,53 @@ func _barn() -> void:
 			kit.box(front + Vector3(side * x, 1.05, 0.08), Vector3(0.12, 2.0, 0.06), trim)
 		for tilt: float in [-1.0, 1.0]:
 			kit.box(front + Vector3(side * 0.62, 1.05, 0.08), Vector3(0.1, 2.15, 0.05), trim, Vector3(0, 0, tilt * 0.53))
-	kit.box(front + Vector3(0, 3.35, 0.03), Vector3(0.9, 0.9, 0.06), trim)
-	kit.box(front + Vector3(0, 3.35, 0.05), Vector3(0.68, 0.68, 0.06), DARK_WOOD)
+	kit.box(front + Vector3(0, 3.45, 0.03), Vector3(1.0, 0.95, 0.06), trim)
+	kit.box(front + Vector3(0, 3.45, 0.05), Vector3(0.78, 0.73, 0.06), DARK_WOOD)
+	for i in 9:
+		kit.leaf(front + Vector3(-0.32 + i * 0.08, 3.14, 0.09), Vector3(0.05 * (i % 3 - 1), 0.26 + 0.08 * (i % 2), 0.1), 0.08, Color("#ebc55a"))
+	kit.box(front + Vector3(0, 4.35, 0.35), Vector3(0.14, 0.14, 0.9), DARK_WOOD)
+	kit.box(front + Vector3(0, 4.0, 0.7), Vector3(0.03, 0.6, 0.03), Color("#c9b28a"))
+	kit.ring(front + Vector3(0, 3.68, 0.7), 0.08, 0.025, IRON, Vector3(PI / 2.0, 0, 0), 10)
+	# Weathervane with a rooster.
+	var vane := c + Vector3(0, 4.9, -0.6)
+	kit.box(vane + Vector3(0, 0.12, 0), Vector3(0.7, 0.5, 0.7), trim)
+	kit.prism(vane + Vector3(0, 0.55, 0), Vector3(0.95, 0.4, 0.95), SLATE)
+	kit.tube(vane + Vector3(0, 0.95, 0), 0.025, 0.025, 0.6, IRON)
+	kit.box(vane + Vector3(0, 1.05, 0), Vector3(0.6, 0.04, 0.04), IRON)
+	kit.ball(vane + Vector3(0, 1.35, 0), Vector3(0.36, 0.24, 0.07), IRON, 8)
+	kit.ball(vane + Vector3(0.17, 1.5, 0), Vector3(0.15, 0.2, 0.06), IRON, 8)
+	kit.ball(vane + Vector3(-0.2, 1.48, 0), Vector3(0.2, 0.3, 0.05), IRON, 8)
 	var silo := _middle(SOLID["silo"])
-	kit.tube(silo + Vector3(0, 2.4, 0), 0.95, 0.95, 4.8, red.lightened(0.05))
+	kit.tube(silo + Vector3(0, 0.12, 0), 1.0, 0.98, 0.26, STONE)
+	kit.tube(silo + Vector3(0, 2.4, 0), 0.92, 0.92, 4.8, red.lightened(0.05))
 	for i in 5:
-		kit.tube(silo + Vector3(0, 0.5 + i * 0.95, 0), 0.98, 0.98, 0.1, trim.darkened(0.12))
-	kit.ball(silo + Vector3(0, 4.8, 0), Vector3(1.95, 1.5, 1.95), Color("#c3ccd4"))
-	for i in 3:
-		kit.box(_middle(SOLID["hay"]) + Vector3(-0.9 + i * 0.9, 0.3, 0), Vector3(0.82, 0.6, 0.7), Color("#e0b647").darkened(0.06 * (i % 2)))
-	kit.box(_middle(SOLID["hay"]) + Vector3(-0.4, 0.88, 0), Vector3(0.82, 0.56, 0.7), Color("#ebc55a"))
+		kit.tube(silo + Vector3(0, 0.6 + i * 0.95, 0), 0.96, 0.96, 0.1, trim.darkened(0.12))
+	kit.ball(silo + Vector3(0, 4.8, 0), Vector3(1.96, 1.5, 1.96), Color("#c3ccd4"), 18)
+	kit.ball(silo + Vector3(0, 5.55, 0), Vector3(0.3, 0.2, 0.3), Color("#8d979f"), 8)
+	for i in 8:
+		var angle := TAU * i / 8.0
+		kit.box(silo + Vector3(cos(angle) * 0.62, 5.28, sin(angle) * 0.62), Vector3(0.05, 0.05, 0.8), Color("#9aa5ad"), Vector3(0.72, PI / 2.0 - angle, 0))
+	for x: float in [-0.16, 0.16]:
+		kit.box(silo + Vector3(x, 2.5, 0.98), Vector3(0.05, 4.4, 0.05), Color("#dfe4e8"))
+	for i in 12:
+		kit.box(silo + Vector3(0, 0.6 + i * 0.35, 0.98), Vector3(0.32, 0.05, 0.05), Color("#dfe4e8"))
+	for spot: Array in [[-0.95, 0.31, 0.0], [0.0, 0.31, 0.06], [0.95, 0.31, 0.0], [-0.45, 0.88, 0.05]]:
+		_hay(kit, _middle(SOLID["hay"]) + Vector3(spot[0], spot[1], 0), spot[2])
+	# A fork leans on the pile.
+	var fork := _middle(SOLID["hay"]) + Vector3(0.65, 0.62, 0.3)
+	kit.box(fork, Vector3(0.05, 1.3, 0.05), WOOD.lightened(0.2), Vector3(-0.2, 0, 0.35))
+	for x: float in [-0.09, 0.0, 0.09]:
+		kit.box(fork + Vector3(-0.26 + x, 0.76, -0.16), Vector3(0.025, 0.3, 0.025), IRON, Vector3(-0.2, 0, 0.35))
 	add_child(kit.node())
+
+
+func _hay(kit: MeshKit, at: Vector3, turn: float) -> void:
+	var straw := Color("#e6bd4e")
+	kit.box(at, Vector3(0.86, 0.58, 0.68), straw, Vector3(0, turn * 3.0, 0))
+	for x: float in [-0.22, 0.22]:
+		kit.box(at + Vector3(x, 0, 0), Vector3(0.045, 0.6, 0.71), Color("#a5703a"), Vector3(0, turn * 3.0, 0))
+	for i in 12:
+		kit.leaf(at + Vector3(-0.36 + (i % 6) * 0.145, 0.27 if i < 6 else -0.2, 0.33), Vector3(0.05 * (i % 3 - 1), 0.07, 0.11), 0.05, straw.lightened(0.15))
 
 
 func _greenhouse() -> void:
@@ -165,8 +306,11 @@ func _greenhouse() -> void:
 	for x: float in [-1.2, 0.0, 1.2]:
 		frame.box(c + Vector3(x, 0.55, 0), Vector3(0.75, 0.5, 4.2), DARK_WOOD)
 		for i in 7:
-			frame.ball(c + Vector3(x, 0.95, -1.8 + i * 0.6), Vector3(0.6, 0.55, 0.55), Color("#4f9d3c"), 6)
-			frame.ball(c + Vector3(x + 0.1, 1.2, -1.65 + i * 0.6), Vector3.ONE * 0.17, Color("#ea4a2c") if i % 2 else Color("#ffc83c"), 5)
+			var plant := c + Vector3(x, 0.95, -1.8 + i * 0.6)
+			frame.ball(plant, Vector3(0.52, 0.5, 0.5), Color("#4f9d3c"), 6)
+			frame.leaves(plant, Vector3(0.52, 0.5, 0.5), 10, 0.22, Color("#6cbb4c"), 0.0)
+			for k in 3:
+				frame.ball(plant + Vector3(cos(k * 2.1) * 0.2, 0.18 + 0.05 * k, sin(k * 2.1) * 0.2), Vector3.ONE * 0.13, Color("#ea4a2c") if i % 2 else Color("#ffc83c"), 6)
 	for z: float in [-2.4, -1.2, 0.0, 1.2, 2.4]:
 		for side: float in [-1.0, 1.0]:
 			frame.box(c + Vector3(side * 2.05, 1.1, z), Vector3(0.09, 2.0, 0.09), white)
@@ -178,6 +322,12 @@ func _greenhouse() -> void:
 			frame.box(c + Vector3(side * 2.05, y, 0), Vector3(0.09, 0.09, 4.9), white)
 		frame.box(c + Vector3(0, y, 2.4), Vector3(4.1, 0.09, 0.09), white)
 	frame.box(c + Vector3(0, 3.2, 0), Vector3(0.12, 0.12, 4.9), white)
+	for i in 5:
+		frame.ball(c + Vector3(0, 3.32, -2.4 + i * 1.2), Vector3(0.12, 0.2, 0.12), white, 6)
+	for side: float in [-1.0, 1.0]:
+		_planter(frame, c + Vector3(side * 1.05, 0, 2.75), 0.95)
+		for z: float in [-1.8, -0.6, 0.6, 1.8]:
+			frame.slab(c + Vector3(0, 0, z), Vector2(side * 2.1, 2.05), Vector2(0, 3.2), 0.04, white, 0.0, 0.05)
 	add_child(frame.node())
 	var glass := MeshKit.new()
 	for side: float in [-1.0, 1.0]:
@@ -199,13 +349,37 @@ func _small_buildings() -> void:
 	for x: float in [-2.0, 0.0, 2.0]:
 		for z: float in [-1.4, 1.4]:
 			kit.box(shed + Vector3(x, 1.05, z), Vector3(0.18, 2.1, 0.18), WOOD)
-	kit.box(shed + Vector3(0, 1.0, -1.45), Vector3(4.1, 1.9, 0.1), DARK_WOOD)
+	for i in 10:
+		kit.box(shed + Vector3(-1.85 + i * 0.41, 1.0, -1.45), Vector3(0.38, 1.9, 0.1), DARK_WOOD.lightened(0.06 * (i % 3)))
+	kit.box(shed + Vector3(0, 0.04, 0), Vector3(4.3, 0.1, 3.1), Color("#a58a63"))
 	kit.roof(shed + Vector3(0, 2.1, 0), 3.2, 1.0, 4.6, Color("#8a5c3a"), WOOD, PI / 2.0)
+	for spot: Array in [[-1.35, 0.0], [-0.5, 0.0], [-0.95, 0.68]]:
+		var crate := shed + Vector3(spot[0], 0.42 + spot[1], 0.55)
+		kit.box(crate, Vector3(0.74, 0.62, 0.62), WOOD.lightened(0.08))
+		for y: float in [-0.24, 0.24]:
+			kit.box(crate + Vector3(0, y, 0.33), Vector3(0.78, 0.12, 0.05), WOOD.lightened(0.24))
+		kit.box(crate + Vector3(0, 0, 0.32), Vector3(0.1, 0.72, 0.04), WOOD.lightened(0.18), Vector3(0, 0, 0.85))
+	_barrel(kit, shed + Vector3(0.45, 0.05, 0.95))
 	for i in 3:
-		kit.box(shed + Vector3(-1.2 + i * 1.1, 0.35, -0.6), Vector3(0.8, 0.7, 0.7), WOOD.lightened(0.1 * i))
+		kit.ball(shed + Vector3(1.15 + 0.42 * (i % 2), 0.28 + 0.3 * (i / 2), 0.9), Vector3(0.52, 0.5, 0.42), Color("#d9bd8b").darkened(0.06 * i), 9)
+	# Stacked firewood.
+	for row in 3:
+		for i in 5 - row:
+			var log := shed + Vector3(2.38, 0.14 + row * 0.22, -0.75 + i * 0.25 + row * 0.12)
+			kit.tube(log, 0.12, 0.12, 0.7, DARK_WOOD.lightened(0.1), Vector3(0, 0, PI / 2.0), 8)
+			kit.tube(log + Vector3(0.01, 0, 0), 0.09, 0.09, 0.71, Color("#e3bd86"), Vector3(0, 0, PI / 2.0), 8)
 	var well := _middle(SOLID["well"])
-	kit.tube(well + Vector3(0, 0.35, 0), 0.72, 0.68, 0.7, STONE)
-	kit.tube(well + Vector3(0, 0.71, 0), 0.52, 0.52, 0.02, Color("#3b8fb5"))
+	kit.tube(well + Vector3(0, 0.32, 0), 0.66, 0.62, 0.62, STONE.darkened(0.2))
+	for row in 3:
+		for i in 11:
+			var angle := TAU * (i + 0.5 * (row % 2)) / 11.0
+			kit.box(well + Vector3(cos(angle) * 0.66, 0.12 + row * 0.21, sin(angle) * 0.66), Vector3(0.14, 0.19, 0.36), STONE.lightened(0.1 * ((i + row) % 3)), Vector3(0, -angle, 0))
+	kit.tube(well + Vector3(0, 0.69, 0), 0.5, 0.5, 0.02, Color("#3b8fb5"))
+	kit.tube(well + Vector3(0, 1.45, 0), 0.07, 0.07, 1.2, WOOD.lightened(0.1), Vector3(0, 0, PI / 2.0))
+	kit.ring(well + Vector3(0.74, 1.45, 0), 0.13, 0.025, IRON, Vector3(0, 0, PI / 2.0), 10)
+	kit.box(well + Vector3(0, 1.22, 0), Vector3(0.03, 0.4, 0.03), Color("#c9b28a"))
+	kit.tube(well + Vector3(0, 0.95, 0), 0.12, 0.16, 0.24, WOOD.lightened(0.15))
+	kit.ring(well + Vector3(0, 1.0, 0), 0.155, 0.02, IRON, Vector3.ZERO, 10)
 	for side: float in [-0.62, 0.62]:
 		kit.box(well + Vector3(side, 1.0, 0), Vector3(0.12, 1.9, 0.12), WOOD)
 	kit.roof(well + Vector3(0, 1.85, 0), 1.5, 0.7, 1.7, ROOF, WOOD, PI / 2.0)
@@ -215,12 +389,15 @@ func _small_buildings() -> void:
 			kit.box(mill + Vector3(x * 0.55, 2.1, z * 0.55), Vector3(0.14, 4.3, 0.14), WOOD, Vector3(-z * 0.13, 0, x * 0.13))
 	for y: float in [1.0, 2.2, 3.3]:
 		kit.box(mill + Vector3(0, y, 0), Vector3(1.7 - y * 0.27, 0.1, 1.7 - y * 0.27), DARK_WOOD)
+		for lean: float in [-1.0, 1.0]:
+			kit.box(mill + Vector3(0, y - 0.5, 0.78 - y * 0.12), Vector3(0.06, 1.5 - y * 0.1, 0.05), WOOD.lightened(0.12), Vector3(-0.13, 0, lean * (0.86 - y * 0.05)))
 	kit.box(mill + Vector3(0, 4.3, 0), Vector3(0.5, 0.4, 0.9), DARK_WOOD)
 	add_child(kit.node())
 	var blades := MeshKit.new()
 	for i in 8:
 		var turn := TAU * i / 8.0
-		blades.box(Vector3(0, 0.85, 0).rotated(Vector3.BACK, turn), Vector3(0.42, 1.2, 0.05), Color("#d63f31") if i % 2 else Color("#fff7ea"), Vector3(0, 0, turn))
+		blades.box(Vector3(0, 0.75, 0).rotated(Vector3.BACK, turn), Vector3(0.07, 1.5, 0.07), DARK_WOOD, Vector3(0, 0, turn))
+		blades.box(Vector3(0.12, 0.95, 0).rotated(Vector3.BACK, turn), Vector3(0.4, 1.0, 0.04), Color("#d63f31") if i % 2 else Color("#fff7ea"), Vector3(0, 0.25, turn))
 	blades.ball(Vector3.ZERO, Vector3.ONE * 0.35, DARK_WOOD, 8)
 	_rotor = blades.node()
 	_rotor.position = mill + Vector3(0, 4.3, 0.55)
@@ -230,8 +407,7 @@ func _small_buildings() -> void:
 func _pond() -> void:
 	var c := _middle(SOLID["pond"])
 	var kit := MeshKit.new()
-	kit.ball(c, Vector3(5.6, 0.06, 5.4), Color("#2f86a8"), 24)
-	kit.ball(c + Vector3(0.2, 0.01, 0.2), Vector3(4.4, 0.08, 4.2), Color("#48acc6"), 24)
+	_pool(c + Vector3(0, 0.035, 0), Vector2(5.6, 5.4))
 	for i in 22:
 		var angle := TAU * i / 22.0
 		var size := _random.randf_range(0.45, 0.85)
@@ -239,17 +415,44 @@ func _pond() -> void:
 	for i in 6:
 		var at := c + Vector3(_random.randf_range(-1.6, 1.0), 0.05, _random.randf_range(-1.5, 1.5))
 		kit.ball(at, Vector3(0.5, 0.05, 0.42), Color("#5cae45"), 8)
+		kit.leaf(at + Vector3(0, 0.04, 0), Vector3(0.2, 0.005, 0.08), 0.03, Color("#8fd16b"))
 		if i % 2:
-			kit.ball(at + Vector3(0, 0.08, 0), Vector3(0.18, 0.14, 0.18), Color("#f7a8c8"), 6)
+			for k in 7:
+				var turn := TAU * k / 7.0
+				kit.leaf(at + Vector3(0, 0.05, 0), Vector3(cos(turn) * 0.15, 0.1, sin(turn) * 0.15), 0.1, Color("#f7a8c8"))
+			kit.ball(at + Vector3(0, 0.09, 0), Vector3.ONE * 0.08, Color("#ffd23c"), 6)
 	for i in 5:
 		kit.box(c + Vector3(1.3 + i * 0.36, 0.24, 0), Vector3(0.32, 0.08, 1.1), WOOD.darkened(0.08 * (i % 2)))
+	for x: float in [1.2, 2.7]:
+		for z: float in [-0.52, 0.52]:
+			kit.tube(c + Vector3(x, 0.25, z), 0.08, 0.08, 0.6, DARK_WOOD)
+	# Cattails on the far bank.
+	for i in 14:
+		var turn := PI + 0.35 + i * 0.1 + 0.5 * (i / 7)
+		var root := c + Vector3(cos(turn) * 2.45, 0, sin(turn) * 2.35)
+		var tall := 0.8 + 0.25 * (i % 3)
+		kit.leaf(root, Vector3(0.1, tall * 0.9, 0.06), 0.09, Color("#5c9a3c"))
+		kit.leaf(root, Vector3(-0.16, tall * 0.7, 0.02), 0.09, Color("#74b04a"))
+		if i % 2:
+			kit.tube(root + Vector3(0, tall / 2.0, 0), 0.015, 0.015, tall, Color("#6b8f3c"), Vector3.ZERO, 5)
+			kit.capsule(root + Vector3(0, tall, 0), 0.05, 0.26, Color("#7a4a26"), Vector3.ZERO, 6)
+	# A pair of ducks.
+	for duck: Vector3 in [Vector3(-0.7, 0.1, 0.7), Vector3(-1.4, 0.1, 0.2)]:
+		var body := c + duck
+		kit.ball(body, Vector3(0.5, 0.28, 0.32), Color.WHITE, 10)
+		kit.ball(body + Vector3(-0.24, 0.08, 0), Vector3(0.2, 0.16, 0.16), Color("#efeae0"), 7)
+		kit.ball(body + Vector3(0.19, 0.24, 0), Vector3(0.2, 0.24, 0.19), Color.WHITE if duck.x < -1.0 else Color("#2f8f5b"), 9)
+		kit.ball(body + Vector3(0.32, 0.22, 0), Vector3(0.15, 0.05, 0.12), Color("#f2a02e"), 6)
+		for z: float in [-0.07, 0.07]:
+			kit.ball(body + Vector3(0.25, 0.29, z), Vector3.ONE * 0.035, Color("#222222"), 5)
+		kit.ball(body + Vector3(-0.02, 0.05, 0.13), Vector3(0.3, 0.17, 0.09), Color("#e2dccf"), 7)
 	add_child(kit.node())
 
 
 func _fence() -> void:
 	var kit := MeshKit.new()
 	var a := Vector2(YARD.position)
-	var b := Vector2(YARD.end)
+	var b := Vector2(yard(FIRST_ROWS + _more).end)
 	var runs: Array[PackedVector2Array] = [
 		[a, Vector2(b.x, a.y)], [a, Vector2(a.x, b.y)], [Vector2(b.x, a.y), b],
 		[Vector2(a.x, b.y), Vector2(8.4, b.y)], [Vector2(11.6, b.y), b],
@@ -257,8 +460,11 @@ func _fence() -> void:
 	for run in runs:
 		_rail(kit, run[0], run[1], 0.8)
 	_arch(kit, Vector3(10, 0, b.y), "Town")
-	for at: Vector3 in [Vector3(-2.4, 0, 6.8), Vector3(20.6, 0, 6.8), Vector3(-2.4, 0, 20), Vector3(22.6, 0, 20)]:
+	for at: Vector3 in [Vector3(-2.4, 0, 6.8), Vector3(20.6, 0, 6.8), Vector3(-2.4, 0, 20 + _more), Vector3(22.6, 0, 20 + _more)]:
 		_lamp(kit, at)
+	if _more >= 10:
+		for x: float in [-2.4, 22.6]:
+			_lamp(kit, Vector3(x, 0, 21))
 	add_child(kit.node())
 
 
@@ -267,7 +473,8 @@ func _pens() -> void:
 	for kind: String in PENS:
 		var pen := Rect2(PENS[kind])
 		var entry := gate(kind).y + 0.5
-		kit.box(Vector3(pen.get_center().x, 0.012, pen.get_center().y), Vector3(pen.size.x, 0.03, pen.size.y), Color("#a87e4e") if kind == "chicken" else Color("#7fae48"))
+		if kind == "chicken":
+			kit.box(Vector3(pen.get_center().x, 0.012, pen.get_center().y), Vector3(pen.size.x, 0.03, pen.size.y), Color("#a87e4e"))
 		var runs: Array[PackedVector2Array] = [
 			[pen.position, Vector2(pen.end.x, pen.position.y)], [Vector2(pen.end.x, pen.position.y), pen.end],
 			[Vector2(pen.position.x, pen.end.y), pen.end], [pen.position, Vector2(pen.position.x, entry - 0.8)],
@@ -278,11 +485,37 @@ func _pens() -> void:
 		# Low white gate, so the opening reads as the way in.
 		for y: float in [0.25, 0.5]:
 			kit.box(Vector3(pen.position.x, y, entry), Vector3(0.08, 0.1, 1.6), Color("#f7efe2"))
-		kit.box(Vector3(pen.end.x - 1.6, 0.2, pen.end.y - 0.7), Vector3(1.4, 0.3, 0.5), WOOD)
-		kit.box(Vector3(pen.end.x - 1.6, 0.34, pen.end.y - 0.7), Vector3(1.25, 0.06, 0.36), Color("#e0b647"))
+		kit.box(Vector3(pen.position.x, 0.4, entry), Vector3(0.07, 0.09, 1.55), Color("#f7efe2"), Vector3(0.3, 0, 0))
+		for z: float in [-0.82, 0.82]:
+			kit.box(Vector3(pen.position.x, 0.5, entry + z), Vector3(0.2, 1.0, 0.2), Color("#f7efe2"))
+			kit.ball(Vector3(pen.position.x, 1.04, entry + z), Vector3.ONE * 0.2, Color("#e2574c"), 8)
+		var trough := Vector3(pen.end.x - 1.6, 0, pen.end.y - 0.7)
+		kit.box(trough + Vector3(0, 0.24, 0), Vector3(1.4, 0.26, 0.5), WOOD)
+		for x: float in [-0.6, 0.6]:
+			kit.box(trough + Vector3(x, 0.16, 0), Vector3(0.12, 0.32, 0.6), DARK_WOOD)
+		kit.box(trough + Vector3(0, 0.35, 0), Vector3(1.25, 0.06, 0.36), Color("#e0b647"))
+		for i in 16:
+			kit.leaf(trough + Vector3(-0.55 + i * 0.073, 0.36, 0.1 * (i % 3 - 1)), Vector3(0.06 * (i % 3 - 1), 0.13, 0.07), 0.06, Color("#f0cd66"))
+		var tub := Vector3(pen.position.x + 1.2, 0, pen.end.y - 0.8)
+		kit.tube(tub + Vector3(0, 0.15, 0), 0.4, 0.44, 0.3, Color("#8d979f"))
+		kit.tube(tub + Vector3(0, 0.3, 0), 0.38, 0.38, 0.02, Color("#5cc3dd"))
+		kit.ring(tub + Vector3(0, 0.3, 0), 0.42, 0.035, Color("#b4bdc4"))
+		for i in 26:
+			var at := Vector3(_random.randf_range(pen.position.x + 0.5, pen.end.x - 0.5), 0.03, _random.randf_range(pen.position.y + 0.5, pen.end.y - 0.5))
+			var turn := _random.randf() * TAU
+			kit.leaf(at, Vector3(cos(turn) * 0.24, 0.03, sin(turn) * 0.24), 0.06, Color("#e6c566") if kind == "chicken" else Color("#a5d05c"))
 	# Coop, at the back of the chicken pen.
 	var coop := Vector3(PENS["chicken"].end.x - 1.5, 0, PENS["chicken"].position.y + 1.1)
 	kit.box(coop + Vector3(0, 0.85, 0), Vector3(1.9, 1.1, 1.3), WOOD.lightened(0.08))
+	for i in 5:
+		kit.box(coop + Vector3(0, 0.42 + i * 0.22, 0.65), Vector3(1.92, 0.2, 0.05), Color("#e9c27f").darkened(0.05 * (i % 2)))
+	for x: float in [-0.92, 0.92]:
+		kit.box(coop + Vector3(x, 0.86, 0.66), Vector3(0.12, 1.14, 0.1), Color("#f7efe2"))
+	for x: float in [-0.6, 0.6]:
+		_window(kit, coop + Vector3(x, 0.95, 0.68), Vector2(0.26, 0.28), Color("#3d9c8c"))
+	kit.ball(coop + Vector3(0, 1.72, 0.68), Vector3(0.24, 0.24, 0.06), Color("#e2574c"), 10)
+	for i in 4:
+		kit.box(coop + Vector3(0, 0.12 + i * 0.12, 1.3 - i * 0.2), Vector3(0.42, 0.04, 0.05), WOOD.lightened(0.3), Vector3(0.5, 0, 0))
 	for x: float in [-0.8, 0.8]:
 		kit.box(coop + Vector3(x, 0.2, 0.5), Vector3(0.14, 0.4, 0.14), DARK_WOOD)
 	kit.box(coop + Vector3(0, 0.75, 0.66), Vector3(0.5, 0.65, 0.04), DARK_WOOD)
@@ -296,13 +529,14 @@ func _plants(house: Rect2i) -> void:
 	var pines: Array[Vector3] = []
 	var bushes: Array[Vector3] = []
 	var flowers: Array[Vector3] = []
-	var yard := Rect2(YARD)
-	for tile in TREES:
+	var yard := Rect2(yard(FIRST_ROWS + _more))
+	var planted := trees(FIRST_ROWS + _more)
+	for tile: Vector2i in planted[0]:
 		greens.append(Vector3(tile.x + 0.5, 0, tile.y + 0.5))
 	# Woods outside the fence, leaving the road clear.
-	for i in 1050:
-		var at := Vector2(_random.randf_range(-22, 51), _random.randf_range(-20, 38))
-		if yard.grow(1.6).has_point(at) or absf(at.y - 30.0) < 2.4 or (absf(at.x - 10.0) < 3.0 and at.y > 20.0):
+	for i in 1050 + _more * 18:
+		var at := Vector2(_random.randf_range(-22, 51), _random.randf_range(-20, 38 + _more))
+		if yard.grow(1.6).has_point(at) or absf(at.y - 30.0 - _more) < 2.4 or (absf(at.x - 10.0) < 3.0 and at.y > 20.0):
 			continue
 		var spot := Vector3(at.x, 0, at.y)
 		var free := true
@@ -314,28 +548,32 @@ func _plants(house: Rect2i) -> void:
 			(pines if _random.randf() < 0.25 else greens).append(spot)
 	for i in 32:
 		bushes.append(Vector3(yard.position.x + 0.8 + i * 1.45, 0, yard.position.y + 0.7))
-	for i in 60:
+	for i in 60 + _more * 2:
 		var side := i % 3
 		var along := _random.randf()
-		var at := [Vector2(lerpf(-8, 37, along), 24.8), Vector2(-8.3, lerpf(5, 24, along)), Vector2(37.2, lerpf(5, 24, along))][side] as Vector2
+		var at := [Vector2(lerpf(-8, 37, along), 24.8 + _more), Vector2(-8.3, lerpf(5, 24 + _more, along)), Vector2(37.2, lerpf(5, 24 + _more, along))][side] as Vector2
 		if absf(at.x - 10.0) > 2.4:
 			flowers.append(Vector3(at.x + _random.randf_range(-0.4, 0.4), 0, at.y + _random.randf_range(-0.6, 0.6)))
 	var blossoms: Array[Vector3] = []
-	for tile in BLOSSOMS:
+	for tile: Vector2i in planted[1]:
 		blossoms.append(Vector3(tile.x + 0.5, 0, tile.y + 0.5))
 	_scatter(_tree(Color("#69ab35")), greens, 0.9, 1.35, MeshKit.windy(0.26, 0.5))
 	_scatter(_tree(Color("#f3a0c4")), blossoms, 1.0, 1.2, MeshKit.windy(0.3, 0.5))
 	_scatter(_pine(), pines, 0.9, 1.4, MeshKit.windy(0.13, 0.5))
 	_scatter(_bush(), bushes, 0.85, 1.2, MeshKit.windy(0.24, 0.05))
 	_scatter(_flower_patch(), flowers, 0.8, 1.3, MeshKit.windy(0.3, 0.05))
-	# Short enough for soil and crops to cover.
-	var tuft := MeshKit.new()
-	for i in 3:
-		tuft.prism(Vector3(-0.07 + i * 0.07, 0.06, 0.03 * (i % 2)), Vector3(0.06, 0.12, 0.03), Color("#6fae3a").lightened(0.08 * i), Vector3(0, 0, 0.35 - 0.35 * i))
-	var tufts: Array[Vector3] = []
-	for i in 900:
-		var spot := Vector3(_random.randf_range(-8.5, 37.5), 0, _random.randf_range(-6.5, 25.5))
-		var on_path := absf(spot.z - 5.6) < 1.2 or absf(spot.z - 21.4) < 1.2 or absf(spot.x + 1.4) < 1.2 or absf(spot.x - 21.6) < 1.2
-		if not on_path:
-			tufts.append(spot)
-	_scatter(tuft.build(), tufts, 0.7, 1.2, MeshKit.windy(0.6, 0.0))
+	var low: Array = [[], [], [], []]
+	var covered: Array = SOLID.values() + [PENS["chicken"], house]
+	for i in 1100 + _more * 30:
+		var spot := Vector3(_random.randf_range(-8.5, 37.5), 0, _random.randf_range(-6.5, 25.5 + _more))
+		var on_path := absf(spot.z - 5.6) < 1.2 or absf(spot.z - 21.4 - _more) < 1.2 or absf(spot.x + 1.4) < 1.2 or absf(spot.x - 21.6) < 1.2
+		var tile := Vector2i(floori(spot.x), floori(spot.z))
+		if on_path or covered.any(func(rect: Rect2i) -> bool: return rect.has_point(tile)):
+			continue
+		var in_field := Rect2(0, 0, 20, FIRST_ROWS + _more).has_point(Vector2(spot.x, spot.z))
+		low[3 if in_field and i % 18 in [1, 2] else mini(3, i % 18)].append(spot)
+	_low_plants(low)
+	var places: Array[Vector3] = [Vector3(1, 0, 6), Vector3(7, 0, 6), Vector3(-5, 0, 11), Vector3(-5, 0, 14), Vector3(-7, 0, 19), Vector3(11, 0, 0), Vector3(20, 0, 2), Vector3(28, 0, 16), Vector3(35, 0, 9)]
+	for z in range(23, 25 + _more, 5):
+		places.append_array([Vector3(5, 0, z), Vector3(18, 0, z), Vector3(-5, 0, z), Vector3(28, 0, z)])
+	_flutter(places)

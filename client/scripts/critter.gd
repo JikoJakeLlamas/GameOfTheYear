@@ -279,7 +279,10 @@ func _build() -> void:
 			_body = body.node()
 			_head = head.part(Vector3(0, 0.52, 0.16))
 			for side: float in [-1.0, 1.0]:
-				var wing := MeshKit.new().ball(Vector3(side * 0.23, 0.4, -0.04), Vector3(0.1, 0.26, 0.38), Color("#fbf6ea").darkened(0.08), 7).part(Vector3(side * 0.2, 0.5, -0.04))
+				var feathers := MeshKit.new().ball(Vector3(side * 0.23, 0.42, 0.0), Vector3(0.1, 0.24, 0.32), Color("#fbf6ea").darkened(0.05), 8)
+				for i in 4:
+					feathers.leaf(Vector3(side * 0.27, 0.5 - i * 0.05, -0.02), Vector3(side * 0.02, -0.1 - i * 0.015, -0.26 + i * 0.03), 0.11, Color("#fbf6ea").darkened(0.05 + 0.05 * (i % 2)))
+				var wing := feathers.part(Vector3(side * 0.2, 0.5, -0.04))
 				_body.add_child(wing)
 				_wings.append(wing)
 		"cow":
@@ -309,7 +312,8 @@ func _build() -> void:
 
 func _eyes(kit: MeshKit, at: Vector3, apart: float, size: float) -> void:
 	for side: float in [-1.0, 1.0]:
-		kit.ball(at + Vector3(side * apart, 0, 0), Vector3.ONE * size, INK, 6)
+		kit.ball(at + Vector3(side * apart, 0, 0), Vector3.ONE * size, INK, 7)
+		kit.ball(at + Vector3(side * apart + size * 0.15, size * 0.25, size * 0.4), Vector3.ONE * size * 0.35, Color.WHITE, 5)
 
 
 func _chick(kit: MeshKit) -> void:
@@ -318,14 +322,25 @@ func _chick(kit: MeshKit) -> void:
 	kit.ball(Vector3(0, 0.38, 0.08), Vector3.ONE * 0.21, yellow, 8)
 	kit.ball(Vector3(0, 0.37, 0.19), Vector3(0.06, 0.05, 0.1), Color("#f08a24"), 5)
 	_eyes(kit, Vector3(0, 0.41, 0.16), 0.07, 0.04)
-	for side: float in [-0.06, 0.06]:
-		kit.box(Vector3(side, 0.04, 0.02), Vector3(0.03, 0.09, 0.07), Color("#f08a24"))
+	for side: float in [-1.0, 1.0]:
+		kit.box(Vector3(side * 0.06, 0.04, 0.02), Vector3(0.03, 0.09, 0.07), Color("#f08a24"))
+		kit.leaf(Vector3(side * 0.12, 0.24, 0.05), Vector3(side * 0.07, 0.0, -0.17), 0.13, yellow.darkened(0.08))
+		kit.ball(Vector3(side * 0.09, 0.355, 0.155), Vector3(0.05, 0.035, 0.03), Color("#ff9d6b"), 5)
+	for i in 3:
+		kit.leaf(Vector3(0, 0.47, 0.07), Vector3((i - 1) * 0.05, 0.09, -0.03), 0.04, yellow.lightened(0.2))
+	kit.leaf(Vector3(0, 0.22, -0.13), Vector3(0, 0.08, -0.09), 0.1, yellow.darkened(0.06))
 
 
 func _chicken(kit: MeshKit, head: MeshKit) -> void:
 	var white := Color("#fbf6ea")
 	kit.ball(Vector3(0, 0.38, 0), Vector3(0.46, 0.44, 0.58), white, 9)
-	kit.ball(Vector3(0, 0.56, -0.28), Vector3(0.2, 0.36, 0.22), white.darkened(0.06), 7)
+	kit.ball(Vector3(0, 0.52, -0.24), Vector3(0.2, 0.32, 0.22), white.darkened(0.04), 7)
+	for i in 7:
+		var fan := (i - 3) * 0.24
+		kit.leaf(Vector3(0, 0.5, -0.26), Vector3(sin(fan) * 0.26, 0.3 - absf(fan) * 0.1, -0.16), 0.13, white.darkened(0.05 if i % 2 else 0.14))
+	for i in 9:
+		var turn := i * 0.7 - 0.4
+		kit.leaf(Vector3(cos(turn) * 0.17, 0.42, sin(turn) * 0.22), Vector3(cos(turn) * 0.07, -0.12, sin(turn) * 0.07), 0.11, white.darkened(0.04))
 	head.ball(Vector3(0, 0.66, 0.2), Vector3(0.24, 0.34, 0.24), white, 8)
 	for i in 3:
 		head.ball(Vector3(0, 0.85 - absf(i - 1) * 0.03, 0.12 + i * 0.08), Vector3(0.06, 0.13, 0.1), Color("#dd2f28"), 5)
@@ -334,7 +349,8 @@ func _chicken(kit: MeshKit, head: MeshKit) -> void:
 	_eyes(head, Vector3(0, 0.73, 0.29), 0.08, 0.05)
 	for side: float in [-0.1, 0.1]:
 		kit.box(Vector3(side, 0.1, 0), Vector3(0.04, 0.2, 0.04), Color("#f2a02e"))
-		kit.box(Vector3(side, 0.02, 0.05), Vector3(0.12, 0.03, 0.17), Color("#f2a02e"))
+		for toe: float in [-0.5, 0.0, 0.5]:
+			kit.box(Vector3(side + sin(toe) * 0.06, 0.02, 0.06), Vector3(0.03, 0.03, 0.14), Color("#f2a02e"), Vector3(0, toe, 0))
 
 
 func _cow(kit: MeshKit, head: MeshKit) -> void:
@@ -343,7 +359,10 @@ func _cow(kit: MeshKit, head: MeshKit) -> void:
 	kit.ball(Vector3(0, 0.92, -0.08), Vector3(0.86, 0.84, 1.55), white, 12)
 	for patch: Array in [[Vector3(0.3, 1.08, 0.2), Vector3(0.3, 0.42, 0.5)], [Vector3(-0.32, 1.0, -0.3), Vector3(0.26, 0.5, 0.55)], [Vector3(0.12, 1.26, -0.36), Vector3(0.5, 0.18, 0.5)], [Vector3(-0.2, 1.24, 0.3), Vector3(0.36, 0.18, 0.36)]]:
 		kit.ball(patch[0], patch[1], black, 8)
-	kit.ball(Vector3(0, 0.55, -0.4), Vector3(0.36, 0.24, 0.36), Color("#f2a9a2"), 7)
+	kit.ball(Vector3(0, 0.55, -0.4), Vector3(0.38, 0.26, 0.38), Color("#f2a9a2"), 9)
+	for x: float in [-0.08, 0.08]:
+		for z: float in [-0.48, -0.32]:
+			kit.capsule(Vector3(x, 0.42, z), 0.028, 0.11, Color("#e88f88"), Vector3.ZERO, 6)
 	for x: float in [-0.27, 0.27]:
 		for z: float in [0.42, -0.55]:
 			kit.tube(Vector3(x, 0.46, z), 0.1, 0.15, 0.84, white)
@@ -357,7 +376,18 @@ func _cow(kit: MeshKit, head: MeshKit) -> void:
 		head.tube(Vector3(side * 0.16, 1.6, 0.7), 0.05, 0.015, 0.2, Color("#d9c39a"))
 	head.ball(Vector3(0, 1.13, 1.03), Vector3(0.38, 0.27, 0.24), Color("#f4aaa4"), 8)
 	_eyes(head, Vector3(0, 1.15, 1.14), 0.08, 0.045)
-	head.ball(Vector3(0, 0.93, 0.76), Vector3(0.15, 0.17, 0.15), Color("#eab93c"), 6)
+	# A bell on a red collar, nostrils, a tuft of hair and a yellow ear tag.
+	head.ring(Vector3(0, 1.06, 0.66), 0.23, 0.035, Color("#c4402c"), Vector3(0.7, 0, 0))
+	head.tube(Vector3(0, 0.9, 0.86), 0.1, 0.05, 0.15, Color("#eab93c"))
+	head.ball(Vector3(0, 0.82, 0.86), Vector3.ONE * 0.06, Color("#a87a1e"), 6)
+	for i in 5:
+		head.leaf(Vector3(-0.06 + i * 0.03, 1.55, 0.78), Vector3((i - 2) * 0.05, -0.04 + 0.03 * (i % 2), 0.2), 0.09, white.darkened(0.06))
+	head.box(Vector3(0.47, 1.31, 0.74), Vector3(0.09, 0.1, 0.02), Color("#ffd23c"))
+	head.box(Vector3(0, 1.05, 1.13), Vector3(0.14, 0.018, 0.02), Color("#b5605c"))
+
+
+static func stripes_of(i: int) -> Color:
+	return [Color("#cf3b32"), Color("#2f8f9b"), Color("#ffc84a")][i % 3]
 
 
 func _llama(kit: MeshKit, head: MeshKit) -> void:
@@ -365,16 +395,40 @@ func _llama(kit: MeshKit, head: MeshKit) -> void:
 	for i in 10:
 		var angle := TAU * i / 10.0
 		kit.ball(Vector3(cos(angle) * 0.27, 0.95 + 0.06 * (i % 2), sin(angle) * 0.42 - 0.05), Vector3.ONE * 0.36, FLUFF if i % 2 else CREAM, 7)
-	kit.ball(Vector3(0, 0.98, -0.62), Vector3(0.24, 0.24, 0.26), FLUFF, 7)
+	kit.ball(Vector3(0, 0.98, -0.62), Vector3(0.24, 0.24, 0.26), FLUFF, 8)
+	for i in 6:
+		kit.leaf(Vector3(0, 1.0, -0.66), Vector3(cos(i * 1.05) * 0.1, sin(i * 1.05) * 0.1, -0.14), 0.1, FLUFF.darkened(0.04 * (i % 2)))
+	for i in 34:
+		var turn := i * 2.39996
+		var y := lerpf(0.75, -0.55, i / 33.0)
+		var flat := sqrt(1.0 - y * y)
+		kit.leaf(Vector3(cos(turn) * flat * 0.4, 0.86 + y * 0.36, sin(turn) * flat * 0.58 - 0.05), Vector3(cos(turn) * 0.05, -0.13, sin(turn) * 0.05), 0.14, (FLUFF if i % 3 else CREAM).darkened(0.05 * (i % 2)))
+	# A woven blanket with stripes and tassels, following the round of the back.
+	var stripes: Array[Color] = [Color("#cf3b32"), Color("#ffc84a"), Color("#2f8f9b"), Color("#ffc84a"), Color("#cf3b32")]
+	for i in 5:
+		for k in 7:
+			var over := (k - 3) * 0.34
+			kit.box(Vector3(sin(over) * 0.475, 0.86 + cos(over) * 0.41, -0.27 + i * 0.1), Vector3(0.165, 0.05, 0.1), stripes[i] if k != 3 or i != 2 else Color("#fff4dd"), Vector3(0, 0, -over))
+		for side: float in [-1.0, 1.0]:
+			kit.ball(Vector3(side * 0.44, 0.63, -0.27 + i * 0.1), Vector3(0.055, 0.12, 0.055), stripes[(i + 1) % 5], 5)
 	for i in 4:
 		head.ball(Vector3(0, 1.1 + i * 0.19, 0.44 + i * 0.035), Vector3(0.4 - i * 0.02, 0.36, 0.4 - i * 0.02), CREAM if i % 2 else FLUFF, 8)
 	head.tube(Vector3(0, 1.2, 0.46), 0.24, 0.21, 0.11, Color("#cf3b32"))
-	head.box(Vector3(0.1, 1.05, 0.66), Vector3(0.12, 0.22, 0.05), Color("#cf3b32"))
+	for i in 7:
+		var turn := lerpf(-1.3, 1.3, i / 6.0)
+		head.ball(Vector3(sin(turn) * 0.25, 1.12 - cos(turn) * 0.03, 0.46 + cos(turn) * 0.24), Vector3.ONE * 0.085, stripes_of(i), 6)
+	head.ball(Vector3(0, 1.03, 0.72), Vector3.ONE * 0.11, Color("#f0c14b"), 8)
+	for i in 18:
+		var turn := i * 2.39996
+		head.leaf(Vector3(cos(turn) * 0.18, 1.72 - i * 0.03, 0.55 - i * 0.004 + sin(turn) * 0.18), Vector3(cos(turn) * 0.05, -0.12, sin(turn) * 0.05), 0.12, FLUFF.darkened(0.05 * (i % 2)))
+	for side: float in [-1.0, 1.0]:
+		head.box(Vector3(side * 0.03, 1.7, 0.975), Vector3(0.06, 0.016, 0.02), Color("#8a5f49"), Vector3(0, 0, side * 0.4))
 	head.ball(Vector3(0, 1.82, 0.6), Vector3(0.42, 0.42, 0.46), CREAM, 10)
 	head.ball(Vector3(0, 1.74, 0.84), Vector3(0.25, 0.21, 0.28), FLUFF, 8)
 	head.ball(Vector3(0, 1.8, 0.97), Vector3(0.11, 0.07, 0.06), Color("#8a5f49"), 6)
 	for i in 5:
-		head.ball(Vector3(-0.12 + i * 0.06, 2.03, 0.6 + 0.05 * (i % 2)), Vector3.ONE * 0.18, FLUFF, 6)
+		head.ball(Vector3(-0.12 + i * 0.06, 2.03, 0.6 + 0.05 * (i % 2)), Vector3.ONE * 0.18, FLUFF, 7)
+		head.leaf(Vector3(-0.12 + i * 0.06, 2.1, 0.62), Vector3((i - 2) * 0.05, 0.0 + 0.03 * (i % 2), 0.17), 0.1, FLUFF)
 	for side: float in [-1.0, 1.0]:
 		head.ball(Vector3(side * 0.16, 2.14, 0.5), Vector3(0.11, 0.36, 0.09), CREAM, 7)
 		head.ball(Vector3(side * 0.16, 2.14, 0.535), Vector3(0.06, 0.25, 0.05), Color("#eba79b"), 6)

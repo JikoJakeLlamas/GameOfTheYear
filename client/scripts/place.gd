@@ -18,7 +18,8 @@ func _lay_out(region: Rect2i, solid: Array, solid_tiles: Array) -> void:
 		_grid.fill_solid_region(rect)
 	for tile: Vector2i in solid_tiles:
 		_grid.set_point_solid(tile)
-	_marker = _sheet(Vector2(0.94, 0.94), Color(1, 1, 0.7, 0.5))
+	if _marker == null:
+		_marker = _sheet(Vector2(0.94, 0.94), Color(1, 1, 0.7, 0.5))
 
 
 ## What the minimap draws, bottom first: [area, color] pairs.

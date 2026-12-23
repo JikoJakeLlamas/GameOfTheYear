@@ -354,11 +354,38 @@ test('fruit trees grow once, then give fruit again and again', () => {
 
   assert.equal(act('remove_tree', at).state.inventory.calamansi_sapling, 20);
   assert.throws(() => act('remove_tree', at), code('nothing_here'));
-  for (let i = 0; i < catalog.maxTrees; i++) act('plant_tree', { x: i, y: 12, kind: 'calamansi' });
+  for (let i = 0; i < catalog.land[0].trees; i++) act('plant_tree', { x: i, y: 12, kind: 'calamansi' });
   assert.throws(() => act('plant_tree', { x: 15, y: 12, kind: 'calamansi' }), code('too_many_trees'));
-  assert.equal(game.publicFarm(id, true)!.trees.length, catalog.maxTrees);
+  assert.equal(game.publicFarm(id, true)!.trees.length, catalog.land[0].trees);
   game.deletePlayer(id);
   assert.equal(game.db.prepare('SELECT count(*) AS n FROM trees').get()!.n, 0);
+});
+
+test('more land gives room to the south, one step at a time', () => {
+  const { act, game, id } = setup();
+  const beyond = { x: 5, y: catalog.land[0].rows };
+  assert.equal(game.state(id).land, 1);
+  assert.throws(() => act('plant', { ...beyond, crop: 'tomato' }), code('bad_tile'));
+  assert.throws(() => act('expand_land', { land: 2 }), code('not_enough_coins'));
+  game.db.prepare('UPDATE players SET coins = ?').run(catalog.land.reduce((sum, l) => sum + l.price, 0));
+  for (const land of [1, 3, '2', null]) assert.throws(() => act('expand_land', { land }), code('bad_request'));
+  const request = rid();
+  act('expand_land', { land: 2 }, request);
+  const again = act('expand_land', { land: 2 }, request);
+  assert.equal(again.state.land, 2);
+  assert.throws(() => act('expand_land', { land: 2 }), code('bad_request'));
+  act('plant', { ...beyond, crop: 'tomato' });
+  assert.throws(() => act('plant', { x: 5, y: catalog.land[1].rows, crop: 'tomato' }), code('bad_tile'));
+  assert.throws(() => act('plant', { x: catalog.farm.size, y: 21, crop: 'tomato' }), code('bad_tile'));
+  for (let land = 3; land <= catalog.land.length; land++) act('expand_land', { land });
+  assert.equal(game.state(id).coins, 0);
+  assert.throws(() => act('expand_land', { land: catalog.land.length + 1 }), code('no_more_land'));
+  assert.equal(game.publicFarm(id, true)!.land, catalog.land.length);
+  // Each step gives more room than the last, for a higher price.
+  for (const [i, l] of catalog.land.entries()) {
+    const before = catalog.land[i - 1];
+    if (before) assert.ok(l.rows > before.rows && l.price > before.price && l.trees >= before.trees);
+  }
 });
 
 test('everything made is worth more than what goes in', () => {

@@ -8,6 +8,9 @@ const ROOF := Color("#c4402c")
 const SLATE := Color("#66707e")
 const WALL := Color("#f6e7c6")
 const STONE := Color("#b3aca0")
+const IRON := Color("#3c3a3d")
+const PETALS: Array[Color] = [Color("#f48fb1"), Color("#fff3f7"), Color("#b98ae0"), Color("#ffc84a")]
+const PATCH := 14.0
 
 var _random := RandomNumberGenerator.new()
 var _lamps: Array[Vector3] = []
@@ -17,8 +20,8 @@ static func _middle(rect: Rect2i) -> Vector3:
 	return Vector3(rect.position.x + rect.size.x / 2.0, 0, rect.position.y + rect.size.y / 2.0)
 
 
-## Grass with sandy paths. More shapes may be added to the result.
-func _ground(area: Rect2, step: float, paths: Array[PackedVector2Array]) -> MeshKit:
+## Grass with sandy paths. ground.gdshader paints it.
+func _ground(area: Rect2, step: float, paths: Array[PackedVector2Array]) -> void:
 	var noise := FastNoiseLite.new()
 	noise.frequency = 0.09
 	var columns := int(area.size.x / step) + 1
@@ -31,36 +34,178 @@ func _ground(area: Rect2, step: float, paths: Array[PackedVector2Array]) -> Mesh
 		for column in columns:
 			var at := area.position + Vector2(column, row) * step
 			var wobble := noise.get_noise_2d(at.x * 5.0, at.y * 5.0)
-			var grass := Color("#5f9c34").lerp(Color("#86bb45"), clampf(0.5 + noise.get_noise_2dv(at) * 1.1 + wobble * 0.35, 0, 1))
 			var nearest := 99.0
 			for path in paths:
 				nearest = minf(nearest, at.distance_to(Geometry2D.get_closest_point_to_segment(at, path[0], path[1])))
-			var sand := Color("#d3ab70").lerp(Color("#bd935b"), 0.5 + wobble)
 			verts.append(Vector3(at.x, 0, at.y))
 			normals.append(Vector3.UP)
-			colors.append(sand.lerp(grass, smoothstep(0.75, 1.15, nearest + wobble * 0.35)))
+			colors.append(Color(clampf(0.5 + noise.get_noise_2dv(at) * 1.1 + wobble * 0.35, 0, 1), smoothstep(0.65, 1.3, nearest + wobble * 0.35), 0))
 			if row > 0 and column > 0:
 				var i := row * columns + column
 				indices.append_array([i - columns - 1, i - columns, i, i - columns - 1, i, i - 1])
 	var kit := MeshKit.new()
 	kit.append_raw(verts, normals, colors, indices)
-	return kit
+	var ground := kit.node()
+	ground.material_override = MeshKit.shaded(preload("res://scripts/ground.gdshader"))
+	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ground)
 
 
-static func _window(kit: MeshKit, at: Vector3, size := Vector2(0.7, 0.75)) -> void:
-	kit.box(at, Vector3(size.x + 0.16, size.y + 0.16, 0.08), DARK_WOOD)
+## A round pool. The shader draws ripples, and foam along the edge.
+func _pool(at: Vector3, size: Vector2) -> void:
+	var verts := PackedVector3Array([at])
+	var colors := PackedColorArray([Color.BLACK])
+	var indices := PackedInt32Array()
+	for ring: Array in [[0.6, Color(0.15, 0, 0)], [1.0, Color.RED]]:
+		for i in 24:
+			var angle := TAU * i / 24.0
+			verts.append(at + Vector3(cos(angle) * size.x, 0, sin(angle) * size.y) * ring[0] / 2.0)
+			colors.append(ring[1])
+	for i in 24:
+		var next := (i + 1) % 24
+		indices.append_array([0, 1 + i, 1 + next, 1 + i, 25 + i, 25 + next, 1 + i, 25 + next, 1 + next])
+	_water(verts, colors, indices)
+
+
+func _water(verts: PackedVector3Array, colors: PackedColorArray, indices: PackedInt32Array) -> void:
+	var normals := PackedVector3Array()
+	normals.resize(verts.size())
+	normals.fill(Vector3.UP)
+	var kit := MeshKit.new()
+	kit.append_raw(verts, normals, colors, indices)
+	var water := kit.node()
+	water.material_override = MeshKit.shaded(preload("res://scripts/water.gdshader"))
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(water)
+
+
+## Butterflies by day, fireflies by night.
+func _flutter(spots: Array[Vector3]) -> void:
+	var wing := MeshKit.new()
+	wing.append_raw([Vector3.ZERO, Vector3(-0.17, 0, -0.12), Vector3(-0.13, 0, 0.13), Vector3(0.17, 0, -0.12), Vector3(0.13, 0, 0.13)],
+			[Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP],
+			[Color("#40302a"), Color.WHITE, Color("#ffe9c8"), Color.WHITE, Color("#ffe9c8")], [0, 1, 2, 0, 4, 3])
+	var swarm := MultiMeshInstance3D.new()
+	swarm.multimesh = MultiMesh.new()
+	swarm.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	swarm.multimesh.use_custom_data = true
+	swarm.multimesh.use_colors = true  # without instance colors, the wings come out black
+	swarm.multimesh.mesh = wing.build()
+	swarm.multimesh.instance_count = spots.size()
+	for i in spots.size():
+		swarm.multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY, spots[i]))
+		swarm.multimesh.set_instance_color(i, Color.WHITE)
+		swarm.multimesh.set_instance_custom_data(i, Color(_random.randf(), _random.randf(), i % 2, 0))
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://scripts/flutter.gdshader")
+	swarm.material_override = material
+	swarm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(swarm)
+
+
+func _smoke(at: Vector3) -> CPUParticles3D:
+	var puff := SphereMesh.new()
+	puff.radius = 0.2
+	puff.height = 0.4
+	puff.radial_segments = 8
+	puff.rings = 4
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(1, 1, 1, 0.5)
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.vertex_color_use_as_albedo = true
+	puff.material = material
+	var smoke := CPUParticles3D.new()
+	smoke.mesh = puff
+	smoke.amount = 9
+	smoke.lifetime = 4.0
+	smoke.preprocess = 4.0
+	smoke.direction = Vector3(0.35, 1, 0)
+	smoke.spread = 8.0
+	smoke.gravity = Vector3(0.12, 0.05, 0)
+	smoke.initial_velocity_min = 0.45
+	smoke.initial_velocity_max = 0.6
+	var grow := Curve.new()
+	grow.add_point(Vector2(0, 0.4))
+	grow.add_point(Vector2(1, 1.0))
+	smoke.scale_amount_curve = grow
+	smoke.scale_amount_min = 1.2
+	smoke.scale_amount_max = 1.9
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1, 1, 1, 0.9))
+	fade.set_color(1, Color(1, 1, 1, 0))
+	smoke.color_ramp = fade
+	smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	smoke.position = at
+	return smoke
+
+
+## With a color, shutters hang on both sides. `flowers` puts a box of them under the sill.
+static func _window(kit: MeshKit, at: Vector3, size := Vector2(0.7, 0.75), shutters := Color.TRANSPARENT, flowers := false) -> void:
+	var frame := Color("#f7efe2") if shutters.a > 0.0 else DARK_WOOD
+	kit.box(at, Vector3(size.x + 0.18, size.y + 0.18, 0.1), frame)
 	kit.box(at + Vector3(0, 0, 0.03), Vector3(size.x, size.y, 0.08), MeshKit.glowing(Color("#ffd98a")))
-	kit.box(at + Vector3(0, 0, 0.05), Vector3(0.06, size.y, 0.08), DARK_WOOD)
-	kit.box(at + Vector3(0, 0, 0.05), Vector3(size.x, 0.06, 0.08), DARK_WOOD)
+	for side: float in [-1.0, 1.0]:
+		kit.box(at + Vector3(side * size.x * 0.4, 0.02, 0.045), Vector3(size.x * 0.2, size.y * 0.94, 0.07), MeshKit.glowing(Color("#fff6e2")))
+		if shutters.a > 0.0:
+			var leaf := at + Vector3(side * (size.x * 0.5 + 0.23), 0, 0.02)
+			kit.box(leaf, Vector3(0.26, size.y + 0.12, 0.08), shutters)
+			for i in 4:
+				kit.box(leaf + Vector3(0, (i - 1.5) * size.y * 0.23, 0.05), Vector3(0.18, size.y * 0.13, 0.03), shutters.lightened(0.14))
+	kit.box(at + Vector3(0, 0, 0.06), Vector3(0.05, size.y, 0.08), frame)
+	kit.box(at + Vector3(0, 0, 0.06), Vector3(size.x, 0.05, 0.08), frame)
+	kit.box(at + Vector3(0, -size.y / 2.0 - 0.1, 0.09), Vector3(size.x + 0.3, 0.07, 0.2), frame)
+	if flowers:
+		_flower_box(kit, at + Vector3(0, -size.y / 2.0 - 0.2, 0.2), size.x + 0.1)
+
+
+static func _flower_box(kit: MeshKit, at: Vector3, width: float) -> void:
+	kit.box(at, Vector3(width, 0.18, 0.22), WOOD)
+	var count := maxi(3, roundi(width / 0.17))
+	for i in count:
+		var spot := at + Vector3(lerpf(-0.42, 0.42, i / (count - 1.0)) * width, 0.13, 0.03 * (i % 2))
+		kit.leaf(spot, Vector3(0.1 if i % 2 else -0.1, 0.06, 0.12), 0.1, Color("#4d8f35"))
+		kit.leaf(spot, Vector3(0.02, 0.1, -0.08), 0.1, Color("#5fa344"))
+		kit.ball(spot + Vector3(0, 0.08, 0.03), Vector3(0.14, 0.12, 0.14), PETALS[i % 4], 6)
+
+
+## A clay pot with a round shrub and flowers.
+static func _planter(kit: MeshKit, at: Vector3, size := 1.0) -> void:
+	kit.tube(at + Vector3(0, 0.17, 0) * size, 0.15 * size, 0.23 * size, 0.34 * size, Color("#b8603a"))
+	kit.tube(at + Vector3(0, 0.33, 0) * size, 0.26 * size, 0.26 * size, 0.07 * size, Color("#cf7448"))
+	kit.ball(at + Vector3(0, 0.52, 0) * size, Vector3(0.46, 0.42, 0.46) * size, Color("#4d8f35"), 8)
+	kit.leaves(at + Vector3(0, 0.52, 0) * size, Vector3(0.46, 0.42, 0.46) * size, 14, 0.16 * size, Color("#66ab45"), -0.2)
+	for i in 5:
+		var angle := i * 1.35 - 0.6
+		kit.ball(at + Vector3(cos(angle) * 0.2, 0.6 + 0.06 * (i % 2), sin(angle) * 0.2) * size, Vector3.ONE * 0.1 * size, PETALS[i % 4], 6)
+
+
+static func _barrel(kit: MeshKit, at: Vector3, color := WOOD) -> void:
+	kit.tube(at + Vector3(0, 0.16, 0), 0.21, 0.26, 0.32, color)
+	kit.tube(at + Vector3(0, 0.46, 0), 0.26, 0.21, 0.3, color.lightened(0.05))
+	kit.tube(at + Vector3(0, 0.615, 0), 0.18, 0.18, 0.02, color.darkened(0.35))
+	for y: float in [0.12, 0.32, 0.52]:
+		kit.ring(at + Vector3(0, y, 0), 0.245 if y == 0.32 else 0.225, 0.02, IRON, Vector3.ZERO, 12)
+
+
+static func _lantern(kit: MeshKit, at: Vector3) -> void:
+	kit.box(at, Vector3(0.15, 0.2, 0.15), MeshKit.glowing(Color("#ffe09a")))
+	kit.prism(at + Vector3(0, 0.15, 0), Vector3(0.24, 0.1, 0.24), IRON)
+	kit.box(at - Vector3(0, 0.12, 0), Vector3(0.2, 0.04, 0.2), IRON)
+	for x: float in [-0.08, 0.08]:
+		kit.box(at + Vector3(x, 0, 0.08), Vector3(0.02, 0.2, 0.02), IRON)
 
 
 ## Board that faces the fixed camera.
 func _sign(kit: MeshKit, at: Vector3, text: String) -> void:
 	var tilt := Vector3(-CameraRig.PITCH, 0, 0)
 	var width := ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x * 0.0085 + 0.5
-	var toward := Basis.from_euler(tilt).z
-	kit.box(at, Vector3(width + 0.12, 0.84, 0.08), Color("#d9b36c"), tilt)
-	kit.box(at + toward * 0.03, Vector3(width, 0.72, 0.08), Color("#33241a"), tilt)
+	var face := Basis.from_euler(tilt)
+	var toward := face.z
+	kit.box(at, Vector3(width + 0.16, 0.88, 0.1), Color("#d9b36c"), tilt)
+	kit.box(at + toward * 0.04, Vector3(width, 0.72, 0.08), Color("#33241a"), tilt)
+	for side: float in [-1.0, 1.0]:
+		for up: float in [-1.0, 1.0]:
+			kit.ball(at + toward * 0.06 + face * Vector3(side * (width / 2.0 + 0.02), up * 0.38, 0), Vector3.ONE * 0.09, Color("#fff0b8"), 6)
 	var label := Label3D.new()
 	label.text = text
 	label.font_size = 64
@@ -68,7 +213,7 @@ func _sign(kit: MeshKit, at: Vector3, text: String) -> void:
 	label.pixel_size = 0.0085
 	label.modulate = Color("#fff4dc")
 	label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	label.position = at + toward * 0.09
+	label.position = at + toward * 0.1
 	label.rotation = tilt
 	add_child(label)
 
@@ -76,9 +221,19 @@ func _sign(kit: MeshKit, at: Vector3, text: String) -> void:
 ## Gateway with a sign, over the way to another place.
 func _arch(kit: MeshKit, arch: Vector3, text: String) -> void:
 	for side: float in [-1.6, 1.6]:
-		kit.box(arch + Vector3(side, 0.45, 0), Vector3(0.7, 0.9, 0.7), STONE)
-		kit.box(arch + Vector3(side, 1.5, 0), Vector3(0.3, 3.0, 0.3), DARK_WOOD)
-		kit.box(arch + Vector3(side * 0.72, 2.1, 0.1), Vector3(0.22, 0.32, 0.22), MeshKit.glowing(Color("#ffd98a")))
+		for y in 3:
+			kit.box(arch + Vector3(side, 0.16 + y * 0.3, 0), Vector3(0.76 - 0.04 * y, 0.29, 0.76 - 0.04 * y), STONE.darkened(0.07 * (y % 2)))
+		kit.box(arch + Vector3(side, 0.98, 0), Vector3(0.82, 0.1, 0.82), STONE.lightened(0.15))
+		kit.box(arch + Vector3(side, 1.8, 0), Vector3(0.3, 2.4, 0.3), DARK_WOOD)
+		_lantern(kit, arch + Vector3(side * 0.74, 2.1, 0.12))
+		_planter(kit, arch + Vector3(side * 1.45, 0, 0.1), 1.2)
+		# A vine with flowers climbs each post.
+		for i in 9:
+			var turn := i * 1.5
+			var at := arch + Vector3(side + cos(turn) * 0.2, 1.05 + i * 0.2, 0.17 + sin(turn) * 0.06)
+			kit.leaf(at, Vector3(cos(turn) * 0.2, -0.05, 0.14), 0.15, Color("#5fa344"))
+			if i % 2:
+				kit.ball(at + Vector3(0, 0.05, 0.08), Vector3.ONE * 0.11, PETALS[0], 6)
 	var last := Vector2(-2.1, 2.75)
 	for i in range(1, 9):
 		var x := lerpf(-2.1, 2.1, i / 8.0)
@@ -89,10 +244,22 @@ func _arch(kit: MeshKit, arch: Vector3, text: String) -> void:
 
 
 func _lamp(kit: MeshKit, at: Vector3) -> void:
-	kit.tube(at + Vector3(0, 1.0, 0), 0.07, 0.05, 2.0, Color("#3c3a3d"))
-	kit.box(at + Vector3(0, 2.1, 0), Vector3(0.26, 0.34, 0.26), MeshKit.glowing(Color("#ffe09a")))
+	lamp_post(kit, at)
 	_lamps.append(at)
-	kit.prism(at + Vector3(0, 2.36, 0), Vector3(0.4, 0.2, 0.4), Color("#3c3a3d"))
+
+
+static func lamp_post(kit: MeshKit, at: Vector3) -> void:
+	kit.tube(at + Vector3(0, 0.06, 0), 0.19, 0.16, 0.12, IRON)
+	kit.tube(at + Vector3(0, 0.2, 0), 0.13, 0.07, 0.2, IRON)
+	kit.tube(at + Vector3(0, 1.05, 0), 0.055, 0.045, 1.75, IRON)
+	kit.ball(at + Vector3(0, 1.1, 0), Vector3(0.17, 0.1, 0.17), IRON.lightened(0.1), 8)
+	kit.tube(at + Vector3(0, 1.93, 0), 0.06, 0.16, 0.1, IRON)
+	kit.tube(at + Vector3(0, 2.13, 0), 0.12, 0.17, 0.32, MeshKit.glowing(Color("#ffe09a")), Vector3.ZERO, 6)
+	for i in 6:
+		var angle := TAU * i / 6.0
+		kit.box(at + Vector3(cos(angle) * 0.15, 2.13, sin(angle) * 0.15), Vector3(0.025, 0.32, 0.025), IRON)
+	kit.tube(at + Vector3(0, 2.37, 0), 0.26, 0.05, 0.18, IRON, Vector3.ZERO, 6)
+	kit.ball(at + Vector3(0, 2.49, 0), Vector3.ONE * 0.09, Color("#d9b36c"), 6)
 
 
 ## Call once every lamp stands.
@@ -114,7 +281,8 @@ func _rail(kit: MeshKit, from: Vector2, to: Vector2, height: float) -> void:
 	var posts := maxi(1, roundi(length / 1.6))
 	for i in posts + 1:
 		var at := from + direction * length * i / posts
-		kit.box(Vector3(at.x, height / 2.0, at.y), Vector3(0.15, height + 0.1, 0.15), WOOD)
+		kit.box(Vector3(at.x, height / 2.0, at.y), Vector3(0.17, height + 0.1, 0.17), WOOD.darkened(0.06 * (i % 3)))
+		kit.prism(Vector3(at.x, height + 0.1, at.y), Vector3(0.21, 0.1, 0.21), WOOD.lightened(0.16))
 	var middle := (from + to) / 2.0
 	for y: float in [height * 0.45, height * 0.85]:
 		kit.box(Vector3(middle.x, y, middle.y), Vector3(maxf(absf(direction.x) * length, 0.07), 0.1, maxf(absf(direction.y) * length, 0.07)), WOOD.lightened(0.1))
@@ -122,29 +290,45 @@ func _rail(kit: MeshKit, from: Vector2, to: Vector2, height: float) -> void:
 
 func _tree(leaf: Color) -> ArrayMesh:
 	var kit := MeshKit.new()
-	kit.tube(Vector3(0, 0.6, 0), 0.24, 0.15, 1.3, DARK_WOOD.lightened(0.05))
-	kit.ball(Vector3(0, 1.75, 0), Vector3(1.7, 1.4, 1.7), leaf.darkened(0.22), 9)
-	for i in 6:
-		var angle := TAU * i / 6.0
-		kit.ball(Vector3(cos(angle) * 0.68, 1.65 + 0.2 * (i % 2), sin(angle) * 0.68), Vector3(1.05, 0.9, 1.05), leaf.darkened(0.12 * ((i + 1) % 2)), 8)
+	var bark := DARK_WOOD.lightened(0.08)
+	kit.tube(Vector3(0, 0.6, 0), 0.22, 0.14, 1.3, bark, Vector3.ZERO, 7)
 	for i in 4:
-		var angle := TAU * i / 4.0 + 0.4
-		kit.ball(Vector3(cos(angle) * 0.36, 2.3, sin(angle) * 0.36), Vector3(0.9, 0.75, 0.9), leaf.lightened(0.06 * i), 8)
+		var angle := TAU * i / 4.0 + 0.5
+		kit.tube(Vector3(cos(angle) * 0.2, 0.08, sin(angle) * 0.2), 0.1, 0.03, 0.34, bark.darkened(0.08), Vector3(sin(angle) * 0.9, 0, -cos(angle) * 0.9) * -1.0, 5)
+	kit.ball(Vector3(0, 1.75, 0), Vector3(1.8, 1.4, 1.8), leaf.darkened(0.25), 8)
+	for i in 5:
+		var angle := TAU * i / 5.0
+		var at := Vector3(cos(angle) * 0.66, 1.62 + 0.2 * (i % 2), sin(angle) * 0.66)
+		kit.ball(at, Vector3(1.0, 0.86, 1.0), leaf.darkened(0.12 * ((i + 1) % 2)), 7)
+		kit.leaves(at, Vector3(1.0, 0.86, 1.0), 17, 0.23, leaf.lightened(0.04), -0.3)
+	kit.ball(Vector3(0, 2.3, 0), Vector3(1.3, 0.95, 1.3), leaf.lightened(0.08), 8)
+	kit.leaves(Vector3(0, 2.3, 0), Vector3(1.3, 0.95, 1.3), 40, 0.24, leaf.lightened(0.1), -0.1)
 	return kit.build()
 
 
 func _pine() -> ArrayMesh:
 	var pine := MeshKit.new()
-	pine.tube(Vector3(0, 0.4, 0), 0.18, 0.14, 0.8, DARK_WOOD)
+	pine.tube(Vector3(0, 0.4, 0), 0.2, 0.14, 0.8, DARK_WOOD, Vector3.ZERO, 6)
 	for i in 4:
-		pine.tube(Vector3(0, 1.0 + i * 0.62, 0), 1.0 - i * 0.22, 0.12, 0.95, Color("#2f7143").lightened(0.05 * i))
+		var wide := 0.92 - i * 0.2
+		var green := Color("#2f7143").lightened(0.06 * i)
+		pine.tube(Vector3(0, 1.05 + i * 0.6, 0), wide, 0.08, 0.95, green, Vector3.ZERO, 9)
+		for k in 11 - i * 2:
+			var angle := TAU * k / (11.0 - i * 2.0) + i
+			var out := Vector3(cos(angle), 0, sin(angle))
+			pine.leaf(out * wide * 0.72 + Vector3(0, 0.76 + i * 0.6, 0), (out * 0.36 + Vector3(0, -0.24, 0)), 0.3, green.lightened(0.08))
 	return pine.build()
 
 
 func _bush() -> ArrayMesh:
 	var bush := MeshKit.new()
 	for i in 4:
-		bush.ball(Vector3(-0.35 + i * 0.24, 0.26, 0.12 * (i % 2)), Vector3(0.6, 0.62, 0.6), Color("#558f33").lightened(0.06 * (i % 3)), 7)
+		var at := Vector3(-0.35 + i * 0.24, 0.26, 0.12 * (i % 2))
+		var green := Color("#558f33").lightened(0.06 * (i % 3))
+		bush.ball(at, Vector3(0.56, 0.58, 0.56), green, 7)
+		bush.leaves(at, Vector3(0.56, 0.58, 0.56), 10, 0.17, green.lightened(0.08), 0.0)
+	for i in 5:
+		bush.ball(Vector3(-0.42 + i * 0.22, 0.42 + 0.1 * (i % 2), 0.26 - 0.06 * (i % 2)), Vector3.ONE * 0.07, Color("#e8504a"), 5)
 	return bush.build()
 
 
@@ -153,20 +337,89 @@ func _flower_patch() -> ArrayMesh:
 	for i in 7:
 		var angle := TAU * i / 7.0
 		var at := Vector3(cos(angle) * 0.3, 0.16, sin(angle) * 0.24)
-		patch.ball(at, Vector3(0.28, 0.26, 0.28), Color("#4d8f35"), 5)
-		patch.ball(at + Vector3(0, 0.15, 0.03), Vector3.ONE * 0.16, [Color("#f48fb1"), Color("#fff3f7"), Color("#b98ae0"), Color("#ffc84a")][i % 4], 5)
+		for k in 3:
+			patch.leaf(at - Vector3(0, 0.12, 0), Vector3(cos(angle + k * 2.1) * 0.13, 0.12, sin(angle + k * 2.1) * 0.13), 0.1, Color("#4d8f35").lightened(0.06 * k))
+		blossom(patch, at + Vector3(0, 0.1 + 0.05 * (i % 3), 0.03), 0.105, PETALS[i % 4])
 	return patch.build()
 
 
-func _scatter(mesh: ArrayMesh, spots: Array[Vector3], smallest: float, biggest: float, wind: ShaderMaterial) -> void:
-	var instance := MultiMeshInstance3D.new()
-	var multi := MultiMesh.new()
-	multi.transform_format = MultiMesh.TRANSFORM_3D
-	multi.mesh = mesh
-	multi.instance_count = spots.size()
-	for i in spots.size():
-		var basis := Basis(Vector3.UP, _random.randf() * TAU).scaled(Vector3.ONE * _random.randf_range(smallest, biggest))
-		multi.set_instance_transform(i, Transform3D(basis, spots[i]))
-	instance.multimesh = multi
-	instance.material_override = wind
-	add_child(instance)
+## A flower with five petals.
+static func blossom(kit: MeshKit, at: Vector3, size: float, color: Color) -> void:
+	kit.leaf(at - Vector3(0, 0.12, 0), Vector3(0.01, 0.12, 0), 0.03, Color("#4d8f35"))
+	for i in 5:
+		var angle := TAU * i / 5.0
+		kit.leaf(at, Vector3(cos(angle), 0.35, sin(angle)) * size, size * 0.85, color)
+	kit.ball(at + Vector3(0, size * 0.25, 0), Vector3(0.6, 0.45, 0.6) * size, Color("#ffd23c") if color != Color("#ffc84a") else Color("#b5651d"), 5)
+
+
+## Three blades of grass, short enough for soil and crops to cover.
+func _tuft() -> ArrayMesh:
+	var tuft := MeshKit.new()
+	for i in 5:
+		var angle := i * 2.4
+		tuft.leaf(Vector3(cos(angle) * 0.04, 0, sin(angle) * 0.04), Vector3(cos(angle) * 0.07, 0.13 - 0.012 * i, sin(angle) * 0.07), 0.045, Color("#6fae3a").lightened(0.07 * (i % 3)))
+	return tuft.build()
+
+
+## Short things in the grass: [daisies, pebbles, mushrooms, blades of grass], each a list of places.
+func _low_plants(places: Array) -> void:
+	var meshes: Array[ArrayMesh] = [_daisies(), _pebbles(), _mushrooms(), _tuft()]
+	for i in 4:
+		var spots: Array[Vector3] = []
+		spots.assign(places[i])
+		_scatter(meshes[i], spots, 0.75, 1.2, MeshKit.windy([0.3, 0.0, 0.0, 0.6][i], 0.0), false)
+
+
+## Small white flowers in the grass, just as short.
+func _daisies() -> ArrayMesh:
+	var kit := MeshKit.new()
+	for i in 3:
+		var at := Vector3(cos(i * 2.2) * 0.16, 0.09, sin(i * 2.2) * 0.14)
+		for k in 5:
+			var angle := TAU * k / 5.0
+			kit.leaf(at, Vector3(cos(angle) * 0.05, 0.012, sin(angle) * 0.05), 0.045, Color.WHITE)
+		kit.ball(at + Vector3(0, 0.01, 0), Vector3(0.04, 0.03, 0.04), Color("#ffd23c"), 4)
+	return kit.build()
+
+
+func _pebbles() -> ArrayMesh:
+	var kit := MeshKit.new()
+	for spot: Array in [[0.0, 0.0, 0.24], [0.17, 0.08, 0.15], [-0.12, 0.13, 0.12]]:
+		kit.ball(Vector3(spot[0], 0.02, spot[1]), Vector3(1.0, 0.55, 0.8) * spot[2], STONE.darkened(spot[0]), 6)
+	return kit.build()
+
+
+func _mushrooms() -> ArrayMesh:
+	var kit := MeshKit.new()
+	for spot: Array in [[0.0, 0.0, 1.0], [0.17, 0.09, 0.7], [-0.14, 0.12, 0.55]]:
+		var at := Vector3(spot[0], 0, spot[1])
+		var big: float = spot[2]
+		kit.tube(at + Vector3(0, 0.08, 0) * big, 0.05 * big, 0.04 * big, 0.16 * big, Color("#fbf1dc"), Vector3.ZERO, 6)
+		kit.ball(at + Vector3(0, 0.17, 0) * big, Vector3(0.24, 0.16, 0.24) * big, Color("#d9402f"), 8)
+		for i in 4:
+			kit.ball(at + Vector3(cos(i * 1.7) * 0.07, 0.225, sin(i * 1.7) * 0.07) * big, Vector3(0.045, 0.025, 0.045) * big, Color.WHITE, 4)
+	return kit.build()
+
+
+## One group per part of the land, so the ones out of sight cost nothing.
+func _scatter(mesh: ArrayMesh, spots: Array[Vector3], smallest: float, biggest: float, wind: ShaderMaterial, shadows := true) -> void:
+	var groups := {}
+	for spot in spots:
+		var cell := Vector2i(floori(spot.x / PATCH), floori(spot.z / PATCH))
+		if not groups.has(cell):
+			groups[cell] = []
+		groups[cell].append(spot)
+	for group: Array in groups.values():
+		var instance := MultiMeshInstance3D.new()
+		var multi := MultiMesh.new()
+		multi.transform_format = MultiMesh.TRANSFORM_3D
+		multi.mesh = mesh
+		multi.instance_count = group.size()
+		for i in group.size():
+			var basis := Basis(Vector3.UP, _random.randf() * TAU).scaled(Vector3.ONE * _random.randf_range(smallest, biggest))
+			multi.set_instance_transform(i, Transform3D(basis, group[i]))
+		instance.multimesh = multi
+		instance.material_override = wind
+		if not shadows:
+			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(instance)

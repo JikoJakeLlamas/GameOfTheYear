@@ -12,35 +12,52 @@ static func mesh(part: String) -> ArrayMesh:
 	match part:
 		"path":
 			for spot: Array in [[-0.24, -0.22, 0.46], [0.24, -0.26, 0.4], [0.02, 0.06, 0.44], [-0.28, 0.3, 0.36], [0.28, 0.27, 0.44]]:
-				kit.ball(Vector3(spot[0], 0.015, spot[1]), Vector3(spot[2], 0.07, spot[2] * 0.85), STONE.darkened(absf(spot[0]) * 0.4), 9)
+				kit.ball(Vector3(spot[0], 0.015, spot[1]), Vector3(spot[2], 0.09, spot[2] * 0.85), STONE.darkened(absf(spot[0]) * 0.4), 10)
+			for i in 9:
+				var angle := i * 2.4
+				kit.leaf(Vector3(cos(angle) * 0.12 * sqrt(i), 0, sin(angle) * 0.13 * sqrt(i)), Vector3(0.03 * (i % 3 - 1), 0.08, 0.03), 0.04, Color("#6fae3a"))
 		"fence":
 			kit.box(Vector3(0, 0.42, 0), Vector3(0.15, 0.84, 0.15), Color("#f7efe2"))
-			kit.prism(Vector3(0, 0.9, 0), Vector3(0.17, 0.12, 0.17), Color("#f7efe2"))
+			kit.box(Vector3(0, 0.05, 0), Vector3(0.2, 0.1, 0.2), Color("#e2d6c2"))
+			kit.box(Vector3(0, 0.84, 0), Vector3(0.21, 0.05, 0.21), Color("#fffaf0"))
+			kit.ball(Vector3(0, 0.92, 0), Vector3.ONE * 0.15, Color("#fffaf0"), 8)
 		"rail":
 			for y: float in [0.32, 0.62]:
-				kit.box(Vector3(0.25, y, 0), Vector3(0.5, 0.1, 0.06), Color("#efe4d2"))
+				kit.box(Vector3(0.25, y, 0), Vector3(0.5, 0.08, 0.05), Color("#efe4d2"))
+			for x: float in [0.17, 0.34]:
+				kit.box(Vector3(x, 0.42, 0.03), Vector3(0.1, 0.66, 0.04), Color("#fbf5e9"))
+				kit.prism(Vector3(x, 0.79, 0.03), Vector3(0.1, 0.09, 0.04), Color("#fbf5e9"))
 		"flowers":
 			for i in 9:
 				var angle := TAU * i / 9.0
 				var reach := 0.32 if i % 3 else 0.12
 				var at := Vector3(cos(angle) * reach, 0.13, sin(angle) * reach)
-				kit.ball(at, Vector3(0.26, 0.24, 0.26), Color("#4d8f35"), 6)
-				kit.ball(at + Vector3(0, 0.15, 0.03), Vector3.ONE * 0.17, [Color("#f48fb1"), Color("#fff3f7"), Color("#b98ae0"), Color("#ffc84a")][i % 4], 6)
+				for k in 4:
+					var turn := angle + k * 1.6
+					kit.leaf(at - Vector3(0, 0.12, 0), Vector3(cos(turn) * 0.15, 0.13, sin(turn) * 0.15), 0.12, Color("#4d8f35").lightened(0.05 * k))
+				Landscape.blossom(kit, at + Vector3(0, 0.12 + 0.05 * (i % 3), 0.02), 0.13, Landscape.PETALS[i % 4])
 		"bush":
 			for spot: Array in [[-0.2, 0.28, 0.05, 0.55], [0.2, 0.28, 0.08, 0.52], [0.0, 0.32, -0.16, 0.56], [0.0, 0.5, 0.02, 0.5]]:
-				kit.ball(Vector3(spot[0], spot[1], spot[2]), Vector3.ONE * spot[3], Color("#558f33").lightened(spot[1] * 0.3), 9)
+				var green := MeshKit.brighter(Color("#558f33"), spot[1] * 0.5)
+				kit.ball(Vector3(spot[0], spot[1], spot[2]), Vector3.ONE * spot[3], green.darkened(0.1), 8)
+				kit.leaves(Vector3(spot[0], spot[1], spot[2]), Vector3.ONE * spot[3], 18, 0.17, MeshKit.brighter(green, 0.12), -0.3)
+			for i in 9:
+				var angle := i * 2.4
+				kit.ball(Vector3(cos(angle) * 0.36, 0.34 + 0.05 * (i % 4), sin(angle) * 0.34), Vector3.ONE * 0.075, Color("#e8504a"), 6)
 		"bench":
-			kit.box(Vector3(0, 0.4, 0.05), Vector3(0.94, 0.08, 0.42), WOOD.lightened(0.1))
-			for y: float in [0.6, 0.78]:
-				kit.box(Vector3(0, y, -0.17), Vector3(0.94, 0.12, 0.06), WOOD)
+			for i in 4:
+				kit.box(Vector3(0, 0.41, -0.1 + i * 0.105), Vector3(0.94, 0.06, 0.09), WOOD.lightened(0.1 + 0.05 * (i % 2)))
+			for y: float in [0.56, 0.7, 0.84]:
+				kit.box(Vector3(0, y, -0.17 - (y - 0.56) * 0.15), Vector3(0.94, 0.1, 0.05), WOOD.lightened(0.06))
+			for x: float in [-0.44, 0.44]:
+				kit.box(Vector3(x, 0.6, 0.06), Vector3(0.06, 0.05, 0.42), IRON)
+				kit.box(Vector3(x, 0.5, 0.23), Vector3(0.05, 0.2, 0.05), IRON)
+			kit.box(Vector3(-0.24, 0.54, -0.03), Vector3(0.26, 0.22, 0.1), Color("#e2574c"), Vector3(-0.35, 0.15, 0.1))
 			for x: float in [-0.38, 0.38]:
 				kit.box(Vector3(x, 0.2, 0.05), Vector3(0.08, 0.4, 0.36), IRON)
 				kit.box(Vector3(x, 0.6, -0.2), Vector3(0.08, 0.5, 0.05), IRON)
 		"lamp":
-			kit.tube(Vector3(0, 0.08, 0), 0.18, 0.12, 0.16, IRON)
-			kit.tube(Vector3(0, 0.9, 0), 0.06, 0.05, 1.7, IRON)
-			kit.box(Vector3(0, 1.88, 0), Vector3(0.26, 0.34, 0.26), MeshKit.glowing(Color("#ffe09a")))
-			kit.prism(Vector3(0, 2.14, 0), Vector3(0.4, 0.2, 0.4), IRON)
+			Landscape.lamp_post(kit, Vector3.ZERO)
 		"scarecrow":
 			kit.box(Vector3(0, 0.6, 0), Vector3(0.09, 1.2, 0.09), WOOD)
 			kit.box(Vector3(0, 0.98, 0), Vector3(0.92, 0.08, 0.08), WOOD)
@@ -52,13 +69,31 @@ static func mesh(part: String) -> ArrayMesh:
 			kit.ball(Vector3(0, 1.3, 0), Vector3(0.36, 0.38, 0.34), Color("#ecd9a4"), 10)
 			for x: float in [-0.07, 0.07]:
 				kit.ball(Vector3(x, 1.33, 0.16), Vector3.ONE * 0.05, Color("#222222"), 6)
-			kit.tube(Vector3(0, 1.46, 0), 0.34, 0.34, 0.03, Color("#b98a3c"))
+			for side: float in [-1.0, 1.0]:
+				for i in 5:
+					kit.leaf(Vector3(side * 0.42, 0.98, 0), Vector3(side * 0.13, 0.07 * (i - 2), 0.05 * (i % 2)), 0.05, Color("#f0cd66"))
+				kit.box(Vector3(side * 0.12, 0.98, 0.115), Vector3(0.05, 0.24, 0.03), Color("#6d4526"))
+				kit.ball(Vector3(side * 0.12, 1.24, 0.14), Vector3(0.08, 0.05, 0.03), Color("#f0a07a"), 6)
+				kit.box(Vector3(side * 0.03, 1.2, 0.165), Vector3(0.07, 0.015, 0.02), Color("#6d4526"), Vector3(0, 0, side * 0.35))
+			for i in 9:
+				kit.leaf(Vector3(-0.18 + i * 0.045, 0.62, 0.08), Vector3(0.02 * (i % 3 - 1), -0.15, 0.04), 0.06, Color("#f0cd66"))
+				kit.leaf(Vector3(-0.16 + i * 0.04, 1.44, 0.1), Vector3((i - 4) * 0.018, -0.09, 0.08), 0.05, Color("#f0cd66"))
+			kit.ring(Vector3(0, 1.12, 0), 0.13, 0.035, Color("#e2574c"))
+			kit.tube(Vector3(0, 1.49, 0), 0.19, 0.18, 0.06, Color("#c4402c"))
+			kit.tube(Vector3(0, 1.45, 0), 0.36, 0.33, 0.03, Color("#b98a3c"))
+			kit.box(Vector3(0.1, 1.6, 0.13), Vector3(0.1, 0.1, 0.02), Color("#3f7fc4"), Vector3(-0.3, 0, 0.2))
 			kit.tube(Vector3(0, 1.57, 0), 0.18, 0.08, 0.22, Color("#b98a3c"))
 		"birdbath":
 			kit.tube(Vector3(0, 0.08, 0), 0.32, 0.26, 0.16, STONE)
 			kit.tube(Vector3(0, 0.42, 0), 0.14, 0.11, 0.6, STONE.lightened(0.08))
 			kit.tube(Vector3(0, 0.78, 0), 0.18, 0.46, 0.16, STONE)
+			kit.ring(Vector3(0, 0.87, 0), 0.44, 0.045, STONE.lightened(0.15), Vector3.ZERO, 18)
 			kit.tube(Vector3(0, 0.865, 0), 0.4, 0.4, 0.02, Color("#5cc3dd"))
+			kit.ring(Vector3(0, 0.3, 0), 0.135, 0.03, STONE.lightened(0.15), Vector3.ZERO, 12)
+			kit.leaf(Vector3(0.38, 0.98, 0.1), Vector3(0.16, 0.03, 0), 0.08, Color("#356fb0"))
+			kit.leaf(Vector3(0.3, 1.02, 0.18), Vector3(0.13, -0.03, 0.03), 0.1, Color("#356fb0"))
+			kit.ball(Vector3(0.19, 1.1, 0.2), Vector3.ONE * 0.03, Color("#1d1d1d"), 5)
+			kit.leaf(Vector3(-0.2, 0.88, 0.1), Vector3(0.14, 0.01, 0.06), 0.09, Color("#7fbf4d"))
 			kit.ball(Vector3(0.3, 0.98, 0.12), Vector3(0.22, 0.16, 0.15), Color("#4a90d9"), 8)
 			kit.ball(Vector3(0.22, 1.08, 0.14), Vector3.ONE * 0.13, Color("#4a90d9"), 8)
 			kit.prism(Vector3(0.14, 1.08, 0.15), Vector3(0.05, 0.08, 0.05), Color("#ffc83c"), Vector3(0, 0, PI / 2.0))

@@ -52,6 +52,7 @@ func _ready() -> void:
 		await run_build()
 		await run_craft()
 	elif scenario == "trees":
+		await run_land()
 		await run_trees()
 		await run_fishing()
 	elif scenario == "friends":
@@ -651,6 +652,36 @@ func run_craft() -> void:
 	await press(find("sell_all_salad"))
 	await until(func() -> bool: return coins() == before + 190)
 	check(true, "crafts sell at the market")
+
+
+func run_land() -> void:
+	game.hud.open_land()
+	await wait(0.2)
+	check((find("BuyLand") as Button).disabled and (find("BuyLand") as Button).text == "500 coins. You need 480 more.", "land costs coins")
+	await press(find("Close"))
+	await call_test("rich")
+	await game._connect_again()
+	check(game.farm.rows == 20 and not game.farm.is_field(Vector2i(5, 22)), "the field ends at the path")
+	game.avatar.position = game.farm.center(Vector2i(12, 21))
+	game.camera.snap()
+	await wait(0.2)
+	await shot("140-land-sign")
+	await tap_tile(Vector2i(14, 23))
+	await until(func() -> bool: return find("BuyLand") != null)
+	await wait(0.2)
+	await shot("141-land")
+	await press(find("BuyLand"))
+	await until(func() -> bool: return game.state["land"] == 2 and game.farm.rows == 25)
+	check(coins() == 0 and game.farm.is_field(Vector2i(5, 22)), "the field is bigger")
+	check(game.farm.tile_at(game.avatar.position) == Vector2i(10, 26), "the player stands on the new path")
+	await wait(0.6)
+	await shot("142-more-land")
+	check(await game.perform("plant", {"x": 5, "y": 24, "crop": "tomato"}), "crops grow on the new land")
+	await restart()
+	check(game.farm.rows == 25 and game.state["plantings"].size() == 1, "the land is still there after a restart")
+	await skip(300_000)
+	await game._connect_again()
+	check(await game.perform("harvest", {"x": 5, "y": 24}), "and can be harvested")
 
 
 func run_trees() -> void:

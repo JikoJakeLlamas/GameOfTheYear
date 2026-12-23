@@ -44,7 +44,8 @@ export type Catalog = {
   items: Record<string, Item>;
   crops: Record<string, Crop>;
   animals: Record<string, Animal>;
-  maxTrees: number;
+  /** How deep the field is, farm.size tiles wide, for each step of land a player buys. */
+  land: { rows: number; price: number; trees: number }[];
   trees: Record<string, Tree>;
   /** The key of a recipe is also the item it makes. One batch fills one spot, and takes the same time for any amount. */
   craft: { spots: number; batch: number; recipes: Record<string, { needs: Record<string, number | undefined>; seconds: number }> };
@@ -255,6 +256,7 @@ export class Game {
       this.db.exec(`ALTER TABLE players ADD COLUMN energy INTEGER NOT NULL DEFAULT 100;
         ALTER TABLE players ADD COLUMN energy_at INTEGER NOT NULL DEFAULT 0; -- when it was last counted
         PRAGMA user_version = 4;`);
+    if (Number(user_version) < 5) this.db.exec('ALTER TABLE players ADD COLUMN land INTEGER NOT NULL DEFAULT 1; PRAGMA user_version = 5;');
   }
 
   /** The client makes the secret token, so repeating a lost registration returns the same player. */
@@ -335,7 +337,7 @@ export class Game {
   }
 
   state(playerId: number) {
-    const p = this.db.prepare('SELECT name, avatar, coins, rev, visits_open FROM players WHERE id = ?').get(playerId)!;
+    const p = this.db.prepare('SELECT name, avatar, coins, rev, visits_open, land FROM players WHERE id = ?').get(playerId)!;
     const inventory: Record<string, number> = {};
     for (const r of this.db.prepare('SELECT item, qty FROM inventory WHERE player_id = ? AND qty > 0').all(playerId))
       inventory[String(r.item)] = Number(r.qty);
@@ -371,6 +373,7 @@ export class Game {
       crafts: this.db.prepare('SELECT item, qty, ready_at AS readyAt FROM crafts WHERE player_id = ? ORDER BY id').all(playerId).map((r) => ({ ...r })),
       house: this.paint(playerId),
       visits: VISITS[Number(p.visits_open)]!,
+      land: Number(p.land),
     };
   }
 
@@ -415,7 +418,7 @@ export class Game {
 
   private actions: Record<string, (playerId: number, p: Params) => object> = {
     plant: (id, p) => {
-      const { x, y } = this.tile(p);
+      const { x, y } = this.tile(id, p);
       const crop = typeof p.crop === 'string' && Object.hasOwn(catalog.crops, p.crop) ? catalog.crops[p.crop] : undefined;
       if (!crop) throw new GameError(400, 'unknown_crop');
       this.needFree(id, x, y);
@@ -428,7 +431,7 @@ export class Game {
     },
 
     harvest: (id, p) => {
-      const { x, y } = this.tile(p);
+      const { x, y } = this.tile(id, p);
       const row = this.db.prepare('SELECT crop, ready_at FROM plantings WHERE player_id = ? AND x = ? AND y = ?').get(id, x, y);
       if (!row) throw new GameError(409, 'nothing_planted');
       if (this.now() < Number(row.ready_at)) throw new GameError(409, 'not_ready');
@@ -503,14 +506,14 @@ export class Game {
 
   /** What visitors may see. No coins, bag, account or quests. Null when the owner does not want this visitor. */
   publicFarm(playerId: number, toFriend: boolean) {
-    const { name, plantings, trees, animals, decor, house, visits } = this.state(playerId);
-    return visits === 'everyone' || (visits === 'friends' && toFriend) ? { name, plantings, trees, animals, decor, house } : null;
+    const { name, plantings, trees, animals, decor, house, land, visits } = this.state(playerId);
+    return visits === 'everyone' || (visits === 'friends' && toFriend) ? { name, plantings, trees, animals, decor, house, land } : null;
   }
 
   private buildActions: Record<string, (playerId: number, p: Params) => object> = {
     /** Uses one from the bag, or buys one. */
     place_decor: (id, p) => {
-      const { x, y } = this.tile(p);
+      const { x, y } = this.tile(id, p);
       const { kind } = p;
       if (typeof kind !== 'string' || !Object.hasOwn(catalog.decor, kind)) throw new GameError(400, 'unknown_decor');
       this.needFree(id, x, y);
@@ -523,7 +526,7 @@ export class Game {
 
     /** Goes back into the bag, so moving things is free. */
     remove_decor: (id, p) => {
-      const { x, y } = this.tile(p);
+      const { x, y } = this.tile(id, p);
       const row = this.db.prepare('SELECT kind FROM decor WHERE player_id = ? AND x = ? AND y = ?').get(id, x, y);
       if (!row) throw new GameError(409, 'nothing_here');
       this.db.prepare('DELETE FROM decor WHERE player_id = ? AND x = ? AND y = ?').run(id, x, y);
@@ -536,6 +539,17 @@ export class Game {
       if (typeof who !== 'string' || !VISITS.includes(who)) throw new GameError(400, 'bad_request');
       this.db.prepare('UPDATE players SET visits_open = ? WHERE id = ?').run(VISITS.indexOf(who), id);
       return { who };
+    },
+
+    /** Names the land it wants, so pressing twice never buys two. */
+    expand_land: (id, p) => {
+      const now = catalog.land.indexOf(this.land(id)) + 1;
+      if (now === catalog.land.length) throw new GameError(409, 'no_more_land');
+      if (p.land !== now + 1) throw new GameError(409, 'bad_request');
+      const { rows, price } = catalog.land[now];
+      this.pay(id, price);
+      this.db.prepare('UPDATE players SET land = ? WHERE id = ?').run(now + 1, id);
+      return { land: now + 1, tiles: (rows - catalog.land[now - 1].rows) * catalog.farm.size, coins: -price };
     },
 
     paint_house: (id, p) => {
@@ -599,12 +613,12 @@ export class Game {
 
   private treeActions: Record<string, (playerId: number, p: Params) => object> = {
     plant_tree: (id, p) => {
-      const { x, y } = this.tile(p);
+      const { x, y } = this.tile(id, p);
       const { kind } = p;
       if (typeof kind !== 'string' || !Object.hasOwn(catalog.trees, kind)) throw new GameError(400, 'unknown_tree');
       this.needFree(id, x, y);
       const { n } = this.db.prepare('SELECT count(*) AS n FROM trees WHERE player_id = ?').get(id)!;
-      if (Number(n) >= catalog.maxTrees) throw new GameError(409, 'too_many_trees');
+      if (Number(n) >= this.land(id).trees) throw new GameError(409, 'too_many_trees');
       const tree = catalog.trees[kind];
       this.takeItem(id, tree.sapling, 1);
       const at = this.now();
@@ -632,7 +646,7 @@ export class Game {
   };
 
   private treeAt(id: number, p: Params) {
-    const { x, y } = this.tile(p);
+    const { x, y } = this.tile(id, p);
     const row = this.db.prepare('SELECT kind, ready_at FROM trees WHERE player_id = ? AND x = ? AND y = ?').get(id, x, y);
     if (!row) throw new GameError(409, 'nothing_here');
     return { x, y, tree: catalog.trees[String(row.kind)], readyAt: Number(row.ready_at) };
@@ -747,13 +761,17 @@ export class Game {
     if (paid.changes !== 1) throw new GameError(409, 'not_enough_coins');
   }
 
-  private tile(p: Params) {
+  private land(id: number) {
+    return catalog.land[Number(this.db.prepare('SELECT land FROM players WHERE id = ?').get(id)!.land) - 1];
+  }
+
+  private tile(id: number, p: Params) {
     const { size, house, market } = catalog.farm;
     const { x, y } = p;
     if (!Number.isInteger(x) || !Number.isInteger(y)) throw new GameError(400, 'bad_tile');
     const [tx, ty] = [x as number, y as number];
     const inside = (r: Rect) => tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + r.h;
-    if (!inside({ x: 0, y: 0, w: size, h: size }) || inside(house) || inside(market)) throw new GameError(400, 'bad_tile');
+    if (!inside({ x: 0, y: 0, w: size, h: this.land(id).rows }) || inside(house) || inside(market)) throw new GameError(400, 'bad_tile');
     return { x: tx, y: ty };
   }
 

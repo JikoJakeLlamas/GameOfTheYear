@@ -22,6 +22,7 @@ const MESSAGES := {
 	"late": "Too slow! It got away.",
 	"got_away": "It got away! Try again.",
 	"too_many_trees": "Your farm has all the trees it can hold.",
+	"no_more_land": "All the land here is already yours.",
 	"spots_full": "All your work spots are busy.",
 	"nothing_to_collect": "Nothing to collect yet.",
 	"pen_full": "This pen is full.",
@@ -368,7 +369,8 @@ func _create_player(profile: Dictionary) -> void:
 
 func _enter(new_state: Dictionary) -> void:
 	hud.close_modal()
-	farm.build(catalog)
+	farm.for_sale = true
+	farm.build(catalog, int(new_state["land"]))
 	add_child(farm)
 	avatar.dress(new_state["avatar"])
 	avatar.position = farm.center(Vector2i(farm.size / 2, farm.size / 2 - 2))
@@ -437,7 +439,7 @@ func _travel(their_farm := {}) -> void:
 
 func _build_visited(their_farm: Dictionary) -> Farm:
 	visited = Farm.new()
-	visited.build(catalog)
+	visited.build(catalog, int(their_farm["land"]))
 	visited.title = "%s's farm" % their_farm["name"]
 	visited.plantings = their_farm["plantings"]
 	visited.set_decor(their_farm["decor"])
@@ -480,6 +482,7 @@ func _apply(new_state: Dictionary) -> void:
 	state = new_state
 	_clock_offset_ms = state["serverTime"] - Time.get_unix_time_from_system() * 1000.0
 	farm.plantings = state["plantings"]
+	farm.set_land(int(state["land"]))
 	farm.set_decor(state["decor"])
 	farm.set_trees(state["trees"])
 	farm.paint_house(state["house"])
@@ -506,7 +509,16 @@ func perform(action: String, params: Dictionary) -> bool:
 	if SOUNDS.has(action):
 		Sounds.play(SOUNDS[action], -4.0)
 	var was_tired := hud.is_tired()
+	if action == "expand_land":
+		await hud.cover("Moving the fence...")
 	_apply(reply["data"]["state"])
+	if action == "expand_land":
+		_goal = Callable()
+		avatar.walk(PackedVector3Array())
+		avatar.position = farm.center(farm.arrival)
+		herd.move_to(farm)
+		camera.snap()
+		hud.uncover()
 	avatar.speed = _pace()
 	var result: Dictionary = reply["data"]["result"]
 	_last_result = result
@@ -539,6 +551,9 @@ func perform(action: String, params: Dictionary) -> bool:
 			news = "%s is back in your bag." % catalog["items"][result["item"]]["name"]
 		"remove_decor":
 			news = "%s is back in your bag." % catalog["items"][result["kind"]]["name"]
+		"expand_land":
+			news = "Your farm is bigger! Room for %d more crops." % result["tiles"]
+			avatar.emote("jump")
 		"paint_house":
 			news = "Your house looks new!"
 		"set_visits":
@@ -672,6 +687,9 @@ func tap(screen: Vector2) -> void:
 		return
 	if farm.hits_building(farm.house, from, direction):
 		hud.open_paint()
+		return
+	if farm.hits_sale_sign(from, direction):
+		hud.open_land()
 		return
 	var tree := farm.tree_under(from, direction)
 	if tree.x >= 0:
