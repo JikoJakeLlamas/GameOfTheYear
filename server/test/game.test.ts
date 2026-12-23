@@ -233,6 +233,50 @@ test('no help is given while something is being made', () => {
   assert.equal(game.state(id).inventory.tomato_seed, undefined);
 });
 
+test('work uses energy, and rest and food bring it back', () => {
+  const { clock, act, game, id } = setup();
+  const energy = () => game.state(id).energy.amount;
+  const { max, restSeconds } = catalog.energy;
+  const rest = restSeconds * 1000;
+  assert.equal(energy(), max);
+  assert.throws(() => act('eat_out', { item: 'coffee' }), code('not_hungry'));
+  assert.equal(game.state(id).coins, 20);
+  const request = rid();
+  act('plant', { x: 8, y: 8, crop: 'tomato' }, request);
+  act('plant', { x: 8, y: 8, crop: 'tomato' }, request);
+  assert.equal(energy(), max - 1);
+  assert.throws(() => act('plant', { x: 8, y: 8, crop: 'tomato' }), code('tile_occupied'));
+  act('buy', { item: 'feed', qty: 1 });
+  assert.equal(energy(), max - 1);
+  // Working now and then does not throw away the rest in between.
+  clock.t += rest * 0.6;
+  act('plant', { x: 9, y: 8, crop: 'tomato' });
+  assert.equal(energy(), max - 2);
+  clock.t += rest * 0.4;
+  assert.equal(energy(), max - 1);
+  clock.t += rest * 50;
+  assert.equal(energy(), max);
+
+  // Nothing is refused without energy.
+  game.db.prepare('UPDATE players SET energy = 0, energy_at = ?').run(clock.t);
+  act('harvest', { x: 8, y: 8 });
+  assert.equal(energy(), 0);
+  assert.deepEqual((act('eat', { item: 'tomato' }).result as { energy: number }).energy, 4);
+  assert.equal(game.state(id).inventory.tomato, 1);
+  const { result, state } = act('eat_out', { item: 'coffee' });
+  assert.equal((result as { energy: number }).energy, 15);
+  assert.equal(state.coins, 20 - 2 - 8);
+  assert.throws(() => act('eat_out', { item: 'sinigang' }), code('not_enough_coins'));
+  assert.throws(() => act('eat', { item: 'salad' }), code('not_enough_items'));
+  for (const item of ['feed', 'coffee', 'constructor', null]) assert.throws(() => act('eat', { item }), code('not_food'));
+  for (const item of ['salad', 'constructor', null]) assert.throws(() => act('eat_out', { item }), code('not_food'));
+  // Food never fills past the top.
+  game.db.prepare('UPDATE players SET energy = 98, energy_at = ?').run(clock.t);
+  assert.deepEqual((act('eat', { item: 'tomato' }).result as { energy: number }).energy, 2);
+  assert.ok(!('energy' in game.publicFarm(id, true)!));
+  for (const item of Object.keys(catalog.energy.food)) assert.ok(catalog.items[item], item);
+});
+
 test('everything made is worth more than what goes in', () => {
   for (const [item, { needs }] of Object.entries(catalog.craft.recipes)) {
     const cost = Object.entries(needs).reduce((sum, [need, qty]) => sum + catalog.items[need].sellPrice! * qty!, 0);

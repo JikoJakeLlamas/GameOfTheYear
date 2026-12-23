@@ -62,6 +62,8 @@ var _hotbar: HBoxContainer
 var _modal: Control
 var auth_config := {"email": "test", "facebook": false}
 var _guest_note: Label
+var _energy_bar: ProgressBar
+var _energy_text: Label
 var _fps: Label  # test builds on a phone only
 var _toast: Label
 var _toast_tween: Tween
@@ -189,6 +191,7 @@ func show_state(state: Dictionary, catalog: Dictionary) -> void:
 	_draw_tracker()
 	_show_badge("craft", _finished_crafts())
 	_draw_sky()
+	_draw_energy()
 	if _redraw_modal.is_valid():
 		_redraw_modal.call()
 
@@ -904,6 +907,80 @@ func _ask_unfriend(id: int, friend_name: String, list: Dictionary) -> void:
 	box.add_child(_button("Back", "Keep friend", func() -> void: open_friends.call_deferred(list), GREEN))
 
 
+## Counts the rest since the server last said how much there was.
+func energy() -> int:
+	var rules: Dictionary = _catalog["energy"]
+	var rested := maxi(0, floori((clock.call() - _state["energy"]["at"]) / (rules["restSeconds"] * 1000.0)))
+	return mini(int(_state["energy"]["amount"]) + rested, int(rules["max"]))
+
+
+func is_tired() -> bool:
+	return energy() < int(_catalog["energy"]["low"])
+
+
+func _draw_energy() -> void:
+	_energy_bar.max_value = _catalog["energy"]["max"]
+	_energy_bar.value = energy()
+	_energy_bar.add_theme_stylebox_override("fill", _box(Color("#c2512f") if is_tired() else Color("#d99a22"), 10, 0))
+	_energy_text.text = "%d / %d" % [energy(), _catalog["energy"]["max"]]
+
+
+## What is in the bag to eat.
+func open_energy() -> void:
+	var box := _open_panel("Energy")
+	_redraw_modal = open_energy
+	var rules: Dictionary = _catalog["energy"]
+	box.add_child(_label("Farm work uses energy. When it is low, you walk slower.\nYou rest all the time, even while the game is closed: +1 every %d minutes." % (int(rules["restSeconds"]) / 60), 18))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 10)
+	for item: String in rules["food"]:
+		if owned(item) > 0:
+			_food(grid, item, "%s  x%d" % [_catalog["items"][item]["name"], owned(item)], int(rules["food"][item]), "Eat", "eat", true)
+	if grid.get_child_count() > 0:
+		box.add_child(grid)
+	else:
+		grid.free()
+		box.add_child(_label("Nothing to eat in your bag. Grow tomatoes or carrots, make food\nunder Craft, or visit the Cafe or the Restaurant in town.", 18))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+## The Cafe or the Restaurant.
+func open_menu(building: String) -> void:
+	var box := _open_panel(TownScenery.BUILDINGS[building]["name"])
+	_redraw_modal = open_menu.bind(building)
+	var menu: Dictionary = _catalog["energy"]["menus"][building]
+	for dish: String in menu:
+		_food(box, dish, menu[dish]["name"], int(menu[dish]["energy"]), "%d coins" % menu[dish]["price"], "eat_out", int(_state["coins"]) >= int(menu[dish]["price"]))
+	var note := _label("", 18)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(note)
+	_update_modal = func() -> void:
+		note.text = "You are full of energy. Come back when you are hungry!" if energy() >= int(_catalog["energy"]["max"]) else "Your energy: %d of %d" % [energy(), _catalog["energy"]["max"]]
+	_update_modal.call()
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func _food(parent: Container, item: String, title: String, gives: int, text: String, action: String, affordable: bool) -> void:
+	var row := _card(parent)
+	row.add_child(_picture(item, 72))
+	var words := VBoxContainer.new()
+	words.custom_minimum_size.x = 220
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.alignment = BoxContainer.ALIGNMENT_CENTER
+	words.add_child(_label(title, 20))
+	var note := _label("+%d energy" % gives, 16)
+	note.add_theme_color_override("font_color", Color("#ffd873"))
+	words.add_child(note)
+	row.add_child(words)
+	var button := _button("%s_%s" % [action, item], text, func() -> void: action_requested.emit(action, {"item": item}), GREEN)
+	button.custom_minimum_size.x = 130
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	button.disabled = not affordable or energy() >= int(_catalog["energy"]["max"])
+	row.add_child(button)
+
+
 func _finished_crafts() -> int:
 	return _state["crafts"].filter(func(c: Dictionary) -> bool: return clock.call() >= c["readyAt"]).size()
 
@@ -1089,6 +1166,31 @@ func _build_profile() -> void:
 		touch.add_theme_stylebox_override(style, StyleBoxEmpty.new())
 	touch.pressed.connect(open_account)
 	_play.add_child(touch)
+	var energy_button := Button.new()
+	energy_button.name = "Energy"
+	energy_button.focus_mode = Control.FOCUS_NONE
+	energy_button.size = Vector2(178, 46)
+	for style: String in ["normal", "hover", "pressed"]:
+		energy_button.add_theme_stylebox_override(style, _box(DARK, 14, 0, GOLD.darkened(0.25), 2))
+	var bolt := _picture("energy", 32)
+	bolt.position = Vector2(8, 7)
+	energy_button.add_child(bolt)
+	_energy_bar = ProgressBar.new()
+	_energy_bar.show_percentage = false
+	_energy_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_energy_bar.position = Vector2(44, 11)
+	_energy_bar.size = Vector2(122, 24)
+	_energy_bar.add_theme_stylebox_override("background", _box(Color(0.12, 0.09, 0.06), 10, 0))
+	_energy_text = _centered("")
+	_energy_text.add_theme_font_size_override("font_size", 16)
+	_energy_bar.add_child(_energy_text)
+	energy_button.add_child(_energy_bar)
+	energy_button.pressed.connect(open_energy)
+	_play.add_child(energy_button)
+	# Names differ in length, so stay just behind the name.
+	var follow_name := func() -> void: energy_button.position = Vector2(row.position.x + row.size.x + 12, 33)
+	row.resized.connect(follow_name)
+	follow_name.call()
 
 
 func _draw_portrait(look: Dictionary) -> void:
@@ -1179,6 +1281,7 @@ func _tick() -> void:
 		return
 	_show_badge("craft", _finished_crafts())
 	_draw_sky()
+	_draw_energy()
 
 
 func _draw_sky() -> void:

@@ -63,6 +63,26 @@
       "storm": { "name": "Storm", "chance": 1, "growth": 1.5 }
     }
   },
+  "energy": {
+    "max": 100,
+    "low": 20,
+    "restSeconds": 120,
+    "slowBy": 0.25,
+    "costs": { "plant": 1, "harvest": 1, "feed": 1, "collect": 1, "craft": 2 },
+    "food": { "tomato": 4, "carrot": 5, "tomato_sauce": 30, "salad": 60, "cornbread": 70, "cheese": 80, "leche_flan": 100 },
+    "menus": {
+      "cafe": {
+        "coffee": { "name": "Coffee", "price": 8, "energy": 15 },
+        "pandesal": { "name": "Pandesal", "price": 10, "energy": 20 },
+        "halo_halo": { "name": "Halo-halo", "price": 20, "energy": 40 }
+      },
+      "restaurant": {
+        "pancit": { "name": "Pancit", "price": 25, "energy": 50 },
+        "adobo": { "name": "Adobo with rice", "price": 35, "energy": 70 },
+        "sinigang": { "name": "Sinigang", "price": 48, "energy": 100 }
+      }
+    }
+  },
   "farm": {
     "size": 20,
     "house": { "x": 2, "y": 1, "w": 5, "h": 4 },
@@ -97,7 +117,8 @@
       { "id": "chicken", "text": "Get a chicken", "tip": "Buy a baby at the market, under Animals.", "event": "own", "of": "chicken", "qty": 1, "reward": { "items": { "feed": 10 } } },
       { "id": "feed", "text": "Feed a chicken", "tip": "It grows up in 10 minutes. Then tap its pen.", "event": "feed", "of": "chicken", "qty": 1, "reward": { "coins": 10 } },
       { "id": "egg", "text": "Collect an egg", "tip": "Tap the chicken pen 10 minutes after feeding.", "event": "collect", "of": "egg", "qty": 1, "reward": { "coins": 20 } },
-      { "id": "craft", "text": "Make something", "tip": "Press Craft. Tomato sauce takes 4 tomatoes.", "event": "craft", "qty": 1, "reward": { "coins": 15 } }
+      { "id": "craft", "text": "Make something", "tip": "Press Craft. Tomato sauce takes 4 tomatoes.", "event": "craft", "qty": 1, "reward": { "coins": 15 } },
+      { "id": "snack", "text": "Have a snack in town", "tip": "Work uses energy. Visit the Cafe to get it back.", "event": "eat_out", "qty": 1, "reward": { "coins": 15 } }
     ],
     "daily": [
       { "id": "tomato", "text": "Harvest 10 tomatoes", "event": "harvest", "of": "tomato", "qty": 10, "reward": { "coins": 10 } },

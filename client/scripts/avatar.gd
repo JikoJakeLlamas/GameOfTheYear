@@ -2,7 +2,9 @@ class_name Avatar
 extends Node3D
 ## Placeholder adult character built from primitives.
 
-var speed := 4.5
+const WALK := 4.5
+
+var speed := WALK
 var _limbs: Array[Node3D] = []
 var _path: PackedVector3Array = []
 var _phase := 0.0

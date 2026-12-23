@@ -1,7 +1,7 @@
 // Throwaway in-memory servers for the client end-to-end test, one per scenario so their clocks are independent.
 // POST /test/skip?ms=N moves a server's clock forward.
 // GET /test/suspend suspends everyone. GET /test/code answers with the last emailed code. /test/fb plays the part of Facebook.
-// GET /test/rich gives everyone 500 coins, /test/pantry 10 of everything recipes need. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
+// GET /test/rich gives everyone 500 coins, /test/pantry 10 of everything recipes need, /test/tired 20 energy. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
 // The weather stays sunny until /test/weather?kind= changes it.
 // GET /test/ready and /test/done answer once every test window has asked: windows that open or close move the focus,
 // which cancels a click in another window.
@@ -80,6 +80,10 @@ for (const port of ports) {
     }
     if (url.pathname === '/test/weather') {
       game.weather.fixed = url.searchParams.get('kind')!;
+      return res.end('{}');
+    }
+    if (url.pathname === '/test/tired') {
+      game.db.prepare('UPDATE players SET energy = 20, energy_at = ?, rev = rev + 1').run(game.now());
       return res.end('{}');
     }
     if (url.pathname === '/test/code') return res.end(JSON.stringify({ code: lastCode }));

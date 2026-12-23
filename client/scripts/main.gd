@@ -12,6 +12,7 @@ const MESSAGES := {
 	"not_enough_coins": "Not enough coins.",
 	"not_enough_feed": "Not enough animal feed. Buy more at the market.",
 	"nobody_hungry": "Nobody is hungry right now.",
+	"not_hungry": "You are full of energy already!",
 	"spots_full": "All your work spots are busy.",
 	"nothing_to_collect": "Nothing to collect yet.",
 	"pen_full": "This pen is full.",
@@ -462,7 +463,9 @@ func perform(action: String, params: Dictionary) -> bool:
 		else:
 			_explain(reply["error"])
 		return false
+	var was_tired := hud.is_tired()
 	_apply(reply["data"]["state"])
+	avatar.speed = _pace()
 	var result: Dictionary = reply["data"]["result"]
 	var news := ""
 	match action:
@@ -475,6 +478,9 @@ func perform(action: String, params: Dictionary) -> bool:
 			for item: String in result["items"]:
 				made.append("+%d %s" % [result["items"][item], catalog["items"][item]["name"]])
 			news = ", ".join(made)
+		"eat", "eat_out":
+			news = "Yum! +%d energy" % result["energy"]
+			avatar.emote("jump")
 		"sell":
 			news = "+%d coins" % result["coins"]
 		"feed":
@@ -491,8 +497,14 @@ func perform(action: String, params: Dictionary) -> bool:
 			news = "Hello, %s!" % result["name"]
 	if result["help"] > 0:
 		news = "Out of coins? A neighbor gave you %d tomato seeds!" % result["help"]
+	if hud.is_tired() and not was_tired:
+		news = (news + "\nYou are getting tired. Eat something, or rest a while.").strip_edges()
 	_celebrate(news, result.get("quests", []))
 	return true
+
+
+func _pace() -> float:
+	return Avatar.WALK * (1.0 - float(catalog["energy"]["slowBy"]) if hud.is_tired() else 1.0)
 
 
 ## One message for what just happened and any quests it finished.
@@ -521,6 +533,7 @@ func _process(delta: float) -> void:
 	if is_playing() and _refresh_left <= 0.0:
 		_refresh_left = 0.5
 		_look_up()
+		avatar.speed = _pace()
 		if visited:
 			visited.refresh(now_ms())
 			_visited_herd.refresh(now_ms())
@@ -648,6 +661,8 @@ func _tap_town(from: Vector3, direction: Vector3) -> void:
 func _enter_building(id: String) -> void:
 	if id == "market":
 		hud.open_market()
+	elif catalog["energy"]["menus"].has(id):
+		hud.open_menu(id)
 	else:
 		hud.toast("The %s will open in a later version." % TownScenery.BUILDINGS[id]["name"])
 

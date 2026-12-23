@@ -18,6 +18,16 @@ type Animal = {
   produce: string;
   produceSeconds: number;
 };
+/** Working uses energy; food and time bring it back. Without it players only walk slower, and nothing is ever refused. */
+type Energy = {
+  max: number;
+  low: number; // below this, walking is slower by the share in slowBy
+  restSeconds: number; // resting this long gives one, also while the game is closed
+  slowBy: number;
+  costs: Record<string, number | undefined>; // per action
+  food: Record<string, number | undefined>; // items that can be eaten from the bag
+  menus: Record<string, Record<string, { name: string; price: number; energy: number } | undefined>>; // eaten on the spot, by building
+};
 type Rect = { x: number; y: number; w: number; h: number };
 export type Catalog = {
   starter: { coins: number; items: Record<string, number> };
@@ -28,6 +38,7 @@ export type Catalog = {
   /** The key of a recipe is also the item it makes. One batch fills one spot, and takes the same time for any amount. */
   craft: { spots: number; batch: number; recipes: Record<string, { needs: Record<string, number | undefined>; seconds: number }> };
   weather: WeatherCatalog;
+  energy: Energy;
   farm: { size: number; house: Rect; market: Rect };
   /** Farm decorations. The key is also the item kept in the bag. Solid ones cannot be walked through. */
   decor: Record<string, { price: number; solid: boolean }>;
@@ -211,6 +222,10 @@ export class Game {
     }
     if (Number(user_version) < 2) this.db.exec('ALTER TABLE players ADD COLUMN suspended_reason TEXT; PRAGMA user_version = 2;');
     if (Number(user_version) < 3) this.db.exec('ALTER TABLE players ADD COLUMN visits_open INTEGER NOT NULL DEFAULT 1; PRAGMA user_version = 3;');
+    if (Number(user_version) < 4)
+      this.db.exec(`ALTER TABLE players ADD COLUMN energy INTEGER NOT NULL DEFAULT 100;
+        ALTER TABLE players ADD COLUMN energy_at INTEGER NOT NULL DEFAULT 0; -- when it was last counted
+        PRAGMA user_version = 4;`);
   }
 
   /** The client makes the secret token, so repeating a lost registration returns the same player. */
@@ -313,6 +328,7 @@ export class Game {
       name: String(p.name),
       avatar: JSON.parse(String(p.avatar)) as Record<string, string>,
       coins: Number(p.coins),
+      energy: this.energy(playerId),
       inventory,
       plantings,
       animals,
@@ -327,7 +343,7 @@ export class Game {
 
   /** Runs one player action at most once per requestId, inside a single transaction. */
   act(playerId: number, action: string, body: Params) {
-    const all = { ...this.actions, ...this.animalActions, ...this.buildActions, ...this.craftActions };
+    const all = { ...this.actions, ...this.animalActions, ...this.buildActions, ...this.craftActions, ...this.foodActions };
     const handler = Object.hasOwn(all, action) ? all[action] : undefined;
     if (!handler) throw new GameError(404, 'not_found');
     const { requestId, ...params } = body;
@@ -343,6 +359,8 @@ export class Game {
         return { result: JSON.parse(String(done.result)), state: this.state(playerId) };
       }
       const outcome = handler(playerId, params) as { item?: string; kind?: string; planted?: string; qty?: number; fed?: number };
+      const effort = catalog.energy.costs[action];
+      if (effort) this.addEnergy(playerId, -effort);
       const { finished } = this.quests.record(playerId, action, outcome.item ?? outcome.kind ?? outcome.planted, outcome.qty ?? outcome.fed ?? 1);
       const result = { ...outcome, help: this.helpIfBroke(playerId), quests: finished };
       this.db
@@ -525,6 +543,47 @@ export class Game {
       return { items };
     },
   };
+
+  private foodActions: Record<string, (playerId: number, p: Params) => object> = {
+    eat: (id, p) => {
+      const { item } = p;
+      const { food } = catalog.energy;
+      const gives = typeof item === 'string' && Object.hasOwn(food, item) ? food[item] : undefined;
+      if (!gives) throw new GameError(400, 'not_food');
+      this.takeItem(id, item as string, 1);
+      return { item, energy: this.eat(id, gives) };
+    },
+
+    eat_out: (id, p) => {
+      const { item } = p;
+      const menu = Object.values(catalog.energy.menus).find((m) => typeof item === 'string' && Object.hasOwn(m, item));
+      const dish = menu?.[item as string];
+      if (!dish) throw new GameError(400, 'not_food');
+      this.pay(id, dish.price);
+      return { item, coins: -dish.price, energy: this.eat(id, dish.energy) };
+    },
+  };
+
+  private eat(id: number, gives: number) {
+    const before = this.energy(id).amount;
+    if (before >= catalog.energy.max) throw new GameError(409, 'not_hungry');
+    this.addEnergy(id, gives);
+    return this.energy(id).amount - before;
+  }
+
+  /** `at` is when the amount was last whole, so the client can count on from there. */
+  private energy(id: number) {
+    const { max, restSeconds } = catalog.energy;
+    const p = this.db.prepare('SELECT energy, energy_at FROM players WHERE id = ?').get(id)!;
+    const rested = Math.max(0, Math.floor((this.now() - Number(p.energy_at)) / (restSeconds * 1000)));
+    const amount = Number(p.energy) + rested;
+    return amount >= max ? { amount: max, at: this.now() } : { amount, at: Number(p.energy_at) + rested * restSeconds * 1000 };
+  }
+
+  private addEnergy(id: number, change: number) {
+    const { amount, at } = this.energy(id);
+    this.db.prepare('UPDATE players SET energy = ?, energy_at = ? WHERE id = ?').run(Math.min(catalog.energy.max, Math.max(0, amount + change)), at, id);
+  }
 
   private paint(id: number): { roof: string; walls: string } {
     const row = this.db.prepare('SELECT roof, walls FROM house_paint WHERE player_id = ?').get(id);

@@ -1,7 +1,8 @@
 extends RefCounted
-## Things players make, and the weather. Only their icons are used, so these models are not part of the game.
+## Things players make or eat, and the weather. Only their icons are used, so these models are not part of the game.
 
-const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "leche_flan", "scarf", "sunny", "cloudy", "rain", "storm", "moon"]
+const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "leche_flan", "scarf", "sunny", "cloudy", "rain", "storm", "moon", "energy",
+		"coffee", "pandesal", "halo_halo", "pancit", "adobo", "sinigang"]
 const PLATE := Color("#eef1f4")
 
 
@@ -69,6 +70,56 @@ static func mesh(part: String) -> ArrayMesh:
 		"cloudy":
 			kit.ball(Vector3(0.24, 0.7, -0.4), Vector3.ONE * 0.5, Color("#ffd23c"), 16)
 			_cloud(kit, 0.42, Color("#f3f6fa"))
+		"energy":
+			var lean := Vector3(0, 0, -0.5)
+			kit.box(Vector3(0.1, 0.72, 0), Vector3(0.26, 0.55, 0.12), Color("#ffd23c"), lean)
+			kit.box(Vector3(0.0, 0.46, 0), Vector3(0.56, 0.17, 0.12), Color("#ffd23c"))
+			kit.box(Vector3(-0.1, 0.2, 0), Vector3(0.24, 0.55, 0.12), Color("#ffb32c"), lean)
+		"coffee":
+			kit.tube(Vector3(0, 0.05, 0), 0.4, 0.52, 0.07, PLATE)
+			kit.tube(Vector3(0, 0.32, 0), 0.24, 0.36, 0.46, Color("#d9634a"))
+			kit.tube(Vector3(0, 0.56, 0), 0.31, 0.31, 0.02, Color("#6b3f22"))
+			kit.ball(Vector3(0.02, 0.57, 0.02), Vector3(0.3, 0.03, 0.3), Color("#f2dfc0"), 10)
+			for y: float in [0.24, 0.44]:
+				kit.box(Vector3(0.42, y, 0), Vector3(0.2, 0.07, 0.09), Color("#d9634a"))
+			kit.box(Vector3(0.51, 0.34, 0), Vector3(0.07, 0.27, 0.09), Color("#d9634a"))
+		"pandesal":
+			kit.tube(Vector3(0, 0.05, 0), 0.5, 0.64, 0.08, PLATE)
+			for spot: Array in [[-0.24, 0.22, 0.1], [0.26, 0.22, 0.08], [0.0, 0.22, -0.24], [0.02, 0.44, 0.0]]:
+				kit.ball(Vector3(spot[0], spot[1], spot[2]), Vector3(0.52, 0.34, 0.42), Color("#dc9c4e"), 14)
+				kit.ball(Vector3(spot[0], spot[1] + 0.06, spot[2]), Vector3(0.42, 0.26, 0.32), Color("#efc27c"), 12)
+		"halo_halo":
+			kit.tube(Vector3(0, 0.05, 0), 0.3, 0.26, 0.08, PLATE)
+			for i in 4:
+				kit.tube(Vector3(0, 0.17 + i * 0.15, 0), 0.2 + i * 0.045, 0.245 + i * 0.045, 0.15, [Color("#c0392b"), Color("#4fae5a"), Color("#f6c945"), Color("#eaf4fb")][i])
+			kit.ball(Vector3(0, 0.76, 0), Vector3(0.7, 0.36, 0.7), Color("#f4fafe"), 12)
+			kit.ball(Vector3(-0.08, 0.98, 0.04), Vector3.ONE * 0.38, Color("#9a63c4"), 14)
+			kit.box(Vector3(0.2, 0.98, 0.1), Vector3(0.22, 0.16, 0.18), Color("#f3b63c"))
+			kit.ball(Vector3(-0.06, 1.19, 0.06), Vector3.ONE * 0.12, Color("#e2412c"), 8)
+		"pancit":
+			kit.tube(Vector3(0, 0.06, 0), 0.5, 0.66, 0.1, PLATE)
+			for i in 16:
+				var angle := i * 2.4
+				var reach := 0.09 + 0.024 * i
+				kit.box(Vector3(cos(angle) * reach, 0.42 - reach * 0.55, sin(angle) * reach), Vector3(0.55, 0.06, 0.07), Color("#e9b44c").lightened(0.1 * (i % 3)), Vector3(0.1, angle * 1.7, 0.12))
+			for spot: Array in [[-0.2, 0.36, 0.16, "#f08a2c"], [0.18, 0.38, 0.14, "#63b045"], [0.02, 0.44, -0.08, "#f3a08a"], [0.26, 0.32, -0.12, "#f08a2c"], [-0.1, 0.42, 0.0, "#63b045"]]:
+				kit.box(Vector3(spot[0], spot[1], spot[2]), Vector3(0.17, 0.07, 0.1), Color(spot[3]), Vector3(0.2, spot[0] * 9.0, 0))
+		"adobo":
+			kit.tube(Vector3(0, 0.06, 0), 0.52, 0.68, 0.1, PLATE)
+			kit.ball(Vector3(-0.27, 0.22, -0.04), Vector3(0.6, 0.5, 0.6), Color("#fffdf6"), 14)
+			kit.tube(Vector3(0.24, 0.12, 0.08), 0.34, 0.34, 0.04, Color("#5a2c14"))
+			for spot: Array in [[0.14, 0.24, 0.2], [0.38, 0.24, 0.08], [0.2, 0.26, -0.12], [0.26, 0.42, 0.06]]:
+				kit.box(Vector3(spot[0], spot[1], spot[2]), Vector3(0.24, 0.2, 0.22), Color("#8d4a22"), Vector3(0.1, spot[0] * 6.0, 0.1))
+			kit.box(Vector3(0.28, 0.54, 0.08), Vector3(0.24, 0.03, 0.09), Color("#4d8f35"), Vector3(0, 0.6, 0.1))
+		"sinigang":
+			kit.tube(Vector3(0, 0.24, 0), 0.34, 0.6, 0.44, Color("#c65a3a"))
+			kit.tube(Vector3(0, 0.47, 0), 0.54, 0.54, 0.02, Color("#e9c98a"))
+			for spot: Array in [[-0.22, 0.12], [0.24, -0.1]]:
+				kit.ball(Vector3(spot[0], 0.5, spot[1]), Vector3(0.26, 0.18, 0.26), Color("#e2412c"), 10)
+			for spot: Array in [[0.08, 0.24], [-0.1, -0.2]]:
+				kit.box(Vector3(spot[0], 0.52, spot[1]), Vector3(0.26, 0.15, 0.2), Color("#b87a5a"), Vector3(0, spot[0] * 5.0, 0))
+			for spot: Array in [[0.3, 0.16], [-0.32, -0.06], [0.04, 0.0]]:
+				kit.ball(Vector3(spot[0], 0.52, spot[1]), Vector3(0.3, 0.08, 0.17), Color("#4d9a3a"), 8)
 		"rain", "storm":
 			_cloud(kit, 0.62, Color("#a9b8c8") if part == "rain" else Color("#77839a"))
 			for x: float in [-0.3, 0.0, 0.3]:

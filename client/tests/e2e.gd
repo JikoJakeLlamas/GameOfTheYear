@@ -39,6 +39,7 @@ func _ready() -> void:
 		await run_camera()
 	elif scenario == "animals":
 		await run_animals()
+		await run_food()
 	elif scenario == "account":
 		await run_account()
 	elif scenario == "town":
@@ -257,6 +258,44 @@ func run_animals() -> void:
 	await wait(0.6)
 	check(is_equal_approx(llama._body.scale.x, 1.0), "the llama is an adult after three days")
 	await shot("13-adult-llama")
+
+
+func run_food() -> void:
+	check(find("Energy").get_global_rect().end.x < 950 and not find("Energy").get_global_rect().intersects(game.hud._name.get_global_rect()), "the energy bar has its own place")
+	await call_test("rich")
+	await call_test("tired")
+	await game._connect_again()
+	check(game.avatar.speed == Avatar.WALK, "20 energy is still enough")
+	await game.perform("plant", {"x": 9, "y": 8, "crop": "tomato"})
+	check(is_equal_approx(game.avatar.speed, Avatar.WALK * 0.75) and game.hud._toast.text.contains("getting tired"), "low energy makes walking slower")
+	await press(find("Energy"))
+	check(find("eat_tomato") == null and find("Close") != null, "an empty bag has nothing to eat")
+	await press(find("Close"))
+	await call_test("pantry")
+	await game._connect_again()
+	await press(find("Energy"))
+	await press(find("eat_carrot"))
+	await until(func() -> bool: return game.hud.energy() == 24)
+	check(game.avatar.speed == Avatar.WALK and game.hud.owned("carrot") == 9, "food from the bag gives energy")
+	await shot("100-energy")
+	await press(find("Close"))
+	await press(find("Town"))
+	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
+	for visit: Array in [["cafe", "halo_halo", 64], ["restaurant", "sinigang", 100]]:
+		game.avatar.position = game.town.center(game.town.door(visit[0]) + Vector2i(1, 1))
+		game.camera.snap()
+		await wait(0.2)
+		var at: Vector2i = TownScenery.BUILDINGS[visit[0]]["rect"].end
+		await click(game.camera.unproject_position(Vector3(at.x - 2.5, 1.0, at.y)))
+		await until(func() -> bool: return find("eat_out_" + visit[1]) != null)
+		await shot("101-" + visit[0])
+		await press(find("eat_out_" + visit[1]))
+		await until(func() -> bool: return game.hud.energy() == visit[2])
+		if visit[0] == "restaurant":
+			check((find("eat_out_pancit") as Button).disabled, "nobody can eat when full")
+		await press(find("Close"))
+	# 500, minus both meals, plus 10 from the quest to visit the town.
+	check(coins() == 442, "eating out costs coins")
 
 
 func run_account() -> void:

@@ -151,11 +151,12 @@ test('logins from before accounts existed keep working, and stay signed out afte
     // Rebuild how version 0 stored a login.
     const db = new DatabaseSync(file);
     db.prepare('UPDATE players SET token_hash = ?').run(hash(PHONE));
-    db.exec('DROP TABLE sessions; ALTER TABLE players DROP COLUMN suspended_reason; ALTER TABLE players DROP COLUMN visits_open; PRAGMA user_version = 0');
+    db.exec('DROP TABLE sessions; ALTER TABLE players DROP COLUMN suspended_reason; ALTER TABLE players DROP COLUMN visits_open; ALTER TABLE players DROP COLUMN energy; ALTER TABLE players DROP COLUMN energy_at; PRAGMA user_version = 0');
     db.close();
     game = new Game(file, () => 2000);
     game.authenticate(PHONE);
     assert.equal(game.state(1).visits, 'everyone');
+    assert.equal(game.state(1).energy.amount, 100);
     game.db.exec('DELETE FROM sessions');
     game.close();
     game = new Game(file, () => 3000);
