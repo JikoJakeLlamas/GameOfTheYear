@@ -1,0 +1,82 @@
+# Llama Town
+
+Mobile 3D farming game. The full brief is in [docs/Llama_Town_Story.md](docs/Llama_Town_Story.md).
+
+**Now playable (phase 1):** create a farmer, plant tomato, carrot, corn or cabbage, harvest after 5 to 20 real minutes (also while the game is closed), trade at the market. Every player gets a baby llama that follows them and grows up in three real days. Chickens and cows are bought as babies, then give eggs and milk after each feeding. Walk out of the south gate, or press **Town**, to visit the town: the Market trades there too, townsfolk answer when tapped, and the other twelve buildings are closed for now. Up to 16 players share one copy of the town: they see each other walk, and **Greet** says a ready-made line. There is no free chat. Tap a player to hide them or report their name. Models are simple shapes built in code. Barn, greenhouse, pond and other surroundings are decoration only. **Quests** guides new players in nine steps, then gives three small tasks a day that change at midnight in the Philippines. Rewards are paid at once. Build, Craft and Social are dimmed because they do not exist yet.
+
+## Play on Windows
+
+Double-click `play.bat`. It needs Node.js 24 or newer, and Godot 4.8 in `tools/godot`.
+Walk with the joystick, the arrow keys or by tapping. Pick a seed in the bottom bar, then tap a tile or press **Plant**. **Harvest** goes to the nearest ripe crop. **Shop** walks to the market. Tap your llama or a pen to look after the animals. Pinch or scroll to zoom.
+
+To try the shared town alone, run `play.bat`, then `play-second-player.bat`, and press **Town** in both windows.
+
+## Play on an Android phone
+
+1. On the phone, turn on Developer options, then USB debugging.
+2. Connect the phone by USB and double-click `play-phone-usb.bat`. Accept the message on the phone.
+
+The script installs `build/llama-town-test.apk`, starts the server and links both through the cable. Run `build-android.bat` first after changing the client.
+
+For Wi-Fi, start the server with `HOST=0.0.0.0`, allow Node.js in the Windows firewall, and type `http://<PC address>:8787` on the game's "Can't reach the town" screen. Only test builds show that box.
+
+## Admin page
+
+Double-click `admin.bat`. The first time, it asks you to choose the admin email and password. It then opens http://localhost:8787/admin, which shows who is playing now, every account, and each player's farm. Open a player to suspend or restore them; the player sees the reason you type, and the farm is kept. Tick **Reported names only** to see names that players reported, then replace the name or mark it as fine. Run `admin.bat reset` to set a new password.
+
+The page opens only on the PC that runs the server. Set `ADMIN_REMOTE=1` only behind HTTPS.
+
+## Player accounts
+
+Players sign in with a 6-digit email code or Facebook, with no password. The same steps create an account, save a guest farm, and get a farm back on a new phone. A guest farm that was never saved cannot be recovered. **Delete account**, under the portrait, erases a player and all their data at once.
+
+Both need your own service accounts. Copy `server/.env.example` to `server/.env`, fill it in, and restart the server.
+
+- **Email:** `SMTP_URL` and `MAIL_FROM` from any mail service. For Gmail, turn on 2-Step Verification, create an app password, and use `smtps://you%40gmail.com:APP_PASSWORD@smtp.gmail.com:465`. Until then, codes appear in the server window.
+- **Facebook:** create an app at developers.facebook.com, add Facebook Login, and register `<PUBLIC_URL>/auth/facebook/callback` as a valid redirect address. Put the app ID and secret in `.env`. Until then, the button is disabled.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `client/` | Godot project. `scripts/main.gd` connects input, world, UI and server |
+| `client/scripts/farm.gd`, `scenery.gd` | The farm: rules for tiles, and its ground, buildings and trees |
+| `client/scripts/town.gd`, `town_scenery.gd` | The town: buildings, roads, plaza, lake and townsfolk |
+| `client/scripts/place.gd`, `landscape.gd` | What the farm and the town share |
+| `client/scripts/critter.gd`, `herd.gd` | Animal models and behaviour |
+| `client/art/` | Icons cut from `docs/art` by `tools/art/cut_icons.gd` |
+| `docs/art/` | Reference pictures for the target look |
+| `server/src/game.ts` | All game rules, in SQLite transactions |
+| `server/src/quests.ts` | Quest progress and rewards. The quests themselves are in `catalog.json` |
+| `server/src/accounts.ts`, `mailer.ts`, `facebook.ts` | Sign-in and farm recovery |
+| `client/scripts/crowd.gd`, `server/src/town.ts` | Players seeing each other in town, over a WebSocket |
+| `server/src/admin.ts`, `admin.html` | Admin page |
+| `server/src/http.ts` | HTTP API and rate limit |
+| `server/src/catalog.json` | Crops, prices, starter pack and farm layout. The client downloads it |
+| `server/data/` | Player data. It holds email addresses: keep it private, back it up, never put it in git |
+
+## Rules to keep
+
+- The server decides coins, items and time. The client only displays them.
+- Every action carries a `requestId`. The server applies each id once, so retries are safe.
+- Players never send each other free text. Greetings live in `catalog.json`, and the server refuses anything else.
+- Prices, timers and pen sizes belong in `catalog.json`, not in code. A new crop also needs an icon in `client/art/` and a shape in `crop_models.gd`; without a shape it looks like a tomato.
+
+## Test
+
+```
+cd server
+npm install
+npm test
+npm run typecheck
+node test/e2e.mjs [screenshot folder]
+```
+
+The last command opens the real game and plays the full loop with simulated taps, in about two minutes, three windows at a time. Leave the mouse alone while it runs.
+
+## Before release
+
+- Android release build: a real package name (now `com.llamatown.dev`), a release signing key kept safe, and an AAB for Google Play. Tools for test builds are in `tools/android` and `tools/godot`.
+- HTTPS and a hosted server, with a proxy that passes WebSockets on `/v1/town`. All players of one town must reach the same server process. The server listens only on this PC unless `HOST` is set.
+- A privacy policy, age rules for collecting emails, and a web page where people can ask for account deletion without the app. Google Play and Facebook ask for these.
+- Automated database backups.

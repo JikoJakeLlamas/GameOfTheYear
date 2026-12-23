@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Llama Town admin</title>
+<style nonce="NONCE">
+  :root { --bg:#f6f1e7; --card:#fffdf8; --ink:#33271a; --soft:#75654f; --line:#e2d7c3; --green:#3f8431; --blue:#2f6aa3 }
+  * { box-sizing:border-box } [hidden] { display:none !important }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 system-ui,sans-serif }
+  main { max-width:1080px; margin:0 auto; padding:24px 16px 60px }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px }
+  h1 { font-size:24px; margin:0 } h2 { font-size:20px; margin:0 0 12px } h3 { font-size:16px; margin:18px 0 6px }
+  button, input { font:inherit; border-radius:8px; border:1px solid var(--line); padding:9px 14px; background:var(--card); color:inherit }
+  button { cursor:pointer } button.main { background:var(--green); border-color:var(--green); color:#fff }
+  :focus-visible { outline:3px solid var(--blue); outline-offset:1px }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px }
+  #login { max-width:380px; margin:12vh auto 0; display:grid; gap:14px } #login label { display:grid; gap:4px }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; margin:20px 0 }
+  .stats b { display:block; font-size:30px; line-height:1.1; font-variant-numeric:tabular-nums } .stats span { color:var(--soft) }
+  .bar { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-bottom:12px } .bar input[type=search], form.bar input { flex:1; min-width:200px }
+  .scroll { overflow-x:auto; padding:0 } #pager { margin-top:12px } table { width:100%; border-collapse:collapse }
+  th, td { text-align:left; padding:10px 14px; border-bottom:1px solid var(--line); white-space:nowrap } th { color:var(--soft); font-weight:600; font-size:14px }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums } tr:last-child td { border-bottom:0 }
+  td button { border:0; background:none; padding:4px 0; color:var(--blue); font-weight:600; text-decoration:underline }
+  .off { color:#a32c1f; font-weight:600 }
+  .on { color:var(--green); font-weight:600 } .soft { color:var(--soft) } .error { color:#a32c1f; min-height:1.4em; margin:0 }
+  .note { margin:16px 0 0; padding:10px 14px; background:#fdf0cf; border:1px solid #ecd28f; border-radius:8px }
+  dialog { border:1px solid var(--line); border-radius:14px; padding:22px; width:min(560px,94vw); color:inherit; background:var(--card) } dialog::backdrop { background:#0006 }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:4px 16px; margin:0 } dt { color:var(--soft) } dd { margin:0; overflow-wrap:anywhere }
+</style>
+<main>
+  <form id="login" class="card" hidden>
+    <h1>Llama Town admin</h1>
+    <label>Email <input name="email" type="email" autocomplete="username" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <p class="error" role="alert"></p>
+    <button class="main">Sign in</button>
+  </form>
+  <section id="app" hidden>
+    <header><h1>Llama Town admin</h1><button id="out">Sign out</button></header>
+    <p class="note" id="note" hidden></p>
+    <div class="stats" id="stats"></div>
+    <div class="bar">
+      <input type="search" id="search" placeholder="Search name, email, Facebook name or ID" aria-label="Search players">
+      <label><input type="checkbox" id="active"> Playing now only</label>
+      <label><input type="checkbox" id="reported"> Reported names only</label>
+    </div>
+    <div class="card scroll"><table>
+      <thead><tr><th>Player</th><th>Status</th><th>Email</th><th>Facebook</th><th class="num">Coins</th><th>Joined</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <div class="bar" id="pager"><button id="prev">Previous</button><button id="next">Next</button><span class="soft" id="updated"></span></div>
+  </section>
+  <dialog id="detail"></dialog>
+</main>
+<script nonce="NONCE">
+const $ = (id) => document.getElementById(id);
+let page = 0;
+const make = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const date = (ms) => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+function ago(ms) {
+  if (!ms) return 'Signed out';
+  const m = Math.floor((Date.now() - ms) / 60000);
+  return m < 1 ? 'Just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`;
+}
+async function api(path, body) {
+  const res = await fetch('/admin/api/' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const data = await res.json();
+  if (res.status === 401 && path !== 'login') { show(false); throw new Error('signed out'); }
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+function show(signedIn) { $('app').hidden = !signedIn; $('login').hidden = signedIn; if (!signedIn) $('detail').close(); }
+async function load() {
+  const asked = page;
+  const query = new URLSearchParams({ search: $('search').value, active: $('active').checked ? '1' : '0', reported: $('reported').checked ? '1' : '0', page });
+  const [o, list] = await Promise.all([api('overview'), api('players?' + query)]);
+  if (asked !== page) return;
+  show(true);
+  $('stats').replaceChildren(...[['Playing now', o.activeNow], ['In town now', o.inTown], ['Reported names', o.reported], ['Last 24 hours', o.activeDay], ['Last 7 days', o.activeWeek], ['New in 24 hours', o.newDay], ['All players', o.total], ['Guests, not saved', o.guests]].map(([label, n]) => {
+    const c = make('div', undefined, 'card'); c.append(make('b', n.toLocaleString()), make('span', label)); return c;
+  }));
+  const missing = [];
+  if (o.services.email !== 'live') missing.push('Email is in test mode: codes appear in the server window and are not sent.');
+  if (!o.services.facebook) missing.push('Facebook login is off until the app ID and secret are set.');
+  $('note').hidden = !missing.length; $('note').textContent = missing.join(' ');
+  $('rows').replaceChildren(...list.players.map((p) => {
+    const tr = make('tr'), name = make('td'), open = make('button', p.name);
+    open.onclick = () => detail(p.id); name.append(open, make('span', ` #${p.id}`, 'soft'), ...(p.reports ? [make('span', ` ${p.reports} report${p.reports === 1 ? '' : 's'}`, 'off')] : []));
+    tr.append(name, make('td', p.suspended !== null ? 'Suspended' : p.active ? 'Playing now' : ago(p.seenAt), p.suspended !== null ? 'off' : p.active ? 'on' : 'soft'), make('td', p.email ?? '–'), make('td', p.facebook ?? '–'), make('td', p.coins.toLocaleString(), 'num'), make('td', date(p.createdAt)));
+    return tr;
+  }));
+  if (!list.players.length) { const tr = make('tr'), td = make('td', 'No players found.', 'soft'); td.colSpan = 6; tr.append(td); $('rows').append(tr); }
+  $('prev').disabled = page === 0; $('next').disabled = !list.more;
+  $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+}
+async function detail(id) { showPlayer(await api('players/' + id)); }
+function showPlayer(p) {
+  const d = $('detail'), info = make('dl');
+  for (const [k, v] of [['Player ID', p.id], ['Email', p.account.email ?? 'Not linked'], ['Facebook', p.account.facebook ?? 'Not linked'], ['Status', p.suspended !== null ? 'Suspended' : 'OK'], ['Joined', date(p.createdAt)], ['Coins', p.coins.toLocaleString()], ['Growing crops', p.crops]]) info.append(make('dt', k), make('dd', v));
+  const list = (title, rows) => { const ul = make('ul'); ul.append(...rows.map((r) => make('li', r))); return [make('h3', title), rows.length ? ul : make('p', 'None', 'soft')]; };
+  const status = make('form', undefined, 'bar'), problem = make('p', '', 'error'); problem.setAttribute('role', 'alert');
+  const suspended = p.suspended !== null, change = make('button', suspended ? 'Restore player' : 'Suspend player'), why = make('input');
+  why.placeholder = 'Reason, shown to the player'; why.setAttribute('aria-label', why.placeholder); why.required = true; why.minLength = 3; why.maxLength = 200;
+  status.append(...(suspended ? [change] : [why, change]));
+  status.onsubmit = async (e) => {
+    e.preventDefault(); change.disabled = true;
+    try { showPlayer(await api(`players/${p.id}/${suspended ? 'restore' : 'suspend'}`, { reason: why.value })); refresh(); }
+    catch { problem.textContent = 'That did not work. Try again.'; change.disabled = false; }
+  };
+  const act = (label, action) => { const b = make('button', label); b.onclick = async () => { b.disabled = true; try { showPlayer(await api(`players/${p.id}/${action}`, {})); refresh(); } catch { problem.textContent = 'That did not work. Try again.'; b.disabled = false; } }; return b; };
+  const reports = make('div', undefined, 'bar'); reports.append(act('Replace this name', 'rename'), act('Name is fine', 'dismiss'));
+  const past = { suspend: (h) => 'suspended, ' + h.reason, restore: () => 'restored', rename: (h) => 'name replaced, was ' + h.reason, dismiss: () => 'reports closed, name is fine' };
+  const close = make('button', 'Close'); close.onclick = () => d.close();
+  d.replaceChildren(make('h2', p.name), info,
+    ...list('Animals', p.animals.map((a) => `${a.name} (${a.kind}, ${a.grown ? 'adult' : 'growing'}), ${Math.floor((Date.now() - a.bornAt) / 86400000)} days old`)),
+    ...list('Inventory', p.items.map((i) => `${i.name}: ${i.qty}`)),
+    ...list('Signed-in devices', p.devices.map((s) => `Since ${date(s.since)}, last seen ${ago(s.seenAt)}`)),
+    ...(p.reports.length ? [...list('Reported by other players', p.reports.map((r) => `${date(r.at)}: name “${r.name}”`)), reports] : []),
+    make('h3', suspended ? `Suspended: ${p.suspended}` : 'Suspend'), status, problem,
+    ...(p.history.length ? list('History', p.history.map((h) => `${date(h.at)}: ${past[h.action](h)}`)) : []), close);
+  if (!d.open) d.showModal();
+}
+const refresh = () => load().catch((e) => { if (e.message !== 'signed out') $('updated').textContent = 'Could not refresh. Trying again soon.'; });
+$('login').onsubmit = async (e) => {
+  e.preventDefault();
+  const form = e.target, error = form.querySelector('.error'); error.textContent = '';
+  try { await api('login', { email: form.email.value, password: form.password.value }); form.password.value = ''; await load(); }
+  catch (x) { error.textContent = { wrong_login: 'Wrong email or password.', too_many_tries: 'Too many tries. Wait 15 minutes.' }[x.message] ?? 'Could not sign in. Try again.'; }
+};
+$('out').onclick = async () => { await api('logout', {}); show(false); };
+let typing; $('search').oninput = () => { clearTimeout(typing); typing = setTimeout(() => { page = 0; refresh(); }, 250); };
+$('reported').onchange = $('active').onchange = () => { page = 0; refresh(); };
+$('prev').onclick = () => { page--; refresh(); }; $('next').onclick = () => { page++; refresh(); };
+setInterval(() => { if (!$('app').hidden && !document.hidden) refresh(); }, 15000);
+refresh();
+</script>
+</html>

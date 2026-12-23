@@ -1,0 +1,71 @@
+// Throwaway in-memory servers for the client end-to-end test, one per scenario so their clocks are independent.
+// POST /test/skip?ms=N moves a server's clock forward.
+// GET /test/suspend suspends everyone. GET /test/code answers with the last emailed code. /test/fb plays the part of Facebook.
+// GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
+// GET /test/ready and /test/done answer once every test window has asked: windows that open or close move the focus,
+// which cancels a click in another window.
+import { createFacebook } from '../src/facebook.ts';
+import { Game } from '../src/game.ts';
+import { createApp } from '../src/http.ts';
+import { WebSocket } from 'ws';
+
+const ports = process.argv.slice(2).map(Number);
+const waiting: Record<string, { end(body: string): void }[]> = { '/test/ready': [], '/test/done': [] };
+let listening = 0;
+
+for (const port of ports) {
+  let skipped = 0;
+  let lastCode = '';
+  let visitor: WebSocket | undefined;
+  const heard: unknown[] = [];
+  const publicUrl = `http://127.0.0.1:${port}`;
+  const fake = `${publicUrl}/test/fb`;
+  const game = new Game(':memory:', () => Date.now() + skipped);
+  const app = createApp(game, {
+    mailer: { live: true, sendCode: async (_email, code) => void (lastCode = code) },
+    facebook: createFacebook({ appId: 'app', appSecret: 'secret', publicUrl, dialogBase: fake, graphBase: fake }),
+  });
+  const [handler] = app.listeners('request') as ((...a: unknown[]) => void)[];
+  app.removeAllListeners('request');
+  app.on('request', (req, res) => {
+    const group = waiting[String(req.url)];
+    if (group) {
+      if (group.push(res) === ports.length) for (const r of group) r.end('{}');
+      return;
+    }
+    const url = new URL(req.url ?? '/', publicUrl);
+    if (url.pathname === '/test/suspend') {
+      game.db.exec("UPDATE players SET suspended_reason = 'Testing the suspend screen'");
+      return res.end('{}');
+    }
+    if (url.pathname === '/test/visitor') {
+      const token = 'e'.repeat(64);
+      game.register(token, { name: 'Kiko', avatar: { skin: '#b57a50', hair: '#2b1d17', shirt: '#4aa564' } });
+      visitor = new WebSocket(`ws://127.0.0.1:${port}/v1/town`, { headers: { authorization: `Bearer ${token}` } });
+      visitor.on('message', (d) => heard.push(JSON.parse(String(d))));
+      visitor.once('open', () => {
+        visitor!.send(JSON.stringify({ t: 'move', x: 29.5, z: 40.5 }));
+        res.end('{}');
+      });
+      return;
+    }
+    if (url.pathname === '/test/visitor-does') {
+      visitor!.send(url.searchParams.get('message')!);
+      return res.end('{}');
+    }
+    if (url.pathname === '/test/heard') return res.end(JSON.stringify({ heard }));
+    if (url.pathname === '/test/code') return res.end(JSON.stringify({ code: lastCode }));
+    if (url.pathname.startsWith('/test/fb/')) {
+      if (url.pathname.endsWith('/dialog/oauth'))
+        return res.writeHead(302, { location: `${url.searchParams.get('redirect_uri')}?code=x&state=${url.searchParams.get('state')}` }).end();
+      return res.end(JSON.stringify({ access_token: 'T', id: '777', name: 'Tala Reyes' }));
+    }
+    const ms = /^\/test\/skip\?ms=(\d+)$/.exec(req.url ?? '')?.[1];
+    if (!ms) return handler(req, res);
+    skipped += Number(ms);
+    res.end('{}');
+  });
+  app.listen(port, '127.0.0.1', () => {
+    if (++listening === ports.length) console.log('e2e servers ready');
+  });
+}

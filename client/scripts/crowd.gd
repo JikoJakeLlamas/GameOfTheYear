@@ -1,0 +1,204 @@
+class_name Crowd
+extends Node3D
+## The other players in town, over a WebSocket. Only positions and ready-made greetings travel here.
+
+signal changed(count: int)  # how many players are here, or 0 while not connected
+signal said(what: String)  # the server accepted this player's own greeting
+signal taken_over  # the same account entered town on another device
+signal signed_out
+signal quests_changed(finished: Array)
+
+const ELSEWHERE := 4001
+const SIGNED_OUT := 4003
+const SEND_SECONDS := 0.2
+const QUIET_SECONDS := 15.0
+
+var player: Avatar
+var greetings: Dictionary
+var hidden := 0  # how many players this one has hidden
+var _url := ""
+var _token := ""
+var _socket: WebSocketPeer
+var _people := {}  # id for this visit -> Avatar
+var _me := 0
+var _wanted := false
+var _retry_in := 0.0
+var _retry_wait := 1.0
+var _connecting := 0.0
+var _send_in := 0.0
+var _sent := Vector3.INF
+
+
+func enter(url: String, token: String) -> void:
+	_url = url.replace("http", "ws") + "/v1/town" if url.begins_with("http") else ""
+	_token = token
+	_wanted = true
+	_retry_wait = 1.0
+	_retry_in = 0.0
+
+
+func leave() -> void:
+	_wanted = false
+	if _socket:
+		_socket.close()
+	_drop()
+
+
+func is_connected_to_town() -> bool:
+	return _me != 0
+
+
+func say(what: String) -> void:
+	_send({"t": "say", "what": what})
+
+
+## Both players stop seeing each other. Reporting also tells the owner of the game.
+func hide_player(id: int, report: bool) -> void:
+	_send({"t": "report" if report else "hide", "id": id})
+
+
+func unhide_all() -> void:
+	_send({"t": "unhide"})
+
+
+## The id of the player under a tap, or 0.
+func person_at(from: Vector3, direction: Vector3) -> int:
+	for id: int in _people:
+		var middle: Vector3 = _people[id].position + Vector3(0, 0.9, 0)
+		if Geometry3D.get_closest_point_to_segment(middle, from, from + direction * 80.0).distance_to(middle) < 0.6:
+			return id
+	return 0
+
+
+func name_of(id: int) -> String:
+	return _people[id].get_meta("player_name") if _people.has(id) else ""
+
+
+func _process(delta: float) -> void:
+	if not _wanted:
+		return
+	if _socket == null:
+		_retry_in -= delta
+		if _retry_in <= 0.0:
+			_connect_socket()
+		return
+	_socket.poll()
+	match _socket.get_ready_state():
+		WebSocketPeer.STATE_CONNECTING:
+			_connecting += delta
+			if _connecting > QUIET_SECONDS:
+				_drop()
+		WebSocketPeer.STATE_OPEN:
+			while _socket and _socket.get_available_packet_count() > 0:
+				var message: Variant = JSON.parse_string(_socket.get_packet().get_string_from_utf8())
+				if message is Dictionary:
+					_receive(message)
+			_send_in -= delta
+			if _me != 0 and _send_in <= 0.0 and _sent.distance_to(player.position) > 0.02:
+				_send_in = SEND_SECONDS
+				_sent = player.position
+				_send({"t": "move", "x": snappedf(_sent.x, 0.01), "z": snappedf(_sent.z, 0.01)})
+		WebSocketPeer.STATE_CLOSED:
+			var code := _socket.get_close_code()
+			_drop()
+			if code == ELSEWHERE:
+				_wanted = false
+				taken_over.emit()
+			elif code == SIGNED_OUT:
+				_wanted = false
+				signed_out.emit()
+
+
+func _connect_socket() -> void:
+	_socket = WebSocketPeer.new()
+	_socket.handshake_headers = PackedStringArray(["Authorization: Bearer " + _token])
+	_connecting = 0.0
+	if _socket.connect_to_url(_url) != OK:
+		_drop()
+
+
+## Forgets the connection and everyone in it. Tries again later while still in town.
+func _drop() -> void:
+	_socket = null
+	_me = 0
+	_clear()
+	_retry_in = _retry_wait
+	_retry_wait = minf(_retry_wait * 2.0, 15.0)
+	changed.emit(0)
+
+
+func _clear() -> void:
+	for id: int in _people.keys():
+		_remove(id)
+
+
+func _send(message: Dictionary) -> void:
+	if _socket and _socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_socket.send_text(JSON.stringify(message))
+
+
+func _receive(message: Dictionary) -> void:
+	match message["t"]:
+		"welcome":
+			_me = int(message["you"])
+			hidden = int(message["hidden"])
+			_retry_wait = 1.0
+			_sent = Vector3.INF
+			_clear()
+			for person: Dictionary in message["people"]:
+				_add(person)
+		"join":
+			_add(message["person"])
+		"leave":
+			_remove(int(message["id"]))
+		"moves":
+			for move: Array in message["list"]:
+				_move(int(move[0]), Vector3(move[1], 0, move[2]))
+			return
+		"quests":
+			quests_changed.emit(message["finished"])
+			return
+		"say":
+			var line: Dictionary = greetings.get(message["what"], {})
+			var id := int(message["id"])
+			var speaker: Avatar = player if id == _me else _people.get(id)
+			if speaker and not line.is_empty():
+				speaker.say(line["text"])
+				speaker.emote(line["move"])
+				if id == _me:
+					said.emit(message["what"])
+			return
+	changed.emit(_people.size() + 1)
+
+
+func _add(info: Dictionary) -> void:
+	var id := int(info["id"])
+	_remove(id)
+	var person := Avatar.new()
+	person.dress(info["avatar"])
+	person.lighten()
+	person.tag(info["name"])
+	person.set_meta("player_name", info["name"])
+	person.position = Vector3(info["x"], 0, info["z"])
+	add_child(person)
+	_people[id] = person
+
+
+func _remove(id: int) -> void:
+	if _people.has(id):
+		_people[id].queue_free()
+		_people.erase(id)
+
+
+## Walks there in about the time until the next message, so steps join up smoothly.
+func _move(id: int, to: Vector3) -> void:
+	var person: Avatar = _people.get(id)
+	if person == null:
+		return
+	var gap := Vector2(person.position.x, person.position.z).distance_to(Vector2(to.x, to.z))
+	if gap > 8.0:
+		person.walk(PackedVector3Array())
+		person.position = to
+	else:
+		person.speed = clampf(gap / (SEND_SECONDS * 1.25), 2.0, 14.0)
+		person.walk(PackedVector3Array([to]))

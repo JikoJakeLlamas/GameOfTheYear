@@ -1,0 +1,189 @@
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { join } from 'node:path';
+import { Accounts } from './accounts.ts';
+import { Admin } from './admin.ts';
+import type { Facebook } from './facebook.ts';
+import { catalog, GameError, type Game } from './game.ts';
+import { createMailer, type Mailer } from './mailer.ts';
+import { Town } from './town.ts';
+
+const MAX_BODY = 8 * 1024;
+const BURST = 40;
+const PER_SECOND = 10;
+const ADMIN_PAGE = readFileSync(join(import.meta.dirname, 'admin.html'), 'utf8');
+
+export type Services = {
+  mailer?: Mailer;
+  facebook?: Facebook | null;
+  /** Admin pages answer only on this PC unless this is set. Turn it on only behind HTTPS. */
+  adminRemote?: boolean;
+  /** Set when a reverse proxy in front adds X-Forwarded-For, so limits apply per visitor. */
+  trustProxy?: boolean;
+};
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new GameError(413, 'too_large');
+    chunks.push(chunk);
+  }
+  try {
+    const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  } catch {}
+  throw new GameError(400, 'bad_json');
+}
+
+function sendPage(res: ServerResponse, status: number, html: string) {
+  const nonce = randomBytes(16).toString('base64');
+  res
+    .writeHead(status, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': `default-src 'none'; connect-src 'self'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
+    })
+    .end(html.replaceAll('NONCE', nonce));
+}
+
+const browserPage = (title: string, body: string) => `<!DOCTYPE html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Llama Town</title>
+<style nonce="NONCE">body{font:20px/1.5 system-ui,sans-serif;text-align:center;padding:10vh 20px;background:#f6f1e7;color:#33271a}b{display:block;font-size:52px;letter-spacing:8px;margin:20px}</style>
+<h1>${title}</h1>${body}</html>`;
+
+export function createApp(game: Game, services: Services = {}) {
+  const accounts = new Accounts(game, services.mailer ?? createMailer(undefined, undefined), services.facebook ?? null);
+  const admin = new Admin(game);
+  const town = new Town(game);
+  const buckets = new Map<string, { left: number; at: number }>();
+
+  function limit(ip: string) {
+    const now = performance.now();
+    if (buckets.size > 10_000) for (const [k, b] of buckets) if (now - b.at > 60_000) buckets.delete(k);
+    const b = buckets.get(ip) ?? { left: BURST, at: now };
+    b.left = Math.min(BURST, b.left + ((now - b.at) / 1000) * PER_SECOND);
+    b.at = now;
+    buckets.set(ip, b);
+    if (b.left < 1) throw new GameError(429, 'slow_down');
+    b.left -= 1;
+  }
+
+  function address(req: IncomingMessage) {
+    const forwarded = services.trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim() : '';
+    return forwarded || (req.socket.remoteAddress ?? '');
+  }
+
+  const bearer = (req: IncomingMessage) => /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
+
+  function isThisPc(req: IncomingMessage) {
+    const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+    // The Host check stops other websites from reaching the page through DNS tricks.
+    return local && !req.headers['x-forwarded-for'] && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '');
+  }
+
+  async function adminApi(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams): Promise<unknown> {
+    const token = /(?:^|;\s*)admin=([0-9a-f]{64})/.exec(req.headers.cookie ?? '')?.[1] ?? '';
+    const cookie = (value: string, age: number) =>
+      res.setHeader('set-cookie', `admin=${value}; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=${age}${services.adminRemote ? '; Secure' : ''}`);
+    if (req.method === 'POST') {
+      // Browsers cannot send JSON across sites without permission, so this blocks forged requests.
+      if (!req.headers['content-type']?.startsWith('application/json')) throw new GameError(415, 'json_only');
+      if (path === 'login') {
+        cookie(admin.login(await readJson(req), address(req)), 12 * 3600);
+        return { ok: true };
+      }
+      if (path === 'logout') {
+        admin.logout(token);
+        cookie('', 0);
+        return { ok: true };
+      }
+    }
+    const adminId = admin.authenticate(token);
+    const change = /^players\/(\d{1,15})\/(suspend|restore|rename|dismiss)$/.exec(path);
+    if (req.method === 'POST' && change) {
+      const id = Number(change[1]);
+      if (change[2] === 'suspend') return admin.suspend(adminId, id, await readJson(req));
+      return admin[change[2] as 'restore' | 'rename' | 'dismiss'](adminId, id);
+    }
+    if (req.method === 'GET' && path === 'overview') return { ...admin.overview(accounts.config()), inTown: town.size };
+    if (req.method === 'GET' && path === 'players') return admin.players(query);
+    const id = /^players\/(\d{1,15})$/.exec(path)?.[1];
+    if (req.method === 'GET' && id) return admin.player(Number(id));
+    throw new GameError(404, 'not_found');
+  }
+
+  async function route(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
+    const ip = address(req);
+    limit(ip);
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const path = url.pathname;
+    const is = (method: string, wanted: string) => req.method === method && path === wanted;
+
+    if (path === '/admin' || path.startsWith('/admin/')) {
+      if (!services.adminRemote && !isThisPc(req)) throw new GameError(404, 'not_found');
+      if (is('GET', '/admin')) return sendPage(res, 200, ADMIN_PAGE);
+      if (path.startsWith('/admin/api/')) return adminApi(req, res, path.slice('/admin/api/'.length), url.searchParams);
+    }
+    if (is('GET', '/auth/facebook/callback')) {
+      try {
+        const code = await accounts.finishFacebook(url.searchParams.get('state') ?? '', url.searchParams.get('code') ?? '');
+        return sendPage(res, 200, browserPage('Almost done', `<p>Go back to the game and type this code:</p><b>${code}</b><p>Only type it in your own game. Never send it to anyone.</p>`));
+      } catch (e) {
+        if (!(e instanceof GameError)) console.error('Facebook login failed:', e instanceof Error ? e.message : e);
+        return sendPage(res, 400, browserPage('Facebook login did not finish', '<p>Go back to the game and try again.</p>'));
+      }
+    }
+
+    const token = bearer(req);
+    if (is('GET', '/v1/catalog')) return catalog;
+    if (is('GET', '/v1/auth/config')) return accounts.config();
+    if (is('GET', '/v1/state')) return game.state(game.authenticate(token));
+    if (is('POST', '/v1/ping')) return { player: game.authenticate(token) };
+    if (is('POST', '/v1/register')) return game.register(token, await readJson(req));
+    if (is('POST', '/v1/auth/email')) return accounts.requestEmailCode(token, await readJson(req), ip);
+    if (is('POST', '/v1/auth/facebook')) return accounts.startFacebook(token);
+    if (is('POST', '/v1/auth/verify')) return accounts.verify(token, await readJson(req));
+    if (is('POST', '/v1/auth/signout')) return accounts.signOut(token);
+    if (is('POST', '/v1/auth/delete')) return accounts.deleteAccount(token, await readJson(req));
+    const action = /^\/v1\/actions\/(\w+)$/.exec(path)?.[1];
+    if (req.method === 'POST' && action) return game.act(game.authenticate(token), action, await readJson(req));
+    throw new GameError(404, 'not_found');
+  }
+
+  const server = createServer(async (req, res) => {
+    let status = 200;
+    let body: unknown;
+    try {
+      body = await route(req, res);
+      if (res.headersSent) return;
+    } catch (e) {
+      if (e instanceof GameError) {
+        status = e.status;
+        body = { error: e.code, reason: e.reason };
+      } else {
+        console.error(e);
+        status = 500;
+        body = { error: 'server_error' };
+      }
+    }
+    if (status === 413) res.setHeader('connection', 'close');
+    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
+  });
+  server.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => socket.destroy());
+    try {
+      limit(address(req));
+      if (req.url !== '/v1/town') throw new GameError(404, 'not_found');
+      town.connect(req, socket, head, bearer(req));
+    } catch (e) {
+      if (!(e instanceof GameError)) console.error(e);
+      socket.end(`HTTP/1.1 ${e instanceof GameError ? e.status : 500} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    }
+  });
+  return Object.assign(server, { town });
+}

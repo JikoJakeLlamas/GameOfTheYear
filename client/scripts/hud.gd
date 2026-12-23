@@ -1,0 +1,1109 @@
+class_name Hud
+extends CanvasLayer
+## All on-screen UI. Emits what the player asked for; main.gd decides what to do.
+
+signal create_requested(profile: Dictionary)
+signal guest_chosen
+signal email_entered(email: String)
+signal facebook_chosen
+signal code_entered(code: String, switch_farm: bool)
+signal sign_out_pressed
+signal delete_confirmed
+signal back_to_start
+signal retry_requested
+signal server_changed(url: String)
+signal action_requested(action: String, params: Dictionary)
+signal harvest_pressed
+signal plant_pressed
+signal shop_pressed
+signal travel_pressed
+signal greet_pressed
+signal greeting_chosen(what: String)
+signal hide_chosen(id: int, report: bool)
+signal unhide_chosen
+signal seed_changed
+
+const GOLD := Color("#d9b36c")
+const DARK := Color(0.12, 0.095, 0.07, 0.86)
+const PANEL := Color(0.15, 0.115, 0.08, 0.97)
+const TEXT := Color("#fff4dc")
+const GREEN := Color("#4f9a3c")
+const BLUE := Color("#3778b5")
+const BROWN := Color("#7a5a3c")
+const RED := Color("#a03a2e")
+const LATER: Array[String] = ["build", "craft", "social"]
+
+var clock := Callable()  # returns server time in ms
+var seed_crop := ""  # selected in the hotbar, or empty
+var joystick := Joystick.new()
+var minimap := Minimap.new()
+var _root: Control
+var _play: Control
+var _name: Label
+var _coins: Label
+var _clock: Label
+var _place: Label
+var _tracker: Button
+var _tracker_text: Label
+var _tracker_tip: Label
+var _farm_only: Array[Control] = []
+var _town_only: Array[Control] = []
+var _cover: ColorRect
+var _cover_text: Label
+var _portrait: SubViewport
+var _hotbar: HBoxContainer
+var _modal: Control
+var auth_config := {"email": "test", "facebook": false}
+var _guest_note: Label
+var _fps: Label  # test builds on a phone only
+var _toast: Label
+var _toast_tween: Tween
+var _redraw_modal := Callable()
+var _update_modal := Callable()  # runs every second while a panel shows a countdown
+var _state: Dictionary
+var _catalog: Dictionary
+
+
+func _ready() -> void:
+	_root = _layer()
+	_root.theme = _make_theme()
+	add_child(_root)
+	_play = _layer()
+	_play.visible = false
+	_root.add_child(_play)
+	_build_profile()
+	_build_top_right()
+	_build_sidebar()
+	_build_controls()
+	_build_tracker()
+
+	if OS.is_debug_build() and OS.has_feature("mobile"):
+		_fps = _label("", 15)
+		_fps.position = Vector2(20, 696)
+		_play.add_child(_fps)
+	get_viewport().size_changed.connect(_fit_safe_area)
+	_fit_safe_area()
+
+	_toast = _label("")
+	_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_toast.offset_top = 96
+	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_toast.add_theme_stylebox_override("normal", _box(PANEL, 16, 12, GOLD, 2))
+	_toast.visible = false
+	_toast.z_index = 10
+	_root.add_child(_toast)
+
+
+## Hides the world while the player changes places. Finished when nothing shows through.
+func cover(text: String) -> void:
+	joystick.release()
+	_toast.hide()
+	if _cover == null:
+		_cover = ColorRect.new()
+		_cover.color = Color("#2a2018")
+		_cover.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_cover.z_index = 20
+		_cover_text = _label("", 30)
+		_cover_text.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_cover_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_cover_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_cover.add_child(_cover_text)
+		_root.add_child(_cover)
+	_cover_text.text = text
+	_cover.modulate.a = 0.0
+	_cover.visible = true
+	var tween := create_tween()
+	tween.tween_property(_cover, "modulate:a", 1.0, 0.25)
+	tween.tween_interval(0.1)
+	await tween.finished
+
+
+func uncover() -> void:
+	var tween := create_tween()
+	tween.tween_property(_cover, "modulate:a", 0.0, 0.35)
+	tween.tween_callback(_cover.hide)
+
+
+func set_place_title(title: String) -> void:
+	_place.text = title
+
+
+func show_place(title: String, on_farm: bool) -> void:
+	set_place_title(title)
+	for control in _farm_only:
+		control.visible = on_farm
+	for control in _town_only:
+		control.visible = not on_farm
+
+
+## Keeps controls clear of camera notches and rounded corners.
+func _fit_safe_area() -> void:
+	if not OS.has_feature("mobile"):
+		return
+	var safe := DisplayServer.get_display_safe_area()
+	var window := DisplayServer.window_get_size()
+	var factor := get_viewport().get_visible_rect().size.x / maxf(window.x, 1.0)
+	_play.offset_left = maxf(safe.position.x, 0) * factor
+	_play.offset_top = maxf(safe.position.y, 0) * factor
+	_play.offset_right = -maxf(window.x - safe.end.x, 0) * factor
+	_play.offset_bottom = -maxf(window.y - safe.end.y, 0) * factor
+
+
+## Lifts the open panel so the on-screen keyboard does not cover the text box.
+func _process(_delta: float) -> void:
+	if _modal == null or not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		return
+	var lift := 0.0
+	var keyboard := DisplayServer.virtual_keyboard_get_height()
+	var box := get_viewport().gui_get_focus_owner()
+	if keyboard > 0 and box is LineEdit:
+		var view := get_viewport().get_visible_rect().size.y
+		var top_of_keyboard := view - keyboard * view / maxf(DisplayServer.window_get_size().y, 1.0)
+		var bottom := box.get_global_rect().end.y - _modal.position.y
+		lift = maxf(bottom + 16.0 - top_of_keyboard, 0.0)
+	_modal.position.y = -lift
+
+
+func show_state(state: Dictionary, catalog: Dictionary) -> void:
+	var first := _state.is_empty()
+	_state = state
+	_catalog = catalog
+	_play.visible = true
+	_name.text = state["name"]
+	_guest_note.visible = state["account"].is_empty()
+	_coins.text = _number(int(state["coins"]))
+	if first:
+		_draw_portrait(state["avatar"])
+	_draw_hotbar()
+	_draw_tracker()
+	if _redraw_modal.is_valid():
+		_redraw_modal.call()
+
+
+func owned(item: String) -> int:
+	return int(_state["inventory"].get(item, 0))
+
+
+func toast(text: String, seconds := 2.2) -> void:
+	_toast.text = text
+	_toast.offset_top = 14 if is_modal_open() else 180 if _tracker.visible else 96
+	_toast.reset_size()
+	_toast.visible = true
+	_toast.modulate.a = 1.0
+	if _toast_tween:
+		_toast_tween.kill()
+	_toast_tween = create_tween()
+	_toast_tween.tween_interval(seconds)
+	_toast_tween.tween_property(_toast, "modulate:a", 0.0, 0.4)
+	_toast_tween.tween_callback(_toast.hide)
+
+
+func is_modal_open() -> bool:
+	return _modal != null
+
+
+func close_modal() -> void:
+	_redraw_modal = Callable()
+	_update_modal = Callable()
+	if _modal:
+		_root.remove_child(_modal)
+		_modal.queue_free()
+		_modal = null
+
+
+# --- Screens ---
+
+func show_loading() -> void:
+	_logo_row(_open_panel("")).add_child(_label("Opening your farm..."))
+
+
+func show_offline(server_url: String) -> void:
+	var box := _open_panel("Can't reach the town")
+	box.add_child(_label("Your farm is safe on the server.\nCheck your connection, then try again."))
+	if OS.is_debug_build():
+		var address := LineEdit.new()
+		address.name = "ServerAddress"
+		address.text = server_url
+		address.custom_minimum_size = Vector2(460, 56)
+		box.add_child(_label("Test build: server address", 17))
+		box.add_child(address)
+		address.text_changed.connect(func(text: String) -> void: server_changed.emit(text.strip_edges()))
+	box.add_child(_button("Retry", "Try again", func() -> void: retry_requested.emit(), GREEN))
+
+
+func show_title() -> void:
+	var box := _logo_row(_open_panel(""))
+	box.add_theme_constant_override("separation", 14)
+	box.add_child(_label("Welcome!", 32))
+	box.add_child(_label("Sign in to keep your farm safe,\nor to get your old farm back.", 18))
+	_sign_in_buttons(box, {}, show_title)
+	box.add_child(_button("Guest", "Play as guest", func() -> void: guest_chosen.emit(), BROWN))
+
+
+func _sign_in_buttons(box: VBoxContainer, account: Dictionary, back: Callable) -> void:
+	if not account.has("email"):
+		box.add_child(_button("Email", "Continue with email", func() -> void: show_email(back), GREEN))
+	if not account.has("facebook"):
+		var on: bool = auth_config["facebook"]
+		var facebook := _button("Facebook", "Continue with Facebook" if on else "Facebook (not ready yet)", func() -> void: facebook_chosen.emit(), Color("#1866d6"))
+		facebook.disabled = not on
+		box.add_child(facebook)
+	if account.size() < 2:
+		box.add_child(_button("HaveCode", "I already have a code", func() -> void: show_code("", back), BROWN))
+
+
+func show_email(back: Callable) -> void:
+	var box := _open_panel("Your email")
+	box.add_child(_label("We will send a 6-digit code. No password needed.", 18))
+	var edit := LineEdit.new()
+	edit.name = "EmailEdit"
+	edit.placeholder_text = "name@example.com"
+	edit.max_length = 254
+	edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
+	edit.custom_minimum_size = Vector2(480, 58)
+	box.add_child(edit)
+	box.add_child(_button("SendCode", "Send code", func() -> void: email_entered.emit(edit.text.strip_edges()), GREEN))
+	box.add_child(_button("Back", "Back", func() -> void: back.call_deferred(), BROWN))
+
+
+func show_code(hint: String, back: Callable) -> void:
+	var box := _open_panel("Type your code")
+	if not hint.is_empty():
+		box.add_child(_label(hint, 18))
+	var edit := LineEdit.new()
+	edit.name = "CodeEdit"
+	edit.placeholder_text = "6 digits"
+	edit.max_length = 7
+	edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	edit.custom_minimum_size = Vector2(480, 58)
+	box.add_child(edit)
+	box.add_child(_button("Confirm", "Confirm", func() -> void: code_entered.emit(edit.text, false), GREEN))
+	box.add_child(_button("Back", "Back", func() -> void: back.call_deferred(), BROWN))
+
+
+## The account already has a farm, and this device has a different one open.
+func ask_switch(other_name: String, code: String) -> void:
+	var box := _open_panel("You already have a farm")
+	var text := "That account has %s's farm. Open it now?" % other_name
+	if _state["account"].is_empty():
+		text += "\n\nThis guest farm is not saved. If you switch,\nyou cannot come back to it."
+	box.add_child(_label(text, 19))
+	box.add_child(_button("Switch", "Open %s's farm" % other_name, func() -> void: code_entered.emit(code, true), BLUE))
+	box.add_child(_button("Stay", "Stay on this farm", close_modal, GREEN))
+
+
+func open_account() -> void:
+	var box := _open_panel(_state["name"])
+	_redraw_modal = open_account
+	var account: Dictionary = _state["account"]
+	if account.is_empty():
+		box.add_child(_label("You are playing as a guest.\nSave your farm so you can get it back on any phone.", 19))
+	else:
+		box.add_child(_label("Your farm is saved. To open it on another phone,\nsign in there the same way.", 19))
+		for provider: String in account:
+			box.add_child(_label("%s: %s" % [provider.capitalize(), account[provider]], 19))
+	_sign_in_buttons(box, account, open_account)
+	if not account.is_empty():
+		box.add_child(_button("SignOut", "Sign out", func() -> void: sign_out_pressed.emit(), BLUE))
+	var last := HBoxContainer.new()
+	last.add_theme_constant_override("separation", 12)
+	for button: Button in [_button("DeleteAccount", "Delete account", func() -> void: ask_delete(open_account), RED), _button("Close", "Close", close_modal, BROWN)]:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		last.add_child(button)
+	box.add_child(last)
+
+
+func ask_delete(back: Callable) -> void:
+	var box := _open_panel("Delete account?")
+	box.add_child(_label("This erases your farm, animals, coins and account\ninformation forever. Nobody can bring them back.\n\nType DELETE to confirm.", 19))
+	var edit := LineEdit.new()
+	edit.name = "DeleteEdit"
+	edit.max_length = 6
+	edit.custom_minimum_size = Vector2(480, 58)
+	box.add_child(edit)
+	var erase := _button("Erase", "Delete forever", func() -> void: delete_confirmed.emit(), RED)
+	erase.disabled = true
+	edit.text_changed.connect(func(text: String) -> void: erase.disabled = text.strip_edges().to_upper() != "DELETE")
+	box.add_child(erase)
+	box.add_child(_button("Back", "Keep my farm", func() -> void: back.call_deferred(), GREEN))
+
+
+func show_suspended(reason: String) -> void:
+	var box := _open_panel("Account suspended")
+	var text := _label("Reason: %s" % reason, 19)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.custom_minimum_size.x = 480
+	box.add_child(text)
+	box.add_child(_label("Your farm is kept while the account is suspended.", 19))
+	box.add_child(_button("Retry", "Check again", func() -> void: retry_requested.emit(), GREEN))
+	box.add_child(_button("SignOut", "Use another account", func() -> void: sign_out_pressed.emit(), BROWN))
+	box.add_child(_button("DeleteAccount", "Delete account", func() -> void: ask_delete(show_suspended.bind(reason)), RED))
+
+
+func show_creator(catalog: Dictionary) -> void:
+	var box := _logo_row(_open_panel(""))
+	box.add_theme_constant_override("separation", 14)
+	box.add_child(_label("Create your farmer", 30))
+	var name_edit := LineEdit.new()
+	name_edit.name = "NameEdit"
+	name_edit.placeholder_text = "Your name (2 to 16 letters)"
+	name_edit.max_length = 16
+	name_edit.custom_minimum_size = Vector2(420, 58)
+	box.add_child(name_edit)
+	var look := {}
+	for part: String in ["skin", "hair", "shirt"]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 14)
+		var title := _label(part.capitalize())
+		title.custom_minimum_size.x = 90
+		row.add_child(title)
+		var group := ButtonGroup.new()
+		for hex: String in catalog["avatar"][part]:
+			row.add_child(_swatch(hex, group, func() -> void: look[part] = hex))
+		look[part] = catalog["avatar"][part][0]
+		(group.get_buttons()[0] as Button).set_pressed_no_signal(true)
+		box.add_child(row)
+	box.add_child(_button("Start", "Start farming", func() -> void:
+		create_requested.emit({"name": name_edit.text.strip_edges(), "avatar": look}), GREEN))
+	box.add_child(_button("Back", "Back", func() -> void: back_to_start.emit(), BROWN))
+
+
+func open_market(tab := "crops") -> void:
+	var box := _open_panel("Market")
+	_redraw_modal = open_market.bind(tab)
+	var tabs := HBoxContainer.new()
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	tabs.add_theme_constant_override("separation", 12)
+	for id: String in ["crops", "animals"]:
+		var button := _button("Tab_" + id, id.capitalize(), func() -> void: open_market.call_deferred(id), GREEN if id == tab else BROWN)
+		button.custom_minimum_size = Vector2(170, 46)
+		tabs.add_child(button)
+	box.add_child(tabs)
+	if tab == "crops":
+		_crop_rows(box)
+	else:
+		_animal_rows(box)
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func _animal_rows(box: VBoxContainer) -> void:
+	var coins := int(_state["coins"])
+	for kind: String in _catalog["animals"]:
+		var animal: Dictionary = _catalog["animals"][kind]
+		var row := _row(box, kind, "%s\n%d of %d" % [animal["name"], _animals(kind).size(), animal["max"]])
+		if animal.has("buyPrice"):
+			var info := _label("Baby:\n%d coins" % animal["buyPrice"], 18)
+			info.custom_minimum_size.x = 160
+			row.add_child(info)
+			row.add_child(_buy_animal_button(kind, 196))
+		else:
+			var gift := _label("Our gift to you.\nTap your llama to see it.", 18)
+			gift.custom_minimum_size.x = 368
+			row.add_child(gift)
+		var produce: String = animal["produce"]
+		_sell_buttons(row, produce)
+	var price := int(_catalog["items"]["feed"]["buyPrice"])
+	var feed := _row(box, "feed", "Animal feed\nFor all animals")
+	_trade_buttons(feed, "Feed: %d coins\nYou have %d" % [price, owned("feed")], "buy", "feed", [["1", 1], ["10", 10]], coins / price)
+
+
+func _sell_buttons(row: HBoxContainer, produce: String) -> void:
+	var stock := owned(produce)
+	var item: Dictionary = _catalog["items"][produce]
+	_trade_buttons(row, "%s: %d coins\nYou have %d" % [item["name"], item["sellPrice"], stock], "sell", produce, [["1", 1], ["all", clampi(stock, 1, 999)]], stock)
+
+
+func _buy_animal_button(kind: String, width: int) -> Button:
+	var animal: Dictionary = _catalog["animals"][kind]
+	var full := _animals(kind).size() >= int(animal["max"])
+	var button := _button("buy_" + kind, "Pen is full" if full else "Buy baby", func() -> void: action_requested.emit("buy_animal", {"kind": kind}), BLUE)
+	button.custom_minimum_size.x = width
+	button.disabled = full or int(_state["coins"]) < int(animal["buyPrice"])
+	return button
+
+
+func _row(box: VBoxContainer, icon: String, text: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	row.add_child(_picture(icon, 60))
+	var title := _label(text, 18)
+	title.custom_minimum_size.x = 150
+	row.add_child(title)
+	box.add_child(row)
+	return row
+
+
+func _animals(kind: String) -> Array:
+	return _state["animals"].filter(func(a: Dictionary) -> bool: return a["kind"] == kind)
+
+
+func open_animals(kind: String) -> void:
+	var animal: Dictionary = _catalog["animals"][kind]
+	var pet: Dictionary = _animals(kind)[0] if animal.has("gift") else {}
+	var box := _open_panel(animal["plural"] if pet.is_empty() else pet["name"])
+	_redraw_modal = open_animals.bind(kind)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 20)
+	top.add_child(_picture(kind, 110))
+	var status := _label("", 20)
+	status.name = "Status"
+	status.custom_minimum_size = Vector2(400, 116)
+	status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	top.add_child(status)
+	box.add_child(top)
+	if not pet.is_empty():
+		var naming := HBoxContainer.new()
+		naming.add_theme_constant_override("separation", 12)
+		var edit := LineEdit.new()
+		edit.name = "PetName"
+		edit.placeholder_text = "Give your llama a name"
+		edit.max_length = 16
+		edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		naming.add_child(edit)
+		naming.add_child(_button("Rename", "Save name", func() -> void:
+			action_requested.emit("rename", {"animalId": int(pet["id"]), "name": edit.text.strip_edges()}), BLUE))
+		box.add_child(naming)
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 12)
+	var collect := _button("Collect", "Collect", func() -> void: action_requested.emit("collect", {"kind": kind}), GREEN)
+	var feed := _button("Feed", "Feed", func() -> void: action_requested.emit("feed", {"kind": kind}), GREEN)
+	for button: Button in [collect, feed]:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		buttons.add_child(button)
+	if animal.has("buyPrice"):
+		buttons.add_child(_buy_animal_button(kind, 150))
+	box.add_child(buttons)
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_update_modal = func() -> void:
+		var count := _count(kind)
+		var produce: String = _catalog["items"][animal["produce"]]["name"].to_lower()
+		var lines := PackedStringArray()
+		if not pet.is_empty():
+			var days := int((clock.call() - pet["bornAt"]) / 86400000.0)
+			lines.append("%s, %s" % [_stage(pet), "born today" if days == 0 else "%d day%s old" % [days, "" if days == 1 else "s"]])
+		elif _animals(kind).is_empty():
+			lines.append("No %s yet. Buy a baby for %d coins." % [animal["plural"].to_lower(), animal["buyPrice"]])
+		if count["growing"] > 0:
+			lines.append("%sGrown up in %s" % ["%d growing. " % count["growing"] if pet.is_empty() else "", _duration(count["next_grown"])])
+		if count["hungry"] > 0:
+			lines.append("%d hungry. You have %d feed." % [count["hungry"], owned("feed")])
+		if count["busy"] > 0:
+			lines.append("Next %s in %s" % [produce, _duration(count["next_ready"])])
+		if count["ready"] > 0:
+			lines.append("%d %s ready!" % [count["ready"], produce])
+		status.text = "\n".join(lines)
+		collect.text = "Collect %d" % count["ready"] if count["ready"] > 0 else "Collect"
+		collect.disabled = count["ready"] == 0
+		feed.text = "Feed (%d feed)" % (count["hungry"] * int(animal["feed"])) if count["hungry"] > 0 else "Feed"
+		feed.disabled = count["hungry"] == 0
+	_update_modal.call()
+
+
+func _count(kind: String) -> Dictionary:
+	var now: float = clock.call()
+	var count := {"growing": 0, "hungry": 0, "busy": 0, "ready": 0, "next_grown": INF, "next_ready": INF}
+	for a: Dictionary in _animals(kind):
+		if now < a["grownAt"]:
+			count["growing"] += 1
+			count["next_grown"] = minf(count["next_grown"], a["grownAt"] - now)
+		elif a["readyAt"] == null:
+			count["hungry"] += 1
+		elif now < a["readyAt"]:
+			count["busy"] += 1
+			count["next_ready"] = minf(count["next_ready"], a["readyAt"] - now)
+		else:
+			count["ready"] += 1
+	return count
+
+
+func _stage(a: Dictionary) -> String:
+	var grown: float = (clock.call() - a["bornAt"]) / (a["grownAt"] - a["bornAt"])
+	return "Adult" if grown >= 1.0 else "Young" if grown >= 0.5 else "Baby"
+
+
+func _duration(ms: float) -> String:
+	var seconds := ceili(ms / 1000.0)
+	if seconds >= 86400:
+		return "%d d %d h" % [seconds / 86400, seconds % 86400 / 3600]
+	if seconds >= 3600:
+		return "%d h %d min" % [seconds / 3600, seconds % 3600 / 60]
+	return "%d:%02d" % [seconds / 60, seconds % 60]
+
+
+func _crop_rows(box: VBoxContainer) -> void:
+	for crop: String in _catalog["crops"]:
+		var seed_item: String = _catalog["crops"][crop]["seed"]
+		var produce: String = _catalog["crops"][crop]["produce"]
+		var minutes := int(_catalog["crops"][crop]["growSeconds"]) / 60
+		var row := _row(box, crop, "%s\nGrows in %d min" % [_catalog["crops"][crop]["name"], minutes])
+		var price := int(_catalog["items"][seed_item]["buyPrice"])
+		_trade_buttons(row, "Seed: %d coins\nYou have %d" % [price, owned(seed_item)], "buy", seed_item, [["1", 1], ["5", 5]], int(_state["coins"]) / price)
+		_sell_buttons(row, produce)
+
+
+func reward_text(reward: Dictionary) -> String:
+	var parts := PackedStringArray()
+	if reward.get("coins", 0) > 0:
+		parts.append("+%d coins" % reward["coins"])
+	var items: Dictionary = reward.get("items", {})
+	for item: String in items:
+		parts.append("+%d %s" % [items[item], _catalog["items"][item]["name"].to_lower()])
+	return ", ".join(parts)
+
+
+func _quest(list: String, id: String) -> Dictionary:
+	for quest: Dictionary in _catalog["quests"][list]:
+		if quest["id"] == id:
+			return quest
+	return {}
+
+
+func open_quests() -> void:
+	var box := _open_panel("Quests")
+	_redraw_modal = open_quests
+	var quests: Dictionary = _state["quests"]
+	if quests["guide"] != null:
+		var guide := _quest("guide", quests["guide"]["id"])
+		box.add_child(_label("First steps, %d of %d" % [int(quests["guide"]["step"]) + 1, _catalog["quests"]["guide"].size()], 18))
+		_quest_row(box, guide, int(quests["guide"]["amount"]), false)
+	if quests["daily"] == null:
+		var opener := _quest("guide", _catalog["quests"]["dailyAfter"])
+		box.add_child(_label("Daily quests open after \"%s\"." % opener["text"], 18))
+	else:
+		var heading := _label("", 18)
+		box.add_child(heading)
+		for entry: Dictionary in quests["daily"]:
+			_quest_row(box, _quest("daily", entry["id"]), int(entry["amount"]), entry["done"])
+		_update_modal = func() -> void:
+			var left: float = quests["nextDayAt"] - clock.call()
+			heading.text = "Today's quests. New ones in %s" % _duration(left) if left > 0.0 else "New quests are ready. Play a little to see them."
+		_update_modal.call()
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func _quest_row(box: VBoxContainer, quest: Dictionary, amount: int, done: bool) -> void:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 14, 10, GREEN if done else GOLD.darkened(0.3), 2))
+	var column := VBoxContainer.new()
+	column.custom_minimum_size.x = 560
+	card.add_child(column)
+	var top := HBoxContainer.new()
+	var title := _label(quest["text"], 21)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(title)
+	var reward := _label("Done!" if done else reward_text(quest["reward"]), 18)
+	reward.add_theme_color_override("font_color", Color("#8fd06b") if done else Color("#ffd873"))
+	top.add_child(reward)
+	column.add_child(top)
+	if quest.has("tip"):
+		column.add_child(_label(quest["tip"], 16))
+	var bar := ProgressBar.new()
+	bar.max_value = quest["qty"]
+	bar.value = amount
+	bar.show_percentage = false
+	bar.custom_minimum_size.y = 24
+	bar.add_theme_stylebox_override("background", _box(Color(0.12, 0.09, 0.06), 10, 0))
+	bar.add_theme_stylebox_override("fill", _box(GREEN, 10, 0))
+	var count := _label("%d / %d" % [amount, quest["qty"]], 16)
+	count.set_anchors_preset(Control.PRESET_FULL_RECT)
+	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	bar.add_child(count)
+	column.add_child(bar)
+	box.add_child(card)
+
+
+## Small reminder of the next step for new players. Gone once the guide is finished.
+func _build_tracker() -> void:
+	_tracker = Button.new()
+	_tracker.name = "QuestTracker"
+	_tracker.focus_mode = Control.FOCUS_NONE
+	_tracker.position = Vector2(142, 110)
+	_tracker.visible = false
+	for style: String in ["normal", "hover", "pressed"]:
+		_tracker.add_theme_stylebox_override(style, _box(DARK, 12, 0, GOLD.darkened(0.25), 2))
+	_tracker_text = _label("", 18)
+	_tracker_text.position = Vector2(14, 6)
+	_tracker_text.add_theme_color_override("font_color", Color("#ffd873"))
+	_tracker_tip = _label("", 14)
+	_tracker_tip.position = Vector2(14, 32)
+	_tracker.add_child(_tracker_text)
+	_tracker.add_child(_tracker_tip)
+	_tracker.pressed.connect(open_quests)
+	_play.add_child(_tracker)
+
+
+func _draw_tracker() -> void:
+	var guide: Variant = _state["quests"]["guide"]
+	_tracker.visible = guide != null
+	if guide == null:
+		return
+	var quest := _quest("guide", guide["id"])
+	_tracker_text.text = "%s  %d/%d" % [quest["text"], guide["amount"], quest["qty"]]
+	_tracker_tip.text = quest["tip"]
+	_tracker.size = Vector2(maxf(_tracker_text.get_minimum_size().x, _tracker_tip.get_minimum_size().x) + 28, 60)
+
+
+## Ready-made lines only, so strangers cannot send each other free text.
+func open_greetings(greetings: Dictionary, hidden: int) -> void:
+	var box := _open_panel("Say something")
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	for id: String in greetings:
+		var button := _button("Say_" + id, greetings[id]["text"], func() -> void:
+			close_modal()
+			greeting_chosen.emit(id), GREEN)
+		button.custom_minimum_size.x = 250
+		grid.add_child(button)
+	box.add_child(grid)
+	if hidden > 0:
+		box.add_child(_button("Unhide", "Show hidden players again (%d)" % hidden, func() -> void:
+			close_modal()
+			unhide_chosen.emit(), BLUE))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func open_player(id: int, player_name: String) -> void:
+	var box := _open_panel(player_name)
+	var choose := func(report: bool) -> void:
+		close_modal()
+		hide_chosen.emit(id, report)
+	box.add_child(_button("SayHello", "Say hello", func() -> void:
+		close_modal()
+		greeting_chosen.emit("hello"), GREEN))
+	box.add_child(_button("HidePlayer", "Hide this player", choose.bind(false), BLUE))
+	box.add_child(_button("ReportPlayer", "Bad name: report and hide", choose.bind(true), RED))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func open_inventory() -> void:
+	var box := _open_panel("Inventory")
+	_redraw_modal = open_inventory
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 14)
+	for item: String in _catalog["items"]:
+		if owned(item) == 0:
+			continue
+		var cell := PanelContainer.new()
+		cell.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 14, 10, GOLD.darkened(0.3), 2))
+		var stack := VBoxContainer.new()
+		stack.custom_minimum_size.x = 120
+		var picture := _picture(item.trim_suffix("_seed"), 64)
+		picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		stack.add_child(picture)
+		var text := _label("%s\nx%d" % [_catalog["items"][item]["name"], owned(item)], 17)
+		text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		stack.add_child(text)
+		cell.add_child(stack)
+		grid.add_child(cell)
+	if grid.get_child_count() == 0:
+		box.add_child(_label("Your bag is empty."))
+		grid.free()
+	else:
+		box.add_child(grid)
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func _trade_buttons(row: HBoxContainer, text: String, action: String, item: String, choices: Array, limit: int) -> void:
+	var info := _label(text, 18)
+	info.custom_minimum_size.x = 160
+	row.add_child(info)
+	for choice: Array in choices:
+		var qty: int = choice[1]
+		var button := _button("%s_%s_%s" % [action, choice[0], item], "%s %s" % [action.capitalize(), choice[0]],
+				func() -> void: action_requested.emit(action, {"item": item, "qty": qty}), BLUE if action == "buy" else GREEN)
+		button.custom_minimum_size.x = 92
+		button.disabled = qty > limit
+		row.add_child(button)
+
+
+# --- Always-visible parts ---
+
+func _build_profile() -> void:
+	var row := HBoxContainer.new()
+	row.position = Vector2(20, 14)
+	row.add_theme_constant_override("separation", -14)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var frame := Panel.new()
+	frame.custom_minimum_size = Vector2(84, 84)
+	frame.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	frame.add_theme_stylebox_override("panel", _box(Color("#8fc4dd"), 42, 0))
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_portrait = SubViewport.new()
+	_portrait.size = Vector2i(168, 168)
+	_portrait.own_world_3d = true
+	_portrait.transparent_bg = true
+	_portrait.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	frame.add_child(_portrait)
+	var picture := TextureRect.new()
+	picture.texture = _portrait.get_texture()
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.set_anchors_preset(Control.PRESET_FULL_RECT)
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(picture)
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(84, 84)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.z_index = 1
+	holder.add_child(frame)
+	frame.size = Vector2(84, 84)
+	var ring := Panel.new()
+	ring.size = Vector2(84, 84)
+	ring.add_theme_stylebox_override("panel", _box(Color.TRANSPARENT, 42, 0, GOLD, 4))
+	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(ring)
+	row.add_child(holder)
+	_name = _label("", 22)
+	_name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var plate := _box(DARK, 14, 8, GOLD.darkened(0.25), 2)
+	plate.content_margin_left = 28
+	plate.content_margin_right = 20
+	_name.add_theme_stylebox_override("normal", plate)
+	row.add_child(_name)
+	_play.add_child(row)
+	_guest_note = _label("Guest: tap to save", 14)
+	_guest_note.position = Vector2(112, 76)
+	_guest_note.add_theme_color_override("font_color", Color("#ffd873"))
+	_play.add_child(_guest_note)
+	var touch := Button.new()
+	touch.name = "Account"
+	touch.flat = true
+	touch.focus_mode = Control.FOCUS_NONE
+	touch.position = Vector2(16, 10)
+	touch.size = Vector2(230, 90)
+	for style: String in ["normal", "hover", "pressed"]:
+		touch.add_theme_stylebox_override(style, StyleBoxEmpty.new())
+	touch.pressed.connect(open_account)
+	_play.add_child(touch)
+
+
+func _draw_portrait(look: Dictionary) -> void:
+	var model := Avatar.new()
+	model.dress(look)
+	model.rotation.y = 0.35
+	_portrait.add_child(model)
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-35, -30, 0)
+	_portrait.add_child(light)
+	var world := WorldEnvironment.new()
+	world.environment = Environment.new()
+	world.environment.background_mode = Environment.BG_COLOR
+	world.environment.background_color = Color("#8fc4dd")
+	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	world.environment.ambient_light_color = Color.WHITE
+	world.environment.ambient_light_energy = 0.5
+	_portrait.add_child(world)
+	var lens := Camera3D.new()
+	lens.fov = 26.0
+	lens.position = Vector3(0, 1.5, 2.2)
+	_portrait.add_child(lens)
+	lens.make_current()
+	_portrait.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+func _build_top_right() -> void:
+	var column := VBoxContainer.new()
+	column.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
+	column.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	column.add_theme_constant_override("separation", 4)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(minimap)
+	for text: String in ["My Farm", ""]:
+		var tag := _label(text, 17)
+		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tag.add_theme_stylebox_override("normal", _box(DARK, 12, 5, GOLD.darkened(0.25), 2))
+		column.add_child(tag)
+		_place = _clock if _clock else tag
+		_clock = tag
+	_play.add_child(column)
+	var ticker := Timer.new()
+	ticker.wait_time = 1.0
+	ticker.autostart = true
+	ticker.timeout.connect(_tick)
+	add_child(ticker)
+	_tick()
+
+	var purse := PanelContainer.new()
+	purse.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	purse.offset_right = -186
+	purse.offset_left = -186
+	purse.offset_top = 18
+	purse.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	purse.add_theme_stylebox_override("panel", _box(DARK, 22, 4, GOLD.darkened(0.25), 2))
+	purse.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.add_child(_picture("coin", 36))
+	_coins = _label("", 22)
+	_coins.custom_minimum_size.x = 70
+	_coins.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(_coins)
+	purse.add_child(row)
+	_play.add_child(purse)
+
+
+func _tick() -> void:
+	if _fps:
+		_fps.text = "%d FPS" % Engine.get_frames_per_second()
+	if _update_modal.is_valid():
+		_update_modal.call()
+	var now := Time.get_time_dict_from_system()
+	var hour: int = now["hour"]
+	_clock.text = "%d:%02d %s" % [12 if hour % 12 == 0 else hour % 12, now["minute"], "AM" if hour < 12 else "PM"]
+
+
+func _build_sidebar() -> void:
+	var panel := PanelContainer.new()
+	panel.position = Vector2(16, 108)
+	panel.add_theme_stylebox_override("panel", _box(DARK, 16, 6, GOLD.darkened(0.35), 2))
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 0)
+	panel.add_child(column)
+	for id: String in ["quests", "build", "inventory", "craft", "social"]:
+		var later := id in LATER
+		var press := toast.bind("%s will come in a later version." % id.capitalize()) if later else open_quests if id == "quests" else open_inventory
+		var item := _icon_button(id, id.capitalize(), press, 48)
+		if later:
+			item.modulate = Color(1, 1, 1, 0.5)
+		column.add_child(item)
+	_play.add_child(panel)
+
+
+func _build_controls() -> void:
+	joystick.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 18)
+	joystick.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_play.add_child(joystick)
+
+	_hotbar = HBoxContainer.new()
+	_hotbar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 16)
+	_hotbar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_hotbar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_hotbar.add_theme_constant_override("separation", 8)
+	_hotbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_play.add_child(_hotbar)
+
+	var actions := {
+		"shop": [Vector2(-114, -228), func() -> void: shop_pressed.emit()],
+		"harvest": [Vector2(-218, -168), func() -> void: harvest_pressed.emit()],
+		"plant": [Vector2(-114, -118), func() -> void: plant_pressed.emit()],
+		"town": [Vector2(-218, -278), func() -> void: travel_pressed.emit()],
+		"greet": [Vector2(-218, -168), func() -> void: greet_pressed.emit()],
+		"farm": [Vector2(-114, -118), func() -> void: travel_pressed.emit()],
+	}
+	for id: String in actions:
+		var button := _icon_button(id, id.capitalize(), actions[id][1], 62, true)
+		button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		var corner: Vector2 = actions[id][0]
+		button.offset_left = corner.x
+		button.offset_top = corner.y
+		button.offset_right = corner.x + button.custom_minimum_size.x
+		button.offset_bottom = corner.y + button.custom_minimum_size.y
+		_play.add_child(button)
+		if id in ["farm", "greet"]:
+			_town_only.append(button)
+			button.visible = false
+		elif id != "shop":
+			_farm_only.append(button)
+	_farm_only.append(_hotbar)
+
+
+func _draw_hotbar() -> void:
+	_clear(_hotbar)
+	for crop: String in _catalog["crops"]:
+		var picked := crop == seed_crop
+		var count := owned(_catalog["crops"][crop]["seed"])
+		var tile := Button.new()
+		tile.name = "Seed_" + crop
+		tile.focus_mode = Control.FOCUS_NONE
+		tile.custom_minimum_size = Vector2(84, 84)
+		for style: String in ["normal", "hover", "pressed"]:
+			tile.add_theme_stylebox_override(style, _box(Color(0.3, 0.22, 0.12, 0.95) if picked else DARK, 14, 0, Color("#ffd873") if picked else GOLD.darkened(0.35), 4 if picked else 2))
+		var picture := _picture(crop, 60)
+		picture.position = Vector2(12, 8)
+		picture.modulate.a = 1.0 if count > 0 else 0.35
+		tile.add_child(picture)
+		var number := _label(str(count), 20)
+		number.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		number.offset_right = -9
+		number.offset_bottom = -3
+		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		number.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		tile.add_child(number)
+		tile.pressed.connect(func() -> void:
+			seed_crop = "" if picked else crop
+			seed_changed.emit()
+			toast("Tap a tile to plant %s." % crop if not picked else "Seed put away.")
+			_draw_hotbar.call_deferred())
+		_hotbar.add_child(tile)
+
+
+# --- Building blocks ---
+
+func _layer() -> Control:
+	var layer := Control.new()
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return layer
+
+
+func _open_panel(title: String) -> VBoxContainer:
+	close_modal()
+	joystick.release()
+	_modal = ColorRect.new()
+	(_modal as ColorRect).color = Color(0.05, 0.04, 0.02, 0.5)
+	_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.add_child(_modal)
+	var middle := CenterContainer.new()
+	middle.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_modal.add_child(middle)
+	var panel := PanelContainer.new()
+	middle.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 16)
+	panel.add_child(box)
+	if not title.is_empty():
+		var heading := _label(title, 32)
+		heading.add_theme_color_override("font_color", Color("#ffd873"))
+		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(heading)
+	return box
+
+
+func _logo_row(box: VBoxContainer) -> VBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 34)
+	box.add_child(row)
+	row.add_child(_picture("app_icon", 360))
+	var column := VBoxContainer.new()
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(column)
+	return column
+
+
+func _picture(id: String, side: int) -> TextureRect:
+	var picture := TextureRect.new()
+	var file := "res://art/%s.png" % id
+	if ResourceLoader.exists(file):
+		picture.texture = load(file)
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.custom_minimum_size = Vector2(side, side)
+	picture.size = picture.custom_minimum_size
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return picture
+
+
+## Icon with its name underneath. Round ones get a dark disc and gold ring.
+func _icon_button(id: String, text: String, on_press: Callable, side: int, disc := false) -> Button:
+	var button := Button.new()
+	button.name = id.capitalize()
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(98, 98) if disc else Vector2(88, side + 26)
+	button.size = button.custom_minimum_size
+	var radius := int(button.size.y / 2.0) if disc else 10
+	for style: String in ["normal", "hover", "pressed"]:
+		var color := DARK if disc else Color.TRANSPARENT
+		if style == "pressed":
+			color = Color(0.4, 0.29, 0.14, 0.95)
+		button.add_theme_stylebox_override(style, _box(color, radius, 0, GOLD if disc else Color.TRANSPARENT, 3))
+	var picture := _picture(id, side)
+	picture.position = Vector2((button.size.x - side) / 2.0, 6 if disc else 2)
+	button.add_child(picture)
+	var label := _label(text, 16)
+	label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	label.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	label.offset_bottom = -8 if disc else -1
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.add_child(label)
+	button.pressed.connect(on_press)
+	return button
+
+
+func _label(text: String, font_size := 21) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label
+
+
+func _button(id: String, text: String, on_press: Callable, color: Color) -> Button:
+	var button := Button.new()
+	button.name = id
+	button.text = text
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(110, 56)
+	button.add_theme_stylebox_override("normal", _box(color, 14, 8, color.lightened(0.25), 2))
+	button.add_theme_stylebox_override("hover", _box(color.lightened(0.08), 14, 8, color.lightened(0.3), 2))
+	button.add_theme_stylebox_override("pressed", _box(color.darkened(0.15), 14, 8, color, 2))
+	button.add_theme_stylebox_override("disabled", _box(Color(0.26, 0.21, 0.16), 14, 8))
+	button.pressed.connect(on_press)
+	return button
+
+
+func _swatch(hex: String, group: ButtonGroup, on_press: Callable) -> Button:
+	var button := Button.new()
+	button.toggle_mode = true
+	button.button_group = group
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(64, 52)
+	for style: String in ["normal", "hover"]:
+		button.add_theme_stylebox_override(style, _box(Color(hex), 14, 4, Color(0, 0, 0, 0.35), 2))
+	for style: String in ["pressed", "hover_pressed"]:
+		button.add_theme_stylebox_override(style, _box(Color(hex), 14, 4, Color("#ffd873"), 5))
+	button.pressed.connect(on_press)
+	return button
+
+
+func _box(color: Color, radius: int, padding: int, border := Color.TRANSPARENT, width := 0) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = color
+	box.set_corner_radius_all(radius)
+	box.set_content_margin_all(padding)
+	if padding > 0:
+		box.content_margin_left = padding + 6
+		box.content_margin_right = padding + 6
+	if border.a > 0.0:
+		box.border_color = border
+		box.set_border_width_all(width)
+	return box
+
+
+func _make_theme() -> Theme:
+	var bold := FontVariation.new()
+	bold.base_font = ThemeDB.fallback_font
+	bold.variation_embolden = 0.5
+	var theme := Theme.new()
+	theme.default_font = bold
+	theme.default_font_size = 21
+	theme.set_color("font_color", "Label", TEXT)
+	theme.set_color("font_outline_color", "Label", Color(0.08, 0.05, 0.02, 0.9))
+	theme.set_constant("outline_size", "Label", 4)
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+		theme.set_color(state, "Button", Color.WHITE)
+	theme.set_color("font_disabled_color", "Button", Color("#8d7f6c"))
+	theme.set_stylebox("panel", "PanelContainer", _box(PANEL, 22, 22, GOLD, 4))
+	theme.set_stylebox("normal", "LineEdit", _box(Color("#fff6e3"), 12, 10, GOLD, 2))
+	theme.set_stylebox("focus", "LineEdit", _box(Color.TRANSPARENT, 12, 10, Color("#8fd06b"), 3))
+	theme.set_color("font_color", "LineEdit", Color("#3d2a1a"))
+	theme.set_color("font_placeholder_color", "LineEdit", Color("#80705a"))
+	theme.set_color("caret_color", "LineEdit", Color("#3d2a1a"))
+	return theme
+
+
+func _number(value: int) -> String:
+	var text := str(value)
+	for at in range(text.length() - 3, 0, -3):
+		text = text.insert(at, ",")
+	return text
+
+
+func _clear(node: Node) -> void:
+	for child in node.get_children():
+		node.remove_child(child)
+		child.queue_free()

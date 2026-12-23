@@ -1,0 +1,582 @@
+extends Node
+## Plays through real input against server/test/e2e-server.ts. --scenario= picks farming, camera, animals, account, town or crowd.
+
+const MainScene := preload("res://main.tscn")
+var game: Game
+var shots := ""
+var scenario := "farming"
+var server := ""
+var opened_url := ""
+var token_file := "user://player.token"
+var failed := false
+var finished := false
+
+
+func _ready() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--shots="):
+			shots = arg.trim_prefix("--shots=")
+		elif arg.begins_with("--server="):
+			server = arg.trim_prefix("--server=")
+		elif arg.begins_with("--scenario="):
+			scenario = arg.trim_prefix("--scenario=")
+		elif arg.begins_with("--session="):
+			token_file = "user://%s.token" % arg.trim_prefix("--session=")
+	if token_file == "user://player.token":
+		push_error("Pass --session= so the test cannot touch the real login")
+		get_tree().quit(1)
+		return
+	get_tree().create_timer(50.0).timeout.connect(func() -> void:
+		if not finished:
+			check(false, "finished in time")
+		get_tree().quit(1 if failed else 0))
+	DirAccess.remove_absolute(token_file)
+	await call_test("ready")
+	await wait(0.5)
+	await create_farmer()
+	if scenario == "camera":
+		await run_camera()
+	elif scenario == "animals":
+		await run_animals()
+	elif scenario == "account":
+		await run_account()
+	elif scenario == "town":
+		await run_town()
+	elif scenario == "crowd":
+		await run_crowd()
+	else:
+		await run_farming()
+	DirAccess.remove_absolute(token_file)
+	print("%s: %s" % [scenario, "FAILED" if failed else "PASSED"])
+	finished = true
+	await call_test("done")
+	get_tree().quit(1 if failed else 0)
+
+
+func create_farmer() -> void:
+	await start()
+	await until(func() -> bool: return find("Guest") != null)
+	await shot("0-title")
+	await press(find("Guest"))
+	await until(func() -> bool: return find("NameEdit") != null)
+	await shot("1-create")
+	(find("NameEdit") as LineEdit).text = "Tester"
+	await press(find("Start"))
+	await until(func() -> bool: return game.is_playing())
+	check(coins() == 20, "starts with 20 coins")
+
+
+func run_farming() -> void:
+	await press(find("Seed_tomato"))
+	for x in 3:
+		await tap_tile(Vector2i(9 + x, 10))
+		await until(func() -> bool: return game.state["plantings"].size() == x + 1)
+	check(game.hud.owned("tomato_seed") == 7, "three seeds used")
+	check(coins() == 25 and game.hud._toast.text.contains("Quest done: Plant 3 crops! +5 coins"), "the first quest pays 5 coins")
+	check(game.hud._tracker_text.text == "Harvest 6 crops  0/6", "the reminder shows the next step")
+	check(not game.hud._toast.get_global_rect().intersects(game.hud._tracker.get_global_rect()), "messages do not cover the reminder")
+	await shot("2-planted")
+
+	await tap_tile(Vector2i(9, 10))
+	await wait(1.5)
+	check(game.state["plantings"].size() == 3, "early harvest does nothing")
+
+	await skip(150_000)
+	await restart()
+	check(game.state["plantings"].size() == 3, "crops survive reconnect")
+	await shot("3-growing")
+	await skip(150_000)
+	await restart()
+	await shot("4-ready")
+	await tap_tile(Vector2i(9, 10))
+	await until(func() -> bool: return game.state["plantings"].size() == 2)
+	for x in 2:
+		await press(find("Harvest"))
+		await until(func() -> bool: return game.state["plantings"].size() == 1 - x)
+	check(game.hud.owned("tomato") == 6, "six tomatoes harvested")
+	check(game.hud.owned("tomato_seed") == 12, "the harvest quest gives seeds")
+
+	await press(find("Shop"))
+	await until(func() -> bool: return find("sell_all_tomato") != null)
+	await shot("5-market")
+	await press(find("sell_all_tomato"))
+	await until(func() -> bool: return coins() == 53)
+	await press(find("buy_5_tomato_seed"))
+	await until(func() -> bool: return coins() == 43)
+	await press(find("Close"))
+	await press(find("Quests"))
+	await wait(0.2)
+	check(game.state["quests"]["daily"].size() == 3 and find("Close") != null, "three daily quests open after the first sale")
+	await shot("40-quests")
+	await press(find("Close"))
+	await restart()
+	check(coins() == 43 and game.hud.owned("tomato") == 0, "balance survives reconnect")
+
+	await game.perform("rename", {"animalId": int(game.state["animals"][0]["id"]), "name": "Bituin"})
+	await press(find("Town"))
+	await until(func() -> bool: return coins() == 53)
+	check(game.state["quests"]["guide"]["id"] == "greet", "visiting the town finishes a quest")
+	await until(func() -> bool: return not game.hud._cover.visible)
+	await press(find("Greet"))
+	await press(find("Say_hello"))
+	await until(func() -> bool: return coins() == 63)
+	check(true, "greeting finishes a quest")
+	await shot("41-quest-done")
+
+
+func run_camera() -> void:
+	var angle := game.camera.rotation
+	for i in 30:
+		wheel(MOUSE_BUTTON_WHEEL_UP)
+	await wait(0.3)
+	check(is_equal_approx(game.camera.zoom, 1.3), "zoom in stops at 130%")
+	await shot("6-zoom-in")
+	for i in 30:
+		wheel(MOUSE_BUTTON_WHEEL_DOWN)
+	await wait(0.3)
+	check(is_equal_approx(game.camera.zoom, 0.8), "zoom out stops at 80%")
+	await shot("7-zoom-out")
+	check(game.camera.rotation == angle, "camera angle never changes")
+
+	touch(0, Vector2(500, 360), true)
+	touch(1, Vector2(700, 360), true)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 1
+	drag.position = to_window(Vector2(740, 360))
+	Input.parse_input_event(drag)
+	await wait(0.2)
+	check(is_equal_approx(game.camera.zoom, 0.96), "pinch zooms by finger distance")
+	var stood := game.avatar.position
+	touch(1, Vector2(740, 360), false)
+	touch(0, Vector2(500, 360), false)
+	await wait(0.4)
+	check(game.avatar.position == stood, "pinch does not count as a tap")
+
+	var screen := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
+	for node in game.find_children("*", "Button", true, false):
+		if not screen.encloses((node as Button).get_global_rect()):
+			check(false, "%s is on screen" % node.name)
+	var stick := game.hud.joystick.get_global_rect().get_center()
+	await mouse(stick + Vector2(50, 0), true)
+	await wait(0.8)
+	check(game.avatar.position.x > stood.x + 1.5, "joystick walks right")
+	await mouse(stick, false)
+	stood = game.avatar.position
+	await wait(0.3)
+	check(game.avatar.position == stood, "releasing the joystick stops")
+	await press(find("Inventory"))
+	await shot("8-inventory")
+	await press(find("Close"))
+	check(not game.hud.is_modal_open(), "inventory opens and closes")
+	await press(find("Seed_tomato"))
+	await press(find("Plant"))
+	await until(func() -> bool: return game.state["plantings"].size() == 1)
+
+	# Two actions at once must both go through, even though the first is still in flight.
+	game.perform("buy", {"item": "tomato_seed", "qty": 1})
+	game.perform("buy", {"item": "tomato_seed", "qty": 1})
+	await until(func() -> bool: return coins() == 16)
+
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	await measure("farm")
+
+	game.api.base_url = "http://127.0.0.1:1"
+	await game.perform("buy", {"item": "tomato_seed", "qty": 1})
+	check(coins() == 16, "offline action changes nothing")
+	var asked := Time.get_ticks_msec()
+	await game._connect()
+	check(Time.get_ticks_msec() - asked < 6000, "offline screen appears within 6 seconds")
+	check(find("Retry") != null, "offline screen offers retry")
+
+
+func run_animals() -> void:
+	var llama: Critter = game.herd.get_child(0)
+	check(llama.kind == "llama" and llama._body.scale.x < 0.51, "a baby llama is waiting")
+	for tile: Vector2i in [Vector2i(14, 12), Vector2i(19, 12)]:
+		await tap_tile(tile)
+		await wait(1.6)
+	check(llama.position.distance_to(game.avatar.position) < 3.0, "the llama follows its owner")
+	await shot("9-baby-llama")
+	await click(game.camera.unproject_position(llama.position + Vector3(0, 0.6, 0)))
+	await until(func() -> bool: return find("PetName") != null)
+	(find("PetName") as LineEdit).text = "Bituin"
+	await press(find("Rename"))
+	await until(func() -> bool: return game.state["animals"][0]["name"] == "Bituin")
+	await shot("10-llama-panel")
+	await press(find("Close"))
+
+	# Earn enough for a hen without walking.
+	for x in 10:
+		await game.perform("plant", {"x": x, "y": 15, "crop": "tomato"})
+	await skip(300_000)
+	for x in 10:
+		await game.perform("harvest", {"x": x, "y": 15})
+	await game.perform("sell", {"item": "tomato", "qty": 20})
+	check(coins() == 95, "sold twenty tomatoes, with two quest rewards")
+	await press(find("Shop"))
+	await until(func() -> bool: return find("Tab_animals") != null)
+	await press(find("Tab_animals"))
+	await wait(0.2)
+	await press(find("buy_chicken"))
+	await until(func() -> bool: return game.state["animals"].size() == 2)
+	await press(find("buy_10_feed"))
+	await until(func() -> bool: return game.hud.owned("feed") == 15)
+	await shot("11-animal-market")
+	await press(find("Close"))
+	await skip(600_000)
+	await game._connect_again()
+	var hen: Critter = game.herd.get_child(1)
+	hen.position = Vector3(25, 0, 9.5)  # it starts anywhere in the pen, even too far away to notice anyone
+	game.avatar.position = game.farm.center(Scenery.gate("chicken")) - Vector3(1, 0, 0)
+	game.camera.snap()
+	await until(func() -> bool: return hen.greetings > 0 and hen.action == "flutter")
+	check(true, "the hen flutters when the player comes close")
+	await shot("12-pens")
+	await click(game.camera.unproject_position(Vector3(25, 0, 10)))
+	await until(func() -> bool: return find("Feed") != null)
+	await press(find("Feed"))
+	await until(func() -> bool: return game.hud.owned("feed") == 14)
+	await skip(600_000)
+	await game._connect_again()
+	await wait(1.1)
+	await press(find("Collect"))
+	await until(func() -> bool: return game.hud.owned("egg") == 1)
+	check(true, "hen grew up, ate and laid an egg")
+	await press(find("Close"))
+	await skip(259_200_000)
+	await game._connect_again()
+	await wait(0.6)
+	check(is_equal_approx(llama._body.scale.x, 1.0), "the llama is an adult after three days")
+	await shot("13-adult-llama")
+
+
+func run_account() -> void:
+	await game.perform("buy", {"item": "tomato_seed", "qty": 2})
+	await press(find("Account"))
+	await shot("14-guest-account")
+	await press(find("Email"))
+	(find("EmailEdit") as LineEdit).text = "tala@example.com"
+	await press(find("SendCode"))
+	await until(func() -> bool: return find("CodeEdit") != null)
+	await shot("15-code")
+	(find("CodeEdit") as LineEdit).text = (await call_test("code"))["code"]
+	await press(find("Confirm"))
+	await until(func() -> bool: return game.state["account"].has("email"))
+	check(true, "guest farm saved by email")
+	await press(find("Facebook"))
+	await use_facebook()
+	await until(func() -> bool: return game.state["account"].has("facebook"))
+	await shot("16-saved-account")
+	await press(find("SignOut"))
+	await to_new_game()
+	check(game.api.token.is_empty(), "signing out clears the login")
+
+	await press(find("Email"))
+	await skip(60_000)
+	(find("EmailEdit") as LineEdit).text = "TALA@example.com"
+	await press(find("SendCode"))
+	await until(func() -> bool: return find("CodeEdit") != null)
+	(find("CodeEdit") as LineEdit).text = (await call_test("code"))["code"]
+	await press(find("Confirm"))
+	await until(func() -> bool: return game.is_playing())
+	check(coins() == 16, "email brings the farm back")
+
+	await press(find("Account"))
+	await press(find("SignOut"))
+	await to_new_game()
+	# A guest farm on this device, then the real one through Facebook.
+	await press(find("Guest"))
+	(find("NameEdit") as LineEdit).text = "Mistake"
+	await press(find("Start"))
+	await until(func() -> bool: return game.is_playing())
+	await press(find("Account"))
+	await press(find("Facebook"))
+	await use_facebook()
+	await until(func() -> bool: return find("Switch") != null)
+	await shot("17-switch")
+	var old := game.get_instance_id()
+	await press(find("Switch"))
+	await until(func() -> bool: return not is_instance_id_valid(old))
+	pick_game()
+	await until(func() -> bool: return game.is_playing())
+	check(game.state["name"] == "Tester" and coins() == 16, "Facebook brings the farm back")
+
+	await call_test("suspend")
+	await press(find("Shop"))
+	game.perform("buy", {"item": "feed", "qty": 1})
+	await to_new_game("DeleteAccount")
+	await shot("18-suspended")
+	await press(find("DeleteAccount"))
+	await press(find("Erase"))
+	check(find("Erase") != null and (find("Erase") as Button).disabled, "deleting needs the typed word")
+	var edit := find("DeleteEdit") as LineEdit
+	edit.text = "DELETE"
+	edit.text_changed.emit(edit.text)
+	await shot("19-delete")
+	await press(find("Erase"))
+	await to_new_game()
+	check(game.api.token.is_empty(), "deleting the account returns to the first screen")
+
+
+func run_town() -> void:
+	await game.perform("plant", {"x": 9, "y": 10, "crop": "tomato"})
+	await press(find("Town"))
+	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
+	check(not game.farm.visible and game.town.visible, "walking out of the gate leads to town")
+	check(not find("Harvest").visible and find("Farm").visible, "town has its own buttons")
+	var llama: Critter = game.herd.get_child(0)
+	check(llama.position.distance_to(game.avatar.position) < 3.0, "the llama comes along")
+	await shot("20-town-gate")
+	for id: String in TownScenery.BUILDINGS:
+		check(game.town.path(game.avatar.position, game.town.door(id)).size() > 1, "a path leads to %s" % id)
+	check(game.town.path(game.avatar.position, Vector2i(50, 26)).size() > 1, "a path leads onto the dock")
+	check(game.town.path(game.avatar.position, Vector2i(50, 24)).is_empty(), "nobody walks on water")
+
+	var nena: Avatar = game.town.get_node("Nena")
+	game.avatar.position = game.town.center(Vector2i(27, 28))
+	nena.walk(PackedVector3Array())
+	nena.position = game.town.center(Vector2i(29, 28))
+	game.town._pause[nena] = 5.0
+	game.camera.snap()
+	await wait(0.2)
+	await shot("21-plaza")
+	await click(game.camera.unproject_position(nena.position + Vector3(0, 0.9, 0)))
+	check(game.hud._toast.text.begins_with("Nena:"), "townsfolk answer a tap")
+	await press(find("Shop"))
+	await until(func() -> bool: return find("buy_1_tomato_seed") != null)
+	await press(find("buy_1_tomato_seed"))
+	await until(func() -> bool: return coins() == 18)
+	check(true, "the town market sells seeds")
+	await press(find("Close"))
+
+	for view: Array in [["22-hall", Vector2i(27, 7)], ["23-west", Vector2i(7, 20)], ["24-lake", Vector2i(45, 27)], ["25-east", Vector2i(45, 11)], ["26-north-west", Vector2i(8, 7)], ["27-vehicles", Vector2i(6, 30)]]:
+		game.avatar.position = game.town.center(view[1])
+		game.camera.snap()
+		await wait(0.2)
+		await shot(view[0])
+	game.avatar.position = game.town.center(Vector2i(15, 8))
+	game.camera.snap()
+	await wait(0.2)
+	await click(game.camera.unproject_position(Vector3(15, 1.0, 5.9)))
+	await until(func() -> bool: return game.hud._toast.text.begins_with("The Vet Clinic"))
+	check(true, "a closed shop says so at its door")
+
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	game.avatar.position = game.town.center(Vector2i(27, 28))
+	game.camera.snap()
+	await measure("town")
+	game.avatar.position = game.town.center(Vector2i(27, 40))
+	game.camera.snap()
+	await press(find("Farm"))
+	await until(func() -> bool: return game.place == game.farm and not game.hud._cover.visible)
+	check(game.farm.visible and not game.town.visible and find("Harvest").visible, "the gate leads home")
+	check(game.state["plantings"].size() == 1, "crops are still there")
+	await shot("28-home-again")
+	game.avatar.position = game.farm.center(Vector2i(20, 6))
+	game.camera.snap()
+	await measure("farm")
+
+
+func run_crowd() -> void:
+	await press(find("Town"))
+	await until(func() -> bool: return game.hud._place.text == "Town: only you")
+	await until(func() -> bool: return not game.hud._cover.visible)
+	await call_test("visitor")
+	await until(func() -> bool: return game.crowd._people.size() == 1 and game.hud._place.text == "Town: 2 players")
+	var id: int = game.crowd._people.keys()[0]
+	var kiko: Avatar = game.crowd._people[id]
+	check(game.crowd.name_of(id) == "Kiko", "another player appears by name")
+	await until(func() -> bool: return kiko.position.distance_to(Vector3(29.5, 0, 40.5)) < 0.1)
+	check(true, "the other player walks to where they really are")
+	await visitor_does({"t": "say", "what": "dance"})
+	await until(func() -> bool: return is_instance_valid(kiko._speech) and kiko._speech.text == "Let's dance!")
+	await shot("30-other-player")
+
+	await press(find("Greet"))
+	await shot("31-greetings")
+	await press(find("Say_hello"))
+	await until(func() -> bool: return is_instance_valid(game.avatar._speech))
+	await shot("32-hello")
+	game.avatar.steer(Vector2(-1, 0), 0.4, game.place.can_stand)
+	await wait(0.6)
+	var heard: Array = (await call_test("heard"))["heard"]
+	check(heard.any(func(m: Dictionary) -> bool: return m["t"] == "say" and m["what"] == "hello"), "the other player hears the greeting")
+	check(heard.any(func(m: Dictionary) -> bool: return m["t"] == "moves" and absf(m["list"][0][1] - game.avatar.position.x) < 0.02), "the other player sees this one walk")
+
+	# A lost connection comes back by itself.
+	game.crowd._socket.close()
+	await until(func() -> bool: return game.crowd._people.is_empty())
+	await until(func() -> bool: return game.crowd._people.size() == 1)
+	check(true, "the town reconnects by itself")
+	id = game.crowd._people.keys()[0]
+	kiko = game.crowd._people[id]
+	await click(game.camera.unproject_position(kiko.position + Vector3(0, 0.9, 0)))
+	await until(func() -> bool: return find("ReportPlayer") != null)
+	await shot("33-player-panel")
+	await press(find("ReportPlayer"))
+	await until(func() -> bool: return game.crowd._people.is_empty() and game.crowd.hidden == 1)
+	check(true, "a reported player is hidden")
+	await press(find("Greet"))
+	await press(find("Unhide"))
+	await until(func() -> bool: return game.crowd._people.size() == 1 and game.crowd.hidden == 0)
+	check(true, "hidden players can be shown again")
+	await press(find("Farm"))
+	await until(func() -> bool: return game.place == game.farm and not game.hud._cover.visible)
+	check(game.crowd._socket == null and game.hud._place.text == "My Farm", "going home leaves the shared town")
+
+	await press(find("Town"))
+	await until(func() -> bool: return game.crowd.is_connected_to_town())
+	await call_test("suspend")
+	await to_new_game("DeleteAccount")
+	check(true, "suspending someone in town takes them out")
+
+
+func visitor_does(message: Dictionary) -> void:
+	await call_test("visitor-does?message=" + JSON.stringify(message).uri_encode())
+
+
+## The server's fake Facebook logs in at once and lands on the page that shows the code.
+func use_facebook() -> void:
+	await until(func() -> bool: return opened_url != "" and find("CodeEdit") != null)
+	var http := HTTPRequest.new()
+	add_child(http)
+	http.request(opened_url)
+	opened_url = ""
+	var page: String = (await http.request_completed)[3].get_string_from_utf8()
+	http.queue_free()
+	var found := RegEx.create_from_string("<b>(\\d{6})</b>").search(page)
+	check(found != null, "browser page shows a code")
+	(find("CodeEdit") as LineEdit).text = found.get_string(1)
+	await press(find("Confirm"))
+
+
+func measure(where: String) -> void:
+	await wait(2.5)
+	print("%s draw calls: %d, uncapped fps: %d" % [where, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), Engine.get_frames_per_second()])
+
+
+func to_new_game(button := "Guest") -> void:
+	var old := game.get_instance_id()
+	await until(func() -> bool: return not is_instance_id_valid(old))
+	pick_game()
+	await until(func() -> bool: return find(button) != null)
+
+
+func pick_game() -> void:
+	for child in get_children():
+		if child is Game and not child.is_queued_for_deletion():
+			game = child
+			game.open_url = func(url: String) -> void: opened_url = url
+
+
+func start() -> void:
+	add_child(MainScene.instantiate())
+	pick_game()
+	await wait(0.2)
+
+
+func restart() -> void:
+	game.queue_free()
+	await game.tree_exited
+	await start()
+	await until(func() -> bool: return game.is_playing())
+	await wait(0.3)
+
+
+func coins() -> int:
+	return int(game.state["coins"])
+
+
+func check(ok: bool, what: String) -> void:
+	print(("ok    " if ok else "FAIL  ") + what)
+	failed = failed or not ok
+
+
+func wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds).timeout
+
+
+func until(done: Callable) -> void:
+	for i in 80:
+		if done.call():
+			await wait(0.1)
+			return
+		await wait(0.1)
+	check(false, "timed out waiting")
+	print_stack()
+	finished = true
+	await call_test("done")  # lets the other windows finish
+	get_tree().quit(1)
+	await get_tree().create_timer(60.0).timeout
+
+
+func find(node_name: String) -> Node:
+	return game.find_child(node_name, true, false)
+
+
+func press(target: Control) -> void:
+	if target == null:
+		check(false, "button exists")
+		return
+	await click(target.get_global_rect().get_center())
+
+
+func tap_tile(tile: Vector2i) -> void:
+	await click(game.camera.unproject_position(game.farm.center(tile)))
+
+
+func to_window(at: Vector2) -> Vector2:
+	return get_viewport().get_screen_transform() * at
+
+
+func click(at: Vector2) -> void:
+	await mouse(at, true)
+	await mouse(at, false)
+
+
+func mouse(at: Vector2, down: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = to_window(at)
+	event.global_position = event.position
+	event.pressed = down
+	Input.parse_input_event(event)
+	await wait(0.08)
+
+
+func wheel(which: MouseButton) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = which
+	event.position = to_window(Vector2(640, 360))
+	event.pressed = true
+	Input.parse_input_event(event)
+
+
+func touch(index: int, at: Vector2, down: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.position = to_window(at)
+	event.pressed = down
+	Input.parse_input_event(event)
+
+
+func skip(ms: int) -> void:
+	await call_test("skip?ms=%d" % ms)
+
+
+func call_test(path: String) -> Dictionary:
+	var http := HTTPRequest.new()
+	add_child(http)
+	http.request(server + "/test/" + path)
+	var reply: Array = await http.request_completed
+	http.queue_free()
+	return JSON.parse_string(reply[3].get_string_from_utf8())
+
+
+func shot(label: String) -> void:
+	if shots.is_empty():
+		return
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(shots.path_join(label + ".png"))

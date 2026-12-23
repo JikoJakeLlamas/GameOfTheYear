@@ -1,0 +1,76 @@
+{
+  "starter": { "coins": 20, "items": { "tomato_seed": 10 } },
+  "helpWhenBroke": { "item": "tomato_seed", "qty": 5 },
+  "items": {
+    "tomato_seed": { "name": "Tomato seed", "buyPrice": 2 },
+    "tomato": { "name": "Tomato", "sellPrice": 3 },
+    "carrot_seed": { "name": "Carrot seed", "buyPrice": 3 },
+    "carrot": { "name": "Carrot", "sellPrice": 4 },
+    "corn_seed": { "name": "Corn seed", "buyPrice": 4 },
+    "corn": { "name": "Corn", "sellPrice": 6 },
+    "cabbage_seed": { "name": "Cabbage seed", "buyPrice": 6 },
+    "cabbage": { "name": "Cabbage", "sellPrice": 12 },
+    "feed": { "name": "Animal feed", "buyPrice": 2 },
+    "egg": { "name": "Egg", "sellPrice": 6 },
+    "milk": { "name": "Milk", "sellPrice": 20 },
+    "wool": { "name": "Wool", "sellPrice": 30 }
+  },
+  "animals": {
+    "llama": { "name": "Llama", "plural": "Llamas", "gift": true, "max": 1, "growSeconds": 259200, "feed": 2, "produce": "wool", "produceSeconds": 14400 },
+    "chicken": { "name": "Chicken", "plural": "Chickens", "buyPrice": 40, "max": 8, "growSeconds": 600, "feed": 1, "produce": "egg", "produceSeconds": 600 },
+    "cow": { "name": "Cow", "plural": "Cows", "buyPrice": 200, "max": 4, "growSeconds": 1800, "feed": 3, "produce": "milk", "produceSeconds": 1800 }
+  },
+  "crops": {
+    "tomato": { "name": "Tomato", "seed": "tomato_seed", "produce": "tomato", "yield": 2, "growSeconds": 300 },
+    "carrot": { "name": "Carrot", "seed": "carrot_seed", "produce": "carrot", "yield": 3, "growSeconds": 600 },
+    "corn": { "name": "Corn", "seed": "corn_seed", "produce": "corn", "yield": 3, "growSeconds": 900 },
+    "cabbage": { "name": "Cabbage", "seed": "cabbage_seed", "produce": "cabbage", "yield": 2, "growSeconds": 1200 }
+  },
+  "farm": {
+    "size": 20,
+    "house": { "x": 2, "y": 1, "w": 5, "h": 4 },
+    "market": { "x": 13, "y": 1, "w": 4, "h": 2 }
+  },
+  "quests": {
+    "dayOffsetHours": 8,
+    "dailyCount": 3,
+    "dailyAfter": "sell",
+    "guide": [
+      { "id": "plant", "text": "Plant 3 crops", "tip": "Pick a seed at the bottom, then tap your field.", "event": "plant", "qty": 3, "reward": { "coins": 5 } },
+      { "id": "harvest", "text": "Harvest 6 crops", "tip": "Tomatoes take 5 minutes. Then press Harvest.", "event": "harvest", "qty": 6, "reward": { "items": { "tomato_seed": 5 } } },
+      { "id": "sell", "text": "Sell 6 crops", "tip": "Press Shop to visit the market.", "event": "sell", "qty": 6, "reward": { "coins": 10 } },
+      { "id": "name", "text": "Name your llama", "tip": "Tap the llama that follows you.", "event": "rename", "qty": 1, "reward": { "items": { "feed": 5 } } },
+      { "id": "town", "text": "Visit the town", "tip": "Press Town, or walk out of the gate.", "event": "visit", "qty": 1, "reward": { "coins": 10 } },
+      { "id": "greet", "text": "Say something in town", "tip": "Press Greet while you are in town.", "event": "greet", "qty": 1, "reward": { "coins": 10 } },
+      { "id": "chicken", "text": "Get a chicken", "tip": "Buy a baby at the market, under Animals.", "event": "own", "of": "chicken", "qty": 1, "reward": { "items": { "feed": 10 } } },
+      { "id": "feed", "text": "Feed a chicken", "tip": "It grows up in 10 minutes. Then tap its pen.", "event": "feed", "of": "chicken", "qty": 1, "reward": { "coins": 10 } },
+      { "id": "egg", "text": "Collect an egg", "tip": "Tap the chicken pen 10 minutes after feeding.", "event": "collect", "of": "egg", "qty": 1, "reward": { "coins": 20 } }
+    ],
+    "daily": [
+      { "id": "tomato", "text": "Harvest 10 tomatoes", "event": "harvest", "of": "tomato", "qty": 10, "reward": { "coins": 10 } },
+      { "id": "carrot", "text": "Harvest 9 carrots", "event": "harvest", "of": "carrot", "qty": 9, "reward": { "coins": 12 } },
+      { "id": "corn", "text": "Harvest 9 corn", "event": "harvest", "of": "corn", "qty": 9, "reward": { "coins": 15 } },
+      { "id": "cabbage", "text": "Harvest 6 cabbages", "event": "harvest", "of": "cabbage", "qty": 6, "reward": { "coins": 15 } },
+      { "id": "plant", "text": "Plant 12 crops", "event": "plant", "qty": 12, "reward": { "coins": 10 } },
+      { "id": "sell", "text": "Sell 15 things", "event": "sell", "qty": 15, "reward": { "coins": 12 } },
+      { "id": "greet", "text": "Greet 3 times in town", "event": "greet", "qty": 3, "reward": { "coins": 8 } },
+      { "id": "egg", "text": "Collect 4 eggs", "event": "collect", "of": "egg", "qty": 4, "reward": { "coins": 12 }, "needs": "chicken" },
+      { "id": "milk", "text": "Collect 2 milk", "event": "collect", "of": "milk", "qty": 2, "reward": { "coins": 20 }, "needs": "cow" }
+    ]
+  },
+  "greetings": {
+    "hello": { "text": "Hello!", "move": "wave" },
+    "welcome": { "text": "Nice to meet you!", "move": "wave" },
+    "follow": { "text": "Follow me!", "move": "wave" },
+    "thanks": { "text": "Thank you!", "move": "jump" },
+    "yay": { "text": "Yay!", "move": "jump" },
+    "dance": { "text": "Let's dance!", "move": "dance" },
+    "farm": { "text": "Time to harvest!", "move": "jump" },
+    "bye": { "text": "Goodbye!", "move": "wave" }
+  },
+  "avatar": {
+    "skin": ["#f3cfae", "#d9a37a", "#b57a50", "#7c4d32"],
+    "hair": ["#2b1d17", "#6b3f22", "#c98a3c", "#8d8d96"],
+    "shirt": ["#e2574c", "#3f8fd2", "#4aa564", "#f0b63a"]
+  }
+}

@@ -1,0 +1,497 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import catalogJson from './catalog.json' with { type: 'json' };
+import { QUEST_SCHEMA, type QuestCatalog, Quests } from './quests.ts';
+
+type Item = { name: string; buyPrice?: number; sellPrice?: number };
+type Crop = { name: string; seed: string; produce: string; yield: number; growSeconds: number };
+/** Animals hatch or are born as babies. Once grown, each feeding gives one product after produceSeconds. */
+type Animal = {
+  name: string;
+  plural: string;
+  gift?: boolean; // every player gets one for free
+  buyPrice?: number;
+  max: number;
+  growSeconds: number;
+  feed: number;
+  produce: string;
+  produceSeconds: number;
+};
+type Rect = { x: number; y: number; w: number; h: number };
+export type Catalog = {
+  starter: { coins: number; items: Record<string, number> };
+  helpWhenBroke: { item: string; qty: number };
+  items: Record<string, Item>;
+  crops: Record<string, Crop>;
+  animals: Record<string, Animal>;
+  farm: { size: number; house: Rect; market: Rect };
+  quests: QuestCatalog;
+  greetings: Record<string, { text: string; move: string }>;
+  avatar: Record<'skin' | 'hair' | 'shirt', string[]>;
+};
+export const catalog: Catalog = catalogJson;
+
+export class GameError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly reason: string | undefined; // free text for the player
+  constructor(status: number, code: string, reason?: string) {
+    super(code);
+    this.status = status;
+    this.code = code;
+    this.reason = reason;
+  }
+}
+
+export type Params = Record<string, unknown>;
+const MAX_QTY = 999;
+const SEEN_EVERY_MS = 30_000;
+const REQUEST_KEEP_MS = 7 * 24 * 3600 * 1000;
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS players (
+  id INTEGER PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE, -- unused since schema 1: logins live in sessions
+  name TEXT NOT NULL,
+  avatar TEXT NOT NULL,
+  coins INTEGER NOT NULL CHECK (coins >= 0),
+  rev INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS inventory (
+  player_id INTEGER NOT NULL REFERENCES players(id),
+  item TEXT NOT NULL,
+  qty INTEGER NOT NULL CHECK (qty >= 0),
+  PRIMARY KEY (player_id, item)
+) STRICT;
+CREATE TABLE IF NOT EXISTS plantings (
+  player_id INTEGER NOT NULL REFERENCES players(id),
+  x INTEGER NOT NULL,
+  y INTEGER NOT NULL,
+  crop TEXT NOT NULL,
+  planted_at INTEGER NOT NULL,
+  ready_at INTEGER NOT NULL,
+  PRIMARY KEY (player_id, x, y)
+) STRICT;
+CREATE TABLE IF NOT EXISTS animals (
+  id INTEGER PRIMARY KEY,
+  player_id INTEGER NOT NULL REFERENCES players(id),
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  born_at INTEGER NOT NULL,
+  grown_at INTEGER NOT NULL,
+  ready_at INTEGER -- NULL while hungry
+) STRICT;
+CREATE INDEX IF NOT EXISTS animals_by_player ON animals (player_id, kind);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  player_id INTEGER NOT NULL REFERENCES players(id),
+  created_at INTEGER NOT NULL,
+  seen_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS sessions_by_player ON sessions (player_id);
+CREATE TABLE IF NOT EXISTS identities (
+  provider TEXT NOT NULL, -- 'email' or 'facebook'
+  subject TEXT NOT NULL, -- the address, or the Facebook user id
+  player_id INTEGER NOT NULL REFERENCES players(id),
+  label TEXT NOT NULL, -- shown to the player and admin
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (provider, subject),
+  UNIQUE (player_id, provider)
+) STRICT;
+CREATE TABLE IF NOT EXISTS pending_identities (
+  token_hash TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  label TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS requests (
+  player_id INTEGER NOT NULL REFERENCES players(id),
+  request_id TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  result TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (player_id, request_id)
+) STRICT;
+CREATE TABLE IF NOT EXISTS hidden_players (
+  player_id INTEGER NOT NULL REFERENCES players(id),
+  hidden_id INTEGER NOT NULL REFERENCES players(id),
+  PRIMARY KEY (player_id, hidden_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS hidden_by_hidden ON hidden_players (hidden_id);
+CREATE TABLE IF NOT EXISTS reports (
+  reporter_id INTEGER NOT NULL REFERENCES players(id),
+  player_id INTEGER NOT NULL REFERENCES players(id),
+  name TEXT NOT NULL, -- the name that was reported
+  at INTEGER NOT NULL,
+  PRIMARY KEY (reporter_id, player_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS reports_by_player ON reports (player_id);`;
+
+const FEED = 'feed';
+const validName = (value: unknown) => {
+  const name = typeof value === 'string' ? value.trim() : '';
+  if (!/^[\p{L}\p{N} _-]{2,16}$/u.test(name)) throw new GameError(400, 'bad_name');
+  return name;
+};
+export const hash = (s: string) => createHash('sha256').update(s).digest('hex');
+
+export function validToken(token: unknown): string {
+  if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw new GameError(400, 'bad_token');
+  return hash(token);
+}
+
+/** All game rules. The clock is injected so timers can be tested without waiting. */
+export class Game {
+  readonly db: DatabaseSync;
+  readonly now: () => number;
+  private quests: Quests;
+
+  constructor(dbPath: string, now: () => number = Date.now) {
+    this.db = new DatabaseSync(dbPath);
+    this.now = now;
+    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    this.db.exec(SCHEMA + QUEST_SCHEMA);
+    this.quests = new Quests(this.db, now, (id, { coins, items }) => {
+      if (coins) this.db.prepare('UPDATE players SET coins = coins + ? WHERE id = ?').run(coins, id);
+      for (const [item, qty] of Object.entries(items ?? {})) if (qty) this.addItem(id, item, qty);
+    });
+    this.db.prepare('DELETE FROM requests WHERE at < ?').run(now() - REQUEST_KEEP_MS);
+    this.transaction(() => {
+      this.migrate();
+      for (const p of this.db.prepare('SELECT id FROM players').all()) this.giveGifts(Number(p.id));
+    });
+  }
+
+  close() {
+    this.db.close();
+  }
+
+  private migrate() {
+    const { user_version } = this.db.prepare('PRAGMA user_version').get()!;
+    if (Number(user_version) < 1) {
+      this.db.exec(`INSERT OR IGNORE INTO sessions (token_hash, player_id, created_at, seen_at)
+        SELECT token_hash, id, created_at,
+          max(created_at, coalesce((SELECT max(at) FROM requests WHERE player_id = players.id), 0)) FROM players;
+        PRAGMA user_version = 1;`);
+    }
+    if (Number(user_version) < 2) this.db.exec('ALTER TABLE players ADD COLUMN suspended_reason TEXT; PRAGMA user_version = 2;');
+  }
+
+  /** The client makes the secret token, so repeating a lost registration returns the same player. */
+  register(token: unknown, body: Params) {
+    const tokenHash = validToken(token);
+    const name = validName(body.name);
+    const chosen = (body.avatar ?? {}) as Params;
+    const avatar: Record<string, string> = {};
+    for (const [part, options] of Object.entries(catalog.avatar)) {
+      const value = chosen[part];
+      if (typeof value !== 'string' || !options.includes(value)) throw new GameError(400, 'bad_avatar');
+      avatar[part] = value;
+    }
+    return this.transaction(() => {
+      const existing = this.sessionPlayer(tokenHash);
+      if (existing !== null) return this.state(existing);
+      const { lastInsertRowid } = this.db
+        .prepare('INSERT INTO players (token_hash, name, avatar, coins, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(randomUUID(), name, JSON.stringify(avatar), catalog.starter.coins, this.now());
+      const id = Number(lastInsertRowid);
+      for (const [item, qty] of Object.entries(catalog.starter.items)) this.addItem(id, item, qty);
+      this.giveGifts(id);
+      this.startSession(tokenHash, id);
+      this.claimPendingIdentity(tokenHash, id);
+      return this.state(id);
+    });
+  }
+
+  sessionPlayer(tokenHash: string): number | null {
+    const row = this.db.prepare('SELECT player_id FROM sessions WHERE token_hash = ?').get(tokenHash);
+    return row ? Number(row.player_id) : null;
+  }
+
+  checkSuspended(playerId: number) {
+    const { suspended_reason } = this.db.prepare('SELECT suspended_reason FROM players WHERE id = ?').get(playerId)!;
+    if (suspended_reason !== null) throw new GameError(403, 'suspended', String(suspended_reason));
+  }
+
+  /** Erases a player and everything stored about them. Cannot be undone. */
+  deletePlayer(id: number) {
+    this.transaction(() => {
+      for (const table of ['quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'animals', 'inventory'])
+        this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
+      this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
+      this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
+      this.db.prepare('DELETE FROM players WHERE id = ?').run(id);
+    });
+  }
+
+  startSession(tokenHash: string, playerId: number) {
+    const at = this.now();
+    this.db
+      .prepare(
+        `INSERT INTO sessions (token_hash, player_id, created_at, seen_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT DO UPDATE SET player_id = excluded.player_id, seen_at = excluded.seen_at`,
+      )
+      .run(tokenHash, playerId, at, at);
+  }
+
+  /** Someone who proved an email or Facebook account before making a farmer gets it linked to the new farm. */
+  private claimPendingIdentity(tokenHash: string, playerId: number) {
+    const p = this.db.prepare('SELECT * FROM pending_identities WHERE token_hash = ? AND expires_at > ?').get(tokenHash, this.now());
+    if (!p) return;
+    this.db
+      .prepare('INSERT INTO identities (provider, subject, player_id, label, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING')
+      .run(p.provider, p.subject, playerId, p.label, this.now());
+    this.db.prepare('DELETE FROM pending_identities WHERE token_hash = ?').run(tokenHash);
+  }
+
+  authenticate(token: string): number {
+    const id = this.sessionPlayer(hash(token));
+    if (id === null) throw new GameError(401, 'unauthorized');
+    this.checkSuspended(id);
+    const now = this.now();
+    this.db.prepare('UPDATE sessions SET seen_at = ? WHERE token_hash = ? AND seen_at < ?').run(now, hash(token), now - SEEN_EVERY_MS);
+    return id;
+  }
+
+  state(playerId: number) {
+    const p = this.db.prepare('SELECT name, avatar, coins, rev FROM players WHERE id = ?').get(playerId)!;
+    const inventory: Record<string, number> = {};
+    for (const r of this.db.prepare('SELECT item, qty FROM inventory WHERE player_id = ? AND qty > 0').all(playerId))
+      inventory[String(r.item)] = Number(r.qty);
+    const plantings = this.db
+      .prepare('SELECT x, y, crop, planted_at AS plantedAt, ready_at AS readyAt FROM plantings WHERE player_id = ? ORDER BY y, x')
+      .all(playerId)
+      .map((r) => ({ ...r }));
+    const animals = this.db
+      .prepare('SELECT id, kind, name, born_at AS bornAt, grown_at AS grownAt, ready_at AS readyAt FROM animals WHERE player_id = ? ORDER BY id')
+      .all(playerId)
+      .map((r) => ({ ...r }));
+    const account: Record<string, string> = {};
+    for (const r of this.db.prepare('SELECT provider, label FROM identities WHERE player_id = ?').all(playerId))
+      account[String(r.provider)] = String(r.label);
+    return {
+      serverTime: this.now(),
+      rev: Number(p.rev),
+      name: String(p.name),
+      avatar: JSON.parse(String(p.avatar)) as Record<string, string>,
+      coins: Number(p.coins),
+      inventory,
+      plantings,
+      animals,
+      account,
+      quests: this.quests.state(playerId),
+    };
+  }
+
+  /** Runs one player action at most once per requestId, inside a single transaction. */
+  act(playerId: number, action: string, body: Params) {
+    const all = { ...this.actions, ...this.animalActions };
+    const handler = Object.hasOwn(all, action) ? all[action] : undefined;
+    if (!handler) throw new GameError(404, 'not_found');
+    const { requestId, ...params } = body;
+    if (typeof requestId !== 'string' || !/^[\w-]{8,64}$/.test(requestId)) throw new GameError(400, 'bad_request_id');
+    const fingerprint = hash(JSON.stringify([action, Object.entries(params).sort(([a], [b]) => (a < b ? -1 : 1))]));
+
+    return this.transaction(() => {
+      const done = this.db
+        .prepare('SELECT fingerprint, result FROM requests WHERE player_id = ? AND request_id = ?')
+        .get(playerId, requestId);
+      if (done) {
+        if (done.fingerprint !== fingerprint) throw new GameError(409, 'request_id_reused');
+        return { result: JSON.parse(String(done.result)), state: this.state(playerId) };
+      }
+      const outcome = handler(playerId, params) as { item?: string; kind?: string; planted?: string; qty?: number; fed?: number };
+      const { finished } = this.quests.record(playerId, action, outcome.item ?? outcome.kind ?? outcome.planted, outcome.qty ?? outcome.fed ?? 1);
+      const result = { ...outcome, help: this.helpIfBroke(playerId), quests: finished };
+      this.db
+        .prepare('INSERT INTO requests (player_id, request_id, fingerprint, result, at) VALUES (?, ?, ?, ?, ?)')
+        .run(playerId, requestId, fingerprint, JSON.stringify(result), this.now());
+      this.db.prepare('UPDATE players SET rev = rev + 1 WHERE id = ?').run(playerId);
+      return { result, state: this.state(playerId) };
+    });
+  }
+
+  /** For things done outside act(), such as visiting the town. Returns the finished quests, or null if nothing changed. */
+  recordQuest(playerId: number, event: string) {
+    return this.transaction(() => {
+      const { finished, changed } = this.quests.record(playerId, event, undefined, 1);
+      if (changed) this.db.prepare('UPDATE players SET rev = rev + 1 WHERE id = ?').run(playerId);
+      return changed ? finished : null;
+    });
+  }
+
+  private actions: Record<string, (playerId: number, p: Params) => object> = {
+    plant: (id, p) => {
+      const { x, y } = this.tile(p);
+      const crop = typeof p.crop === 'string' && Object.hasOwn(catalog.crops, p.crop) ? catalog.crops[p.crop] : undefined;
+      if (!crop) throw new GameError(400, 'unknown_crop');
+      if (this.db.prepare('SELECT 1 FROM plantings WHERE player_id = ? AND x = ? AND y = ?').get(id, x, y))
+        throw new GameError(409, 'tile_occupied');
+      this.takeItem(id, crop.seed, 1);
+      const at = this.now();
+      this.db
+        .prepare('INSERT INTO plantings (player_id, x, y, crop, planted_at, ready_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(id, x, y, String(p.crop), at, at + crop.growSeconds * 1000);
+      return { planted: p.crop };
+    },
+
+    harvest: (id, p) => {
+      const { x, y } = this.tile(p);
+      const row = this.db.prepare('SELECT crop, ready_at FROM plantings WHERE player_id = ? AND x = ? AND y = ?').get(id, x, y);
+      if (!row) throw new GameError(409, 'nothing_planted');
+      if (this.now() < Number(row.ready_at)) throw new GameError(409, 'not_ready');
+      const crop = catalog.crops[String(row.crop)];
+      this.db.prepare('DELETE FROM plantings WHERE player_id = ? AND x = ? AND y = ?').run(id, x, y);
+      this.addItem(id, crop.produce, crop.yield);
+      return { item: crop.produce, qty: crop.yield };
+    },
+
+    sell: (id, p) => {
+      const { item, qty, price } = this.trade(p, 'sellPrice');
+      this.takeItem(id, item, qty);
+      this.db.prepare('UPDATE players SET coins = coins + ? WHERE id = ?').run(price * qty, id);
+      return { item, qty, coins: price * qty };
+    },
+
+    buy: (id, p) => {
+      const { item, qty, price } = this.trade(p, 'buyPrice');
+      const cost = price * qty;
+      this.pay(id, cost);
+      this.addItem(id, item, qty);
+      return { item, qty, coins: -cost };
+    },
+  };
+
+  private animalActions: Record<string, (playerId: number, p: Params) => object> = {
+    buy_animal: (id, p) => {
+      const { kind, animal } = this.animal(p);
+      if (animal.buyPrice === undefined) throw new GameError(400, 'not_traded');
+      if (this.countAnimals(id, kind) >= animal.max) throw new GameError(409, 'pen_full');
+      this.pay(id, animal.buyPrice);
+      this.addAnimal(id, kind);
+      return { kind, coins: -animal.buyPrice };
+    },
+
+    /** Feeds as many hungry adults as the player has feed for. */
+    feed: (id, p) => {
+      const { kind, animal } = this.animal(p);
+      const now = this.now();
+      const hungry = this.db
+        .prepare('SELECT id FROM animals WHERE player_id = ? AND kind = ? AND ready_at IS NULL AND grown_at <= ? ORDER BY id')
+        .all(id, kind, now);
+      if (hungry.length === 0) throw new GameError(409, 'nobody_hungry');
+      const stock = this.db.prepare('SELECT qty FROM inventory WHERE player_id = ? AND item = ?').get(id, FEED);
+      const fed = Math.min(hungry.length, Math.floor(Number(stock?.qty ?? 0) / animal.feed));
+      if (fed === 0) throw new GameError(409, 'not_enough_feed');
+      this.takeItem(id, FEED, fed * animal.feed);
+      const update = this.db.prepare('UPDATE animals SET ready_at = ? WHERE id = ?');
+      for (const row of hungry.slice(0, fed)) update.run(now + animal.produceSeconds * 1000, row.id);
+      return { kind, fed };
+    },
+
+    collect: (id, p) => {
+      const { kind, animal } = this.animal(p);
+      const { changes } = this.db
+        .prepare('UPDATE animals SET ready_at = NULL WHERE player_id = ? AND kind = ? AND ready_at <= ?')
+        .run(id, kind, this.now());
+      const qty = Number(changes);
+      if (qty === 0) throw new GameError(409, 'nothing_to_collect');
+      this.addItem(id, animal.produce, qty);
+      return { item: animal.produce, qty };
+    },
+
+    rename: (id, p) => {
+      const name = validName(p.name);
+      if (!Number.isInteger(p.animalId)) throw new GameError(400, 'unknown_animal');
+      const r = this.db.prepare('UPDATE animals SET name = ? WHERE id = ? AND player_id = ?').run(name, p.animalId as number, id);
+      if (r.changes !== 1) throw new GameError(400, 'unknown_animal');
+      return { name };
+    },
+  };
+
+  private animal(p: Params) {
+    const { kind } = p;
+    if (typeof kind !== 'string' || !Object.hasOwn(catalog.animals, kind)) throw new GameError(400, 'unknown_animal');
+    return { kind, animal: catalog.animals[kind] };
+  }
+
+  private countAnimals(id: number, kind: string) {
+    return Number(this.db.prepare('SELECT count(*) AS n FROM animals WHERE player_id = ? AND kind = ?').get(id, kind)!.n);
+  }
+
+  private addAnimal(id: number, kind: string) {
+    const { name, growSeconds } = catalog.animals[kind];
+    const at = this.now();
+    this.db
+      .prepare('INSERT INTO animals (player_id, kind, name, born_at, grown_at) VALUES (?, ?, ?, ?, ?)')
+      .run(id, kind, name, at, at + growSeconds * 1000);
+  }
+
+  /** Safe to repeat. Runs for new players, and at start-up for players from before a gift existed. */
+  private giveGifts(id: number) {
+    for (const [kind, animal] of Object.entries(catalog.animals))
+      if (animal.gift && this.countAnimals(id, kind) === 0) this.addAnimal(id, kind);
+  }
+
+  /** Feed and animals can swallow the last coins, so a player with no way to earn gets a few seeds. */
+  private helpIfBroke(id: number): number {
+    const { coins, inventory, plantings } = this.state(id);
+    const seeds = Object.values(catalog.crops).map((c) => c.seed);
+    const canEarn =
+      plantings.length > 0 ||
+      coins >= Math.min(...seeds.map((s) => catalog.items[s].buyPrice ?? Infinity)) ||
+      Object.keys(inventory).some((item) => seeds.includes(item) || catalog.items[item].sellPrice !== undefined);
+    if (canEarn) return 0;
+    const { item, qty } = catalog.helpWhenBroke;
+    this.addItem(id, item, qty);
+    return qty;
+  }
+
+  private pay(id: number, cost: number) {
+    const paid = this.db.prepare('UPDATE players SET coins = coins - ? WHERE id = ? AND coins >= ?').run(cost, id, cost);
+    if (paid.changes !== 1) throw new GameError(409, 'not_enough_coins');
+  }
+
+  private tile(p: Params) {
+    const { size, house, market } = catalog.farm;
+    const { x, y } = p;
+    if (!Number.isInteger(x) || !Number.isInteger(y)) throw new GameError(400, 'bad_tile');
+    const [tx, ty] = [x as number, y as number];
+    const inside = (r: Rect) => tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + r.h;
+    if (!inside({ x: 0, y: 0, w: size, h: size }) || inside(house) || inside(market)) throw new GameError(400, 'bad_tile');
+    return { x: tx, y: ty };
+  }
+
+  private trade(p: Params, side: 'buyPrice' | 'sellPrice') {
+    const { item, qty } = p;
+    if (!Number.isInteger(qty) || (qty as number) < 1 || (qty as number) > MAX_QTY) throw new GameError(400, 'bad_quantity');
+    const price = typeof item === 'string' && Object.hasOwn(catalog.items, item) ? catalog.items[item][side] : undefined;
+    if (price === undefined) throw new GameError(400, 'not_traded');
+    return { item: item as string, qty: qty as number, price };
+  }
+
+  private addItem(id: number, item: string, qty: number) {
+    this.db
+      .prepare('INSERT INTO inventory (player_id, item, qty) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET qty = qty + excluded.qty')
+      .run(id, item, qty);
+  }
+
+  private takeItem(id: number, item: string, qty: number) {
+    const r = this.db.prepare('UPDATE inventory SET qty = qty - ? WHERE player_id = ? AND item = ? AND qty >= ?').run(qty, id, item, qty);
+    if (r.changes !== 1) throw new GameError(409, 'not_enough_items');
+  }
+
+  transaction<T>(fn: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const value = fn();
+      this.db.exec('COMMIT');
+      return value;
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+}

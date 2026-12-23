@@ -1,0 +1,17 @@
+tools/godot/
+node_modules/
+server/data/
+client/.godot/
+client/android/
+*.apk
+*.aab
+tools/downloads/
+tools/android/
+build/
+server/.env
+.playwright-mcp/
+*.keystore
+*.jks
+*.log
+server/.env.*
+!server/.env.example

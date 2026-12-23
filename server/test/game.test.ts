@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { Game } from '../src/game.ts';
+import { createApp } from '../src/http.ts';
+
+const TOKEN = 'a'.repeat(64);
+const PROFILE = { name: 'Llama Fan', avatar: { skin: '#d9a37a', hair: '#2b1d17', shirt: '#e2574c' } };
+const FIVE_MIN = 300_000;
+let n = 0;
+const rid = () => `request-${++n}`;
+const code = (c: string) => ({ code: c });
+
+function setup() {
+  const clock = { t: 1_000_000 };
+  const game = new Game(':memory:', () => clock.t);
+  game.register(TOKEN, PROFILE);
+  const id = game.authenticate(TOKEN);
+  const act = (action: string, params: object, requestId = rid()) => game.act(id, action, { ...params, requestId });
+  return { clock, game, id, act };
+}
+
+test('tomato: not ready before five minutes, harvested exactly once after', () => {
+  const { clock, act } = setup();
+  assert.equal(act('plant', { x: 8, y: 8, crop: 'tomato' }).state.inventory.tomato_seed, 9);
+  clock.t += FIVE_MIN - 1;
+  assert.throws(() => act('harvest', { x: 8, y: 8 }), code('not_ready'));
+  clock.t += 1;
+  assert.equal(act('harvest', { x: 8, y: 8 }).state.inventory.tomato, 2);
+  assert.throws(() => act('harvest', { x: 8, y: 8 }), code('nothing_planted'));
+});
+
+test('a retried request is applied once, and its id cannot be reused for something else', () => {
+  const { act } = setup();
+  const id = rid();
+  act('buy', { item: 'tomato_seed', qty: 3 }, id);
+  const again = act('buy', { item: 'tomato_seed', qty: 3 }, id);
+  assert.equal(again.state.coins, 14);
+  assert.equal(again.state.inventory.tomato_seed, 13);
+  assert.throws(() => act('buy', { item: 'tomato_seed', qty: 4 }, id), code('request_id_reused'));
+});
+
+test('invalid trades change nothing', () => {
+  const { act, game, id } = setup();
+  const before = game.state(id);
+  assert.throws(() => act('buy', { item: 'tomato_seed', qty: 11 }), code('not_enough_coins'));
+  assert.throws(() => act('sell', { item: 'tomato', qty: 1 }), code('not_enough_items'));
+  assert.throws(() => act('sell', { item: 'tomato_seed', qty: 1 }), code('not_traded'));
+  for (const qty of [0, -5, 1.5, '3', 1000, null]) assert.throws(() => act('buy', { item: 'tomato_seed', qty }), code('bad_quantity'));
+  assert.throws(() => act('constructor', {}), code('not_found'));
+  assert.deepEqual(game.state(id), before);
+});
+
+test('planting respects the plot, buildings and occupied tiles', () => {
+  const { act } = setup();
+  for (const [x, y] of [[-1, 0], [20, 5], [2, 1], [13, 1], [1.5, 2]])
+    assert.throws(() => act('plant', { x, y, crop: 'tomato' }), code('bad_tile'));
+  act('plant', { x: 0, y: 0, crop: 'tomato' });
+  assert.throws(() => act('plant', { x: 0, y: 0, crop: 'tomato' }), code('tile_occupied'));
+});
+
+test('registering twice with one token keeps one player and one starter pack', () => {
+  const { act, game } = setup();
+  act('buy', { item: 'tomato_seed', qty: 1 });
+  assert.equal(game.register(TOKEN, PROFILE).coins, 18);
+  assert.throws(() => game.register('short', PROFILE), code('bad_token'));
+  assert.throws(() => game.register('b'.repeat(64), { ...PROFILE, name: '<b>' }), code('bad_name'));
+});
+
+test('players have separate farms', () => {
+  const { act, game } = setup();
+  act('plant', { x: 8, y: 8, crop: 'tomato' });
+  assert.deepEqual(game.register('b'.repeat(64), PROFILE).plantings, []);
+});
+
+test('balance and crops survive a server restart', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'llama-'));
+  try {
+    let game = new Game(join(dir, 't.db'), () => 1);
+    game.register(TOKEN, PROFILE);
+    game.act(game.authenticate(TOKEN), 'plant', { x: 8, y: 8, crop: 'tomato', requestId: rid() });
+    game.act(game.authenticate(TOKEN), 'buy', { item: 'tomato_seed', qty: 1, requestId: rid() });
+    game.close();
+    game = new Game(join(dir, 't.db'), () => 1 + FIVE_MIN);
+    const state = game.act(game.authenticate(TOKEN), 'harvest', { x: 8, y: 8, requestId: rid() }).state;
+    assert.equal(state.coins, 18);
+    assert.equal(state.inventory.tomato, 2);
+    game.close();
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('every player has one baby llama that grows up in three days, then gives wool', () => {
+  const { clock, act, game, id } = setup();
+  const DAY = 86_400_000;
+  const [llama, ...others] = game.state(id).animals;
+  assert.equal(llama.kind, 'llama');
+  assert.equal(others.length, 0);
+  assert.equal(Number(llama.grownAt) - Number(llama.bornAt), 3 * DAY);
+  assert.throws(() => act('buy_animal', { kind: 'llama' }), code('not_traded'));
+  act('buy', { item: 'feed', qty: 5 });
+  clock.t += 3 * DAY - 1;
+  assert.throws(() => act('feed', { kind: 'llama' }), code('nobody_hungry'));
+  clock.t += 1;
+  assert.equal(act('feed', { kind: 'llama' }).state.inventory.feed, 3);
+  assert.throws(() => act('feed', { kind: 'llama' }), code('nobody_hungry'));
+  assert.throws(() => act('collect', { kind: 'llama' }), code('nothing_to_collect'));
+  clock.t += 4 * 3600_000;
+  assert.equal(act('collect', { kind: 'llama' }).state.inventory.wool, 1);
+  assert.throws(() => act('collect', { kind: 'llama' }), code('nothing_to_collect'));
+});
+
+test('animals: buying, partial feeding, pen limit and names', () => {
+  const { clock, act, game, id } = setup();
+  assert.throws(() => act('buy_animal', { kind: 'chicken' }), code('not_enough_coins'));
+  assert.throws(() => act('buy_animal', { kind: 'toString' }), code('unknown_animal'));
+  // Earn money the honest way: tomatoes until there is enough for a full pen.
+  while (game.state(id).coins < 340) {
+    const seeds = Math.min(game.state(id).inventory.tomato_seed ?? 0, 20);
+    for (let x = 0; x < seeds; x++) act('plant', { x, y: 10, crop: 'tomato' });
+    clock.t += FIVE_MIN;
+    for (let x = 0; x < seeds; x++) act('harvest', { x, y: 10 });
+    act('sell', { item: 'tomato', qty: seeds * 2 });
+    act('buy', { item: 'tomato_seed', qty: 20 });
+  }
+  for (let i = 0; i < 8; i++) act('buy_animal', { kind: 'chicken' });
+  assert.throws(() => act('buy_animal', { kind: 'chicken' }), code('pen_full'));
+  clock.t += 600_000;
+  assert.throws(() => act('feed', { kind: 'chicken' }), code('not_enough_feed'));
+  act('buy', { item: 'feed', qty: 3 });
+  assert.deepEqual(act('feed', { kind: 'chicken' }).result, { kind: 'chicken', fed: 3, help: 0, quests: [] });
+  clock.t += 600_000;
+  const done = act('collect', { kind: 'chicken' });
+  assert.equal(done.state.inventory.egg, 3);
+  const llama = done.state.animals[0];
+  assert.equal(act('rename', { animalId: llama.id, name: ' Bituin ' }).state.animals[0].name, 'Bituin');
+  assert.throws(() => act('rename', { animalId: llama.id, name: '<b>' }), code('bad_name'));
+  game.register('b'.repeat(64), PROFILE);
+  const other = game.authenticate('b'.repeat(64));
+  assert.throws(() => game.act(other, 'rename', { animalId: llama.id, name: 'Mine', requestId: rid() }), code('unknown_animal'));
+});
+
+test('a player who cannot earn any more gets seeds, once', () => {
+  const { clock, act, game } = setup();
+  act('buy', { item: 'feed', qty: 10 });
+  for (let x = 0; x < 10; x++) assert.equal((act('plant', { x, y: 10, crop: 'tomato' }).result as { help: number }).help, 0);
+  clock.t += FIVE_MIN;
+  for (let x = 0; x < 10; x++) act('harvest', { x, y: 10 });
+  // Quest rewards: 5 coins for planting, 5 seeds for harvesting, 10 coins for selling.
+  const rich = act('sell', { item: 'tomato', qty: 20 });
+  assert.equal(rich.state.coins, 75);
+  game.db.exec("UPDATE players SET coins = 2; UPDATE inventory SET qty = 0 WHERE item = 'tomato_seed'");
+  const broke = act('buy', { item: 'feed', qty: 1 });
+  assert.equal(broke.state.coins, 0);
+  assert.equal(broke.state.inventory.tomato_seed, 5);
+  const next = act('rename', { animalId: broke.state.animals[0].id, name: 'Bituin' });
+  assert.equal(next.state.inventory.tomato_seed, 5);
+});
+
+test('players from before the llama gift get exactly one at start-up', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'llama-'));
+  try {
+    const file = join(dir, 't.db');
+    let game = new Game(file, () => 1);
+    game.register(TOKEN, PROFILE);
+    game.close();
+    const db = new DatabaseSync(file);
+    db.exec('DROP TABLE animals');
+    db.close();
+    for (let i = 0; i < 2; i++) {
+      game = new Game(file, () => 5000 + i);
+      const { animals } = game.state(game.authenticate(TOKEN));
+      assert.deepEqual(animals.map((a) => [a.kind, a.bornAt]), [['llama', 5000]]);
+      game.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('http: auth, bad input and rate limit', async () => {
+  const server = createApp(new Game(':memory:')).listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+  try {
+    assert.equal((await fetch(`${base}/state`)).status, 401);
+    const headers = { authorization: `Bearer ${TOKEN}` };
+    assert.equal((await fetch(`${base}/register`, { method: 'POST', headers, body: '{oops' })).status, 400);
+    assert.equal((await fetch(`${base}/register`, { method: 'POST', headers, body: 'x'.repeat(9000) })).status, 413);
+    assert.equal((await fetch(`${base}/register`, { method: 'POST', headers, body: JSON.stringify(PROFILE) })).status, 200);
+    assert.equal((await fetch(`${base}/state`, { headers })).status, 200);
+    const many = await Promise.all(Array.from({ length: 80 }, () => fetch(`${base}/catalog`).then((r) => r.status)));
+    assert.ok(many.includes(429));
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});

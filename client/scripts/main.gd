@@ -1,0 +1,574 @@
+class_name Game
+extends Node3D
+## Connects input, world, UI and server. The server owns coins, items and timers.
+
+const PING_SECONDS := 60.0
+const DRAG_LIMIT := 18.0
+const SERVER_FILE := "user://test_server.txt"
+const MESSAGES := {
+	"offline": "No connection. Please try again.",
+	"not_ready": "Not ready yet.",
+	"not_enough_items": "You don't have enough of that.",
+	"not_enough_coins": "Not enough coins.",
+	"not_enough_feed": "Not enough animal feed. Buy more at the market.",
+	"nobody_hungry": "Nobody is hungry right now.",
+	"nothing_to_collect": "Nothing to collect yet.",
+	"pen_full": "This pen is full.",
+	"tile_occupied": "Something is already growing here.",
+	"bad_name": "Use 2 to 16 letters or numbers for the name.",
+	"bad_email": "That email does not look right.",
+	"code_just_sent": "A code was just sent. Check your email or wait a minute.",
+	"too_many_codes": "Too many codes. Please try again in an hour.",
+	"mail_failed": "The email could not be sent. Please try again later.",
+	"wrong_code": "Wrong code. Check it and try again.",
+	"code_expired": "This code no longer works. Please ask for a new one.",
+	"already_linked": "This farm already has an account of that kind.",
+	"guest_farm": "Save your farm first, or it will be lost.",
+	"suspended": "That account is suspended.",
+	"not_in_town": "Still connecting to the other players. Try again in a moment.",
+	"cannot_save": "Your phone could not save the login. Check free storage.",
+}
+
+var api := Api.new()
+var hud := Hud.new()
+var farm := Farm.new()
+var town: Town  # built on the first visit
+var crowd := Crowd.new()  # other players, inside the town
+var place: Place = farm
+var avatar := Avatar.new()
+var herd := Herd.new()
+var camera := CameraRig.new()
+var catalog: Dictionary
+var state: Dictionary
+
+var _clock_offset_ms := 0.0
+var _busy := false
+var _travelling := false
+var _goal := Callable()
+var _press_at := Vector2.INF
+var _touches := {}
+var _pinched := false
+var _refresh_left := 0.0
+var _ping_left := PING_SECONDS
+var open_url := OS.shell_open  # tests replace this
+
+
+func _ready() -> void:
+	var url: String = ProjectSettings.get_setting("llama_town/server_url")
+	if OS.is_debug_build() and FileAccess.file_exists(SERVER_FILE):
+		url = FileAccess.get_file_as_string(SERVER_FILE).strip_edges()
+	var session := "player"
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--server="):
+			url = arg.trim_prefix("--server=")
+		elif arg.begins_with("--session="):
+			session = arg.trim_prefix("--session=").validate_filename()
+	api.setup(url, session)
+	add_child(api)
+	add_child(hud)
+	_add_light()
+	hud.create_requested.connect(_create_player)
+	hud.retry_requested.connect(_connect)
+	hud.guest_chosen.connect(func() -> void: hud.show_creator(catalog))
+	hud.back_to_start.connect(hud.show_title)
+	hud.email_entered.connect(_send_email_code)
+	hud.facebook_chosen.connect(_start_facebook)
+	hud.code_entered.connect(_verify_code)
+	hud.sign_out_pressed.connect(_sign_out)
+	hud.delete_confirmed.connect(_delete_account)
+	hud.server_changed.connect(_change_server)
+	api.retrying.connect(func() -> void: hud.toast("Weak connection. Trying again..."))
+	hud.action_requested.connect(perform)
+	hud.clock = now_ms
+	hud.harvest_pressed.connect(_harvest_nearest)
+	hud.plant_pressed.connect(_plant_nearest)
+	hud.shop_pressed.connect(_visit_market)
+	hud.travel_pressed.connect(func() -> void: _go(place.exit.position + place.exit.size / 2, Callable()))
+	hud.greet_pressed.connect(func() -> void: hud.open_greetings(catalog["greetings"], crowd.hidden))
+	hud.greeting_chosen.connect(func(what: String) -> void:
+		if crowd.is_connected_to_town():
+			crowd.say(what)
+		else:
+			_explain("not_in_town"))
+	hud.hide_chosen.connect(func(id: int, report: bool) -> void:
+		crowd.hide_player(id, report)
+		hud.toast("Thank you. We will check that name." if report else "You will not see each other in town."))
+	hud.unhide_chosen.connect(crowd.unhide_all)
+	crowd.changed.connect(_show_crowd)
+	crowd.taken_over.connect(func() -> void: hud.toast("Your farmer is in town on another device."))
+	crowd.signed_out.connect(_ping)
+	crowd.quests_changed.connect(func(finished: Array) -> void:
+		_celebrate("", finished)
+		_connect_again())
+	hud.seed_changed.connect(func() -> void: farm.show_grid(not hud.seed_crop.is_empty()))
+	avatar.arrived.connect(func() -> void:
+		place.unmark()
+		if _goal.is_valid():
+			var goal := _goal
+			_goal = Callable()
+			goal.call())
+	_connect()
+
+
+func now_ms() -> float:
+	return Time.get_unix_time_from_system() * 1000.0 + _clock_offset_ms
+
+
+func is_playing() -> bool:
+	return not state.is_empty()
+
+
+func _connect() -> void:
+	hud.show_loading()
+	var reply := await api.fetch_catalog()
+	if not reply["ok"]:
+		hud.show_offline(api.base_url)
+		return
+	catalog = reply["data"]
+	reply = await api.fetch_auth_config()
+	if not reply["ok"]:
+		hud.show_offline(api.base_url)
+		return
+	hud.auth_config = reply["data"]
+	if not api.token.is_empty():
+		reply = await api.fetch_state()
+		if reply["ok"]:
+			_enter(reply["data"])
+			return
+		if reply["error"] == "suspended":
+			hud.show_suspended(reply["reason"])
+			return
+		if reply["error"] != "unauthorized":
+			hud.show_offline(api.base_url)
+			return
+	hud.show_title()
+
+
+func _auth(path: String, body := {}) -> Dictionary:
+	if _busy:
+		return {"ok": false, "error": "busy"}
+	_busy = true
+	var reply := await api.auth(path, body)
+	_busy = false
+	if not reply["ok"]:
+		_explain(reply["error"])
+	return reply
+
+
+func _auth_back() -> Callable:
+	return hud.open_account if is_playing() else hud.show_title
+
+
+func _send_email_code(email: String) -> void:
+	var reply := await _auth("email", {"email": email})
+	if reply["ok"]:
+		var hint := "We sent it to %s.\nCheck the spam folder too." % email
+		if hud.auth_config["email"] == "test":
+			hint = "Test mode: no email was sent.\nThe code is in the server window on the PC."
+		hud.show_code(hint, _auth_back())
+
+
+func _start_facebook() -> void:
+	var reply := await _auth("facebook")
+	if reply["ok"]:
+		hud.show_code("Log in to Facebook in your browser.\nIt will show a code. Type it here.", _auth_back())
+		open_url.call(reply["data"]["url"])
+
+
+func _verify_code(code: String, switch_farm: bool) -> void:
+	var reply := await _auth("verify", {"code": code, "switch": switch_farm})
+	if not reply["ok"]:
+		return
+	var result: Dictionary = reply["data"]
+	match result["status"]:
+		"new":
+			hud.show_creator(catalog)
+		"in_use":
+			hud.ask_switch(result["name"], code)
+		"signed_in", "linked":
+			if not is_playing():
+				_enter(result["state"])
+			elif switch_farm:
+				_restart()
+			else:
+				_apply(result["state"])
+				hud.open_account()
+				hud.toast("Your farm is saved!")
+
+
+func _sign_out() -> void:
+	var reply := await _auth("signout")
+	if reply["ok"]:
+		api.forget_login()
+		_restart()
+
+
+func _delete_account() -> void:
+	if _busy:
+		return
+	_busy = true
+	var reply := await api.auth("delete", {"confirm": "DELETE"})
+	_busy = false
+	# "unauthorized" means an earlier try worked and only its reply was lost.
+	if reply["ok"] or reply["error"] == "unauthorized":
+		api.forget_login()
+		_restart()
+	else:
+		_explain(reply["error"])
+
+
+## Starts over with a clean scene, for another farm or the first screen.
+func _restart() -> void:
+	var fresh: Node = load("res://main.tscn").instantiate()
+	var tree := get_tree()
+	var was_current := tree.current_scene == self
+	get_parent().add_child(fresh)
+	if was_current:
+		tree.current_scene = fresh
+	queue_free()
+
+
+## Tells the server the game is open. Another device may also have signed this one out.
+func _ping() -> void:
+	var reply := await api.ping()
+	if reply.get("error") in ["unauthorized", "suspended"]:
+		_restart()
+
+
+## Reloads the farm from the server, for example after the phone wakes up.
+func _connect_again() -> void:
+	var reply := await api.fetch_state()
+	if reply["ok"]:
+		_apply(reply["data"])
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED and is_playing():
+		_connect_again()
+	elif what == NOTIFICATION_PREDELETE:
+		if is_instance_valid(crowd) and crowd.get_parent() == null:
+			crowd.free()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if is_playing() and hud.is_modal_open():
+			hud.close_modal()
+		else:
+			get_tree().quit()
+
+
+## Test builds only: lets a phone on Wi-Fi point at the PC.
+func _change_server(url: String) -> void:
+	api.base_url = url if url.begins_with("http") else "http://" + url
+	var file := FileAccess.open(SERVER_FILE, FileAccess.WRITE)
+	if file:
+		file.store_string(api.base_url)
+
+
+func _create_player(profile: Dictionary) -> void:
+	if _busy:
+		return
+	_busy = true
+	var reply := await api.register(profile)
+	_busy = false
+	if reply["ok"]:
+		_enter(reply["data"])
+	else:
+		_explain(reply["error"])
+
+
+func _enter(new_state: Dictionary) -> void:
+	hud.close_modal()
+	farm.build(catalog)
+	add_child(farm)
+	avatar.dress(new_state["avatar"])
+	avatar.position = farm.center(Vector2i(farm.size / 2, farm.size / 2 - 2))
+	add_child(avatar)
+	herd.setup(catalog, farm, avatar)
+	add_child(herd)
+	hud.minimap.place = farm
+	hud.minimap.avatar = avatar
+	camera.target = avatar
+	add_child(camera)
+	camera.make_current()
+	camera.snap()
+	_apply(new_state)
+
+
+## Swaps the farm and the town. Only the current one is drawn and animated.
+func _travel() -> void:
+	_travelling = true
+	_goal = Callable()
+	avatar.walk(PackedVector3Array())
+	place.unmark()
+	await hud.cover("Going to town..." if place == farm else "Going home...")
+	if town == null:
+		town = Town.new()
+		town.build(catalog)
+		crowd.player = avatar
+		crowd.greetings = catalog["greetings"]
+		town.add_child(crowd)
+		add_child(town)
+	place = town if place == farm else farm
+	for each: Place in [farm, town]:
+		each.visible = each == place
+		each.process_mode = PROCESS_MODE_INHERIT if each == place else PROCESS_MODE_DISABLED
+	avatar.position = place.center(place.arrival)
+	if place == town:
+		avatar.position.x += randi_range(-1, 1)  # so arrivals do not stand inside each other
+	avatar.rotation.y = PI
+	herd.move_to(place)
+	camera.snap()
+	hud.minimap.place = place
+	hud.show_place(place.title, place == farm)
+	if place == town:
+		crowd.enter(api.base_url, api.token)
+	else:
+		crowd.leave()
+	_travelling = false
+	hud.uncover()
+
+
+func _show_crowd(count: int) -> void:
+	if place == town:
+		hud.set_place_title("Town: only you" if count == 1 else "Town: %d players" % count if count > 1 else "Town: connecting")
+
+
+func _apply(new_state: Dictionary) -> void:
+	# A late reply must not roll the screen back to older numbers.
+	if is_playing() and new_state["rev"] < state["rev"]:
+		return
+	state = new_state
+	_clock_offset_ms = state["serverTime"] - Time.get_unix_time_from_system() * 1000.0
+	farm.plantings = state["plantings"]
+	farm.refresh(now_ms())
+	herd.set_animals(state["animals"])
+	herd.refresh(now_ms())
+	hud.show_state(state, catalog)
+
+
+## Sends one action, after any action still in flight. Returns true if the server accepted it.
+func perform(action: String, params: Dictionary) -> bool:
+	while _busy:
+		await get_tree().process_frame
+	_busy = true
+	var reply := await api.act(action, params)
+	_busy = false
+	if not reply["ok"]:
+		if reply["error"] in ["unauthorized", "suspended"]:
+			_restart()
+		else:
+			_explain(reply["error"])
+		return false
+	_apply(reply["data"]["state"])
+	var result: Dictionary = reply["data"]["result"]
+	var news := ""
+	match action:
+		"harvest", "collect":
+			news = ("+%d %s" % [result["qty"], catalog["items"][result["item"]]["name"]])
+		"sell":
+			news = "+%d coins" % result["coins"]
+		"feed":
+			news = "Fed %d. Thank you!" % result["fed"]
+		"buy_animal":
+			news = "Welcome to the farm, little one!"
+		"rename":
+			news = "Hello, %s!" % result["name"]
+	if result["help"] > 0:
+		news = "Out of coins? A neighbor gave you %d tomato seeds!" % result["help"]
+	_celebrate(news, result.get("quests", []))
+	return true
+
+
+## One message for what just happened and any quests it finished.
+func _celebrate(news: String, finished: Array) -> void:
+	var lines := PackedStringArray()
+	if not news.is_empty():
+		lines.append(news)
+	for quest: Dictionary in finished:
+		lines.append("Quest done: %s! %s" % [quest["text"], hud.reward_text(quest["reward"])])
+	if not lines.is_empty():
+		hud.toast("\n".join(lines), 2.2 if finished.is_empty() else 4.0)
+	if not finished.is_empty() and avatar.is_inside_tree():
+		avatar.emote("jump")
+
+
+func _explain(error: String) -> void:
+	hud.toast(MESSAGES.get(error, "Something went wrong. Please try again."))
+
+
+func _process(delta: float) -> void:
+	_refresh_left -= delta
+	_ping_left -= delta
+	if is_playing() and _ping_left <= 0.0:
+		_ping_left = PING_SECONDS
+		_ping()
+	if is_playing() and _refresh_left <= 0.0:
+		_refresh_left = 0.5
+		farm.refresh(now_ms())
+		herd.refresh(now_ms())
+	if is_playing() and not hud.is_modal_open() and not _travelling:
+		var direction := hud.joystick.value
+		if direction == Vector2.ZERO:
+			direction = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+		if direction != Vector2.ZERO:
+			_goal = Callable()
+			place.unmark()
+			avatar.steer(direction, delta, place.can_stand)
+		if place.exit.has_point(place.tile_at(avatar.position)):
+			_travel()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not is_playing() or hud.is_modal_open() or _travelling:
+		_touches.clear()
+		_press_at = Vector2.INF
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_touches[event.index] = event.position
+		else:
+			_touches.erase(event.index)
+		if _touches.size() == 2:
+			_pinched = true
+	elif event is InputEventScreenDrag and _touches.has(event.index):
+		var before := _spread()
+		_touches[event.index] = event.position
+		if _touches.size() == 2 and before > 0.0:
+			camera.zoom_by(_spread() / before)
+	elif event is InputEventMouseButton:
+		match event.button_index:
+			MOUSE_BUTTON_WHEEL_UP:
+				camera.zoom_by(1.05)
+			MOUSE_BUTTON_WHEEL_DOWN:
+				camera.zoom_by(1.0 / 1.05)
+			MOUSE_BUTTON_LEFT:
+				if event.pressed:
+					_press_at = event.position
+					_pinched = _touches.size() > 1
+				elif not _pinched and event.position.distance_to(_press_at) < DRAG_LIMIT:
+					tap(event.position)
+
+
+func _spread() -> float:
+	if _touches.size() != 2:
+		return 0.0
+	var points := _touches.values()
+	return (points[0] as Vector2).distance_to(points[1])
+
+
+func tap(screen: Vector2) -> void:
+	var from := camera.project_ray_origin(screen)
+	var direction := camera.project_ray_normal(screen)
+	var pet := herd.pet_at(from, direction)
+	if pet:
+		hud.open_animals(pet.kind)
+		return
+	if place == town:
+		_tap_town(from, direction)
+		return
+	if farm.hits_building(farm.market, from, direction):
+		_visit_market()
+		return
+	if farm.hits_building(farm.house, from, direction):
+		hud.toast("Home sweet home. You can go inside in a later version.")
+		return
+	var hit: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
+	if hit != null and not farm.pen_at(farm.tile_at(hit)).is_empty():
+		var kind := farm.pen_at(farm.tile_at(hit))
+		_go(Scenery.gate(kind), hud.open_animals.bind(kind))
+	elif hit != null and farm.is_open(farm.tile_at(hit)):
+		var tile := farm.tile_at(hit)
+		_go(tile, _use_tile.bind(tile))
+
+
+func _tap_town(from: Vector3, direction: Vector3) -> void:
+	var other := crowd.person_at(from, direction)
+	if other != 0:
+		hud.open_player(other, crowd.name_of(other))
+		return
+	var person := town.person_at(from, direction)
+	if person:
+		hud.toast(town.greet(person, avatar.position))
+		return
+	var building := town.building_at(from, direction)
+	if not building.is_empty():
+		_go(town.door(building), _enter_building.bind(building))
+		return
+	var hit: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
+	if hit != null and town.is_open(town.tile_at(hit)):
+		_go(town.tile_at(hit), Callable())
+
+
+func _enter_building(id: String) -> void:
+	if id == "market":
+		hud.open_market()
+	else:
+		hud.toast("The %s will open in a later version." % TownScenery.BUILDINGS[id]["name"])
+
+
+func _visit_market() -> void:
+	if place == town:
+		_go(town.door("market"), hud.open_market)
+		return
+	_go(Vector2i(farm.market.position.x + farm.market.size.x / 2, farm.market.end.y), hud.open_market)
+
+
+func _harvest_nearest() -> void:
+	var tile := farm.nearest_ripe(avatar.position, now_ms())
+	if tile.x < 0:
+		hud.toast("Nothing is ready to harvest yet.")
+	else:
+		_go(tile, _use_tile.bind(tile))
+
+
+func _plant_nearest() -> void:
+	if hud.seed_crop.is_empty():
+		hud.toast("Pick a seed from the bar first.")
+		return
+	var tile := farm.nearest_empty(avatar.position)
+	if tile.x < 0:
+		hud.toast("Your field is full.")
+	else:
+		_go(tile, _use_tile.bind(tile))
+
+
+func _go(tile: Vector2i, goal: Callable) -> void:
+	_goal = goal
+	place.mark(tile)
+	avatar.walk(place.path(avatar.position, tile))
+
+
+func _use_tile(tile: Vector2i) -> void:
+	var where := {"x": tile.x, "y": tile.y}
+	var planting := farm.planting_at(tile)
+	if not planting.is_empty():
+		var left := ceili((planting["readyAt"] - now_ms()) / 1000.0)
+		if left > 0:
+			hud.toast("%s ready in %d:%02d" % [catalog["crops"][planting["crop"]]["name"], left / 60, left % 60])
+		else:
+			perform("harvest", where)
+	elif not hud.seed_crop.is_empty() and farm.is_field(tile):
+		if hud.owned(catalog["crops"][hud.seed_crop]["seed"]) == 0:
+			hud.toast("No seeds left. Buy more at the market.")
+			return
+		where["crop"] = hud.seed_crop
+		perform("plant", where)
+
+
+func _add_light() -> void:
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-55, -35, 0)
+	sun.light_color = Color("#fff1d8")
+	sun.light_energy = 0.5
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 45.0
+	add_child(sun)
+	var world := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("#a9d8ee")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("#dfeaff")
+	env.ambient_light_energy = 0.32
+	world.environment = env
+	add_child(world)

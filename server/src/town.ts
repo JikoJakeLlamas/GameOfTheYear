@@ -1,0 +1,219 @@
+import type { IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
+import { WebSocket, WebSocketServer } from 'ws';
+import { catalog, type Game, GameError } from './game.ts';
+
+/** Room for one copy of the town. When all are full, the next player opens a new copy. */
+export const CAPACITY = 16;
+const WIDTH = 54; // keep in step with REGION in client/scripts/town_scenery.gd
+const DEPTH = 45;
+const TICK_MS = 200;
+const CHECK_MS = 5000;
+const SAY_EVERY_MS = 1200;
+const MESSAGES_PER_CHECK = 100; // the game sends about 25
+const MAX_WAITING_BYTES = 256 * 1024;
+/** Close codes the client knows. */
+const ELSEWHERE = 4001;
+const SIGNED_OUT = 4003;
+
+type Room = Set<Person>;
+type Person = {
+  id: number; // new for each visit, so real player ids stay private
+  player: number;
+  token: string;
+  name: string;
+  avatar: Record<string, string>;
+  x: number;
+  z: number;
+  socket: WebSocket;
+  room: Room;
+  moved: boolean;
+  alive: boolean;
+  messages: number;
+  saidAt: number;
+};
+
+/**
+ * The shared town: who is there, where they stand and which ready-made greeting they say.
+ * Visits and greetings count towards quests. Nothing else here touches coins or items. Free text is never passed between players.
+ */
+export class Town {
+  private game: Game;
+  private sockets = new WebSocketServer({ noServer: true, maxPayload: 512, perMessageDeflate: false });
+  private rooms: Room[] = [];
+  private byPlayer = new Map<number, Person>();
+  private nextId = 1;
+  private timers: NodeJS.Timeout[];
+
+  constructor(game: Game) {
+    this.game = game;
+    this.timers = [setInterval(() => this.tick(), TICK_MS), setInterval(() => this.check(), CHECK_MS)];
+    for (const t of this.timers) t.unref();
+  }
+
+  get size() {
+    return this.byPlayer.size;
+  }
+
+  close() {
+    for (const t of this.timers) clearInterval(t);
+    for (const p of this.byPlayer.values()) p.socket.terminate();
+  }
+
+  /** Throws when the token is not valid, before the connection is accepted. */
+  connect(req: IncomingMessage, socket: Duplex, head: Buffer, token: string) {
+    const player = this.game.authenticate(token);
+    this.sockets.handleUpgrade(req, socket, head, (ws) => {
+      ws.on('error', () => ws.terminate());
+      const other = this.byPlayer.get(player);
+      if (other) {
+        this.remove(other);
+        other.socket.close(ELSEWHERE);
+      }
+      const { name, avatar } = this.game.state(player);
+      const person: Person = {
+        id: this.nextId++, player, token, name, avatar, x: WIDTH / 2, z: DEPTH - 4,
+        socket: ws, room: new Set(), moved: false, alive: true, messages: 0, saidAt: 0,
+      };
+      this.enter(person);
+      this.quest(person, 'visit');
+      ws.on('pong', () => (person.alive = true));
+      ws.on('close', () => this.remove(person));
+      ws.on('message', (data) => {
+        if (this.byPlayer.get(player) !== person) return;
+        if (++person.messages > MESSAGES_PER_CHECK) return ws.terminate();
+        try {
+          this.receive(person, JSON.parse(String(data)));
+        } catch (e) {
+          if (!(e instanceof SyntaxError)) console.error('Town message failed:', e);
+          ws.terminate();
+        }
+      });
+    });
+  }
+
+  private enter(person: Person) {
+    let room = this.rooms.find((r) => r.size < CAPACITY);
+    if (!room) this.rooms.push((room = new Set()));
+    person.room = room;
+    room.add(person);
+    this.byPlayer.set(person.player, person);
+    this.welcome(person);
+    for (const other of this.others(person)) this.send(other, { t: 'join', person: this.card(person) });
+  }
+
+  private remove(person: Person) {
+    if (this.byPlayer.get(person.player) !== person) return;
+    this.byPlayer.delete(person.player);
+    for (const other of this.others(person)) this.send(other, { t: 'leave', id: person.id });
+    person.room.delete(person);
+    if (!person.room.size) this.rooms.splice(this.rooms.indexOf(person.room), 1);
+  }
+
+  private welcome(person: Person) {
+    const { n } = this.game.db.prepare('SELECT count(*) AS n FROM hidden_players WHERE player_id = ?').get(person.player)!;
+    this.send(person, { t: 'welcome', you: person.id, hidden: Number(n), people: this.others(person).map((p) => this.card(p)) });
+  }
+
+  private card(p: Person) {
+    return { id: p.id, name: p.name, avatar: p.avatar, x: p.x, z: p.z };
+  }
+
+  /** Everyone else in the same copy of the town, except where one of the two hid the other. */
+  private others(person: Person) {
+    const hidden = new Set(
+      this.game.db
+        .prepare('SELECT hidden_id AS id FROM hidden_players WHERE player_id = ? UNION SELECT player_id FROM hidden_players WHERE hidden_id = ?')
+        .all(person.player, person.player)
+        .map((r) => Number(r.id)),
+    );
+    return [...person.room].filter((p) => p !== person && !hidden.has(p.player));
+  }
+
+  private receive(person: Person, message: unknown) {
+    if (!message || typeof message !== 'object') return;
+    const m = message as Record<string, unknown>;
+    if (m.t === 'move') {
+      if (!Number.isFinite(m.x) || !Number.isFinite(m.z)) return;
+      person.x = Math.round(Math.min(WIDTH, Math.max(0, Number(m.x))) * 100) / 100;
+      person.z = Math.round(Math.min(DEPTH, Math.max(0, Number(m.z))) * 100) / 100;
+      person.moved = true;
+    } else if (m.t === 'say') {
+      const now = performance.now();
+      if (typeof m.what !== 'string' || !Object.hasOwn(catalog.greetings, m.what) || (person.saidAt && now - person.saidAt < SAY_EVERY_MS)) return;
+      person.saidAt = now;
+      for (const p of [person, ...this.others(person)]) this.send(p, { t: 'say', id: person.id, what: m.what });
+      this.quest(person, 'greet');
+    } else if (m.t === 'hide' || m.t === 'report') {
+      const target = this.others(person).find((p) => p.id === m.id);
+      if (!target) return;
+      if (m.t === 'report')
+        this.game.db
+          .prepare('INSERT INTO reports (reporter_id, player_id, name, at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET name = excluded.name, at = excluded.at')
+          .run(person.player, target.player, target.name, this.game.now());
+      this.game.db.prepare('INSERT OR IGNORE INTO hidden_players (player_id, hidden_id) VALUES (?, ?)').run(person.player, target.player);
+      this.send(target, { t: 'leave', id: person.id });
+      this.welcome(person);
+    } else if (m.t === 'unhide') {
+      this.game.db.prepare('DELETE FROM hidden_players WHERE player_id = ?').run(person.player);
+      this.reenter(person);
+    }
+  }
+
+  /** Tells the game to reload its state when this counted towards a quest. */
+  private quest(person: Person, event: string) {
+    const finished = this.game.recordQuest(person.player, event);
+    if (finished) this.send(person, { t: 'quests', finished });
+  }
+
+  private reenter(person: Person) {
+    this.remove(person);
+    person.id = this.nextId++;
+    this.enter(person);
+  }
+
+  private tick() {
+    for (const room of this.rooms) {
+      const moved = [...room].filter((p) => p.moved);
+      if (!moved.length) continue;
+      for (const person of room) {
+        const visible = new Set(this.others(person));
+        const list = moved.filter((p) => visible.has(p)).map((p) => [p.id, p.x, p.z]);
+        if (list.length) this.send(person, { t: 'moves', list });
+      }
+      for (const p of moved) p.moved = false;
+    }
+  }
+
+  /** Drops lost connections and players who signed out, were suspended or were erased. Picks up new names. */
+  private check() {
+    for (const person of [...this.byPlayer.values()]) {
+      person.messages = 0;
+      if (!person.alive) {
+        person.socket.terminate();
+        this.remove(person);
+        continue;
+      }
+      person.alive = false;
+      person.socket.ping();
+      try {
+        if (this.game.authenticate(person.token) !== person.player) throw new GameError(401, 'unauthorized');
+        const { name } = this.game.state(person.player);
+        if (name !== person.name) {
+          person.name = name;
+          this.reenter(person);
+        }
+      } catch (e) {
+        if (!(e instanceof GameError)) console.error(e);
+        this.remove(person);
+        person.socket.close(SIGNED_OUT);
+      }
+    }
+  }
+
+  private send(person: Person, message: object) {
+    if (person.socket.readyState !== WebSocket.OPEN) return;
+    if (person.socket.bufferedAmount > MAX_WAITING_BYTES) person.socket.terminate();
+    else person.socket.send(JSON.stringify(message));
+  }
+}

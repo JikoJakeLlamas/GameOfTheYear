@@ -1,0 +1,45 @@
+// Runs the client end-to-end test. Usage: node test/e2e.mjs [screenshot folder]
+import { spawn, spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+
+const root = join(import.meta.dirname, '..', '..');
+const godot = process.env.GODOT ?? join(root, 'tools/godot/Godot_v4.8-stable_win64_console.exe');
+const client = join(root, 'client');
+const shots = process.argv[2];
+
+// Three windows at a time: more makes a small PC too slow for the simulated taps.
+const batches = [
+  { farming: 8799, animals: 8801, crowd: 8804 },
+  { camera: 8800, account: 8802, town: 8803 },
+];
+spawnSync(godot, ['--headless', '--path', client, '--import'], { stdio: 'ignore', timeout: 60_000 });
+const play = ([scenario, port]) =>
+  new Promise((done) => {
+    const args = ['--path', client, 'res://tests/e2e.tscn', '--', `--server=http://127.0.0.1:${port}`, `--session=e2e-${scenario}`, `--scenario=${scenario}`];
+    if (shots) args.push(`--shots=${shots}`);
+    const run = spawn(godot, args, { stdio: ['ignore', 'pipe', 'inherit'], timeout: 70_000 });
+    let output = '';
+    run.stdout.on('data', (chunk) => {
+      output += chunk;
+      process.stdout.write(chunk);
+    });
+    // A window closed early also exits with 0, so the final line must be there too.
+    run.once('close', (code, signal) => {
+      const passed = code === 0 && output.includes(`${scenario}: PASSED`);
+      if (!passed) console.log(`${scenario}: did not pass (exit ${code}, signal ${signal})`);
+      done(passed ? 0 : 1);
+    });
+  });
+let failed = false;
+for (const scenarios of batches) {
+  const server = spawn(process.execPath, [join(import.meta.dirname, 'e2e-server.ts'), ...Object.values(scenarios).map(String)], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const started = await new Promise((r) => {
+    server.stdout.once('data', () => r(true));
+    server.once('exit', () => r(false));
+  });
+  if (!started) process.exit(1);
+  const codes = await Promise.all(Object.entries(scenarios).map(play));
+  server.kill();
+  failed ||= codes.some((c) => c !== 0);
+}
+process.exit(failed ? 1 : 0);

@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
+import { after, test } from 'node:test';
+import { WebSocket } from 'ws';
+import { Admin } from '../src/admin.ts';
+import { Game } from '../src/game.ts';
+import { createApp } from '../src/http.ts';
+import { CAPACITY } from '../src/town.ts';
+
+type Message = Record<string, any>;
+const avatar = { skin: '#d9a37a', hair: '#2b1d17', shirt: '#e2574c' };
+const token = (n: number) => n.toString(16).padStart(64, '0');
+const apps: ReturnType<typeof createApp>[] = [];
+after(() => apps.forEach((a) => (a.town.close(), a.closeAllConnections(), a.close())));
+
+async function setup() {
+  const game = new Game(':memory:');
+  const app = createApp(game, { adminRemote: false });
+  apps.push(app);
+  app.listen(0, '127.0.0.1');
+  await once(app, 'listening');
+  const url = `ws://127.0.0.1:${(app.address() as AddressInfo).port}/v1/town`;
+  const visit = async (n: number, name = `Player ${n}`) => {
+    game.register(token(n), { name, avatar });
+    const socket = new WebSocket(url, { headers: { authorization: `Bearer ${token(n)}` } });
+    const heard: Message[] = [];
+    socket.on('message', (d) => heard.push(JSON.parse(String(d))));
+    const next = async (t: string): Promise<Message> => {
+      for (let i = 0; i < 700; i++) {
+        const at = heard.findIndex((m) => m.t === t);
+        if (at >= 0) return heard.splice(at, 1)[0]!;
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      throw new Error(`${name} never heard ${t}`);
+    };
+    const welcome = await next('welcome');
+    return { socket, heard, next, welcome, send: (m: object) => socket.send(JSON.stringify(m)), player: game.authenticate(token(n)) };
+  };
+  return { game, app, url, visit };
+}
+
+test('players see each other arrive, walk, greet and leave', async () => {
+  const { visit, app } = await setup();
+  const a = await visit(1);
+  const b = await visit(2);
+  assert.equal(b.welcome.people[0].name, 'Player 1');
+  assert.deepEqual(Object.keys(b.welcome.people[0]).sort(), ['avatar', 'id', 'name', 'x', 'z']);
+  assert.equal((await a.next('join')).person.id, b.welcome.you);
+  b.send({ t: 'move', x: 10.123, z: 900 });
+  assert.deepEqual((await a.next('moves')).list, [[b.welcome.you, 10.12, 45]]);
+  b.send({ t: 'say', what: 'hello' });
+  assert.deepEqual(await a.next('say'), { t: 'say', id: b.welcome.you, what: 'hello' });
+  assert.equal((await b.next('say')).id, b.welcome.you);
+  // Free text, inherited property names and greetings in quick succession go nowhere.
+  for (const what of ['call me at 0917', 'constructor', 'bye']) b.send({ t: 'say', what });
+  b.send({ t: 'move', x: 'far', z: 1 });
+  b.send({ t: 'move', x: 5, z: 5 });
+  assert.deepEqual((await a.next('moves')).list, [[b.welcome.you, 5, 5]]);
+  assert.equal(a.heard.some((m) => m.t === 'say'), false);
+  b.socket.close();
+  assert.equal((await a.next('leave')).id, b.welcome.you);
+  assert.equal(app.town.size, 1);
+});
+
+test('strangers, broken messages and floods are refused', async () => {
+  const { url, visit, app } = await setup();
+  const [error] = await once(new WebSocket(url, { headers: { authorization: `Bearer ${token(99)}` } }), 'error');
+  assert.match(String(error), /401/);
+  const closed = [];
+  for (const [n, spoil] of [[1, (s: WebSocket) => s.send('{nope')], [2, (s: WebSocket) => s.send('x'.repeat(600))], [3, (s: WebSocket) => { for (let i = 0; i < 120; i++) s.send('{"t":"move","x":1,"z":1}'); }]] as const) {
+    const v = await visit(n);
+    closed.push(once(v.socket, 'close'));
+    spoil(v.socket);
+  }
+  await Promise.all(closed);
+  assert.equal(app.town.size, 0);
+});
+
+test('a second device takes over, and a full town opens another copy', async () => {
+  const { visit } = await setup();
+  const first = await visit(1);
+  const gone = once(first.socket, 'close');
+  await visit(1);
+  assert.equal((await gone)[0], 4001);
+  for (let n = 2; n <= CAPACITY; n++) assert.equal((await visit(n)).welcome.people.length, n - 1);
+  assert.equal((await visit(CAPACITY + 1)).welcome.people.length, 0);
+});
+
+test('hiding works both ways, and a reported name reaches the admin', async () => {
+  const { visit, game } = await setup();
+  const a = await visit(1);
+  const b = await visit(2, 'Rude Name');
+  a.send({ t: 'report', id: b.welcome.you });
+  assert.deepEqual(await a.next('welcome'), { t: 'welcome', you: a.welcome.you, hidden: 1, people: [] });
+  assert.equal((await b.next('leave')).id, a.welcome.you);
+  b.send({ t: 'say', what: 'hello' });
+  await b.next('say');
+  assert.equal(a.heard.some((m) => m.t === 'say'), false);
+
+  const admin = new Admin(game);
+  admin.setPassword('owner@example.com', 'long enough password');
+  const id = admin.authenticate(admin.login({ email: 'owner@example.com', password: 'long enough password' }, 'ip'));
+  assert.equal(admin.overview({}).reported, 1);
+  assert.equal(admin.players(new URLSearchParams({ reported: '1' })).players.length, 1);
+  assert.equal(admin.player(b.player).reports[0]!.name, 'Rude Name');
+  const renamed = admin.rename(id, b.player);
+  assert.equal(renamed.name, `Farmer ${b.player}`);
+  assert.equal(renamed.reports.length, 0);
+  assert.equal(renamed.history[0]!.reason, 'Rude Name');
+
+  a.send({ t: 'unhide' });
+  const again = await a.next('welcome');
+  assert.equal(again.hidden, 0);
+  assert.equal(again.people.length, 1);
+});
+
+test('suspended and erased players leave the town', async () => {
+  const { visit, game, app } = await setup();
+  const [a, b, c] = [await visit(1), await visit(2), await visit(3)];
+  c.send({ t: 'report', id: a.welcome.you });
+  c.send({ t: 'hide', id: b.welcome.you });
+  await c.next('welcome');
+  await c.next('welcome');
+  const closed = [once(a.socket, 'close'), once(b.socket, 'close')];
+  game.db.prepare("UPDATE players SET suspended_reason = 'x' WHERE id = ?").run(a.player);
+  game.deletePlayer(b.player);
+  for (const [code] of await Promise.all(closed)) assert.equal(code, 4003);
+  assert.equal(app.town.size, 1);
+  game.deletePlayer(a.player);
+  assert.equal(game.db.prepare('SELECT count(*) AS n FROM reports').get()!.n, 0);
+  assert.equal(game.db.prepare('SELECT count(*) AS n FROM hidden_players').get()!.n, 0);
+});

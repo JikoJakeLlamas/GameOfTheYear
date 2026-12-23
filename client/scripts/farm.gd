@@ -1,0 +1,157 @@
+class_name Farm
+extends Place
+## The player's plot: crops, walkable tiles and paths. Never decides game outcomes.
+
+const STAGE_STARTS: Array[float] = [0.0, 0.1, 0.45, 1.0]  # seed, sprout, growing, mature
+
+var size := 20
+var house: Rect2i
+var market: Rect2i
+var plantings: Array = []
+var _layers := {}  # crop -> one MultiMesh per stage
+var _drawn := ""
+var _overlay: MeshInstance3D
+
+
+func build(catalog: Dictionary) -> void:
+	size = int(catalog["farm"]["size"])
+	house = _rect(catalog["farm"]["house"])
+	market = _rect(catalog["farm"]["market"])
+	title = "My Farm"
+	exit = Rect2i(8, 25, 4, 1)
+	arrival = Vector2i(10, 21)
+	_lay_out(Scenery.YARD, [house, market] + Scenery.SOLID.values() + Scenery.PENS.values(), Scenery.TREES + Scenery.BLOSSOMS)
+
+	var scenery := Scenery.new()
+	scenery.build(house, market)
+	add_child(scenery)
+	for crop: String in catalog["crops"]:
+		_layers[crop] = []
+		for mesh in CropModels.stages(crop):
+			var layer := MultiMeshInstance3D.new()
+			layer.multimesh = MultiMesh.new()
+			layer.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+			layer.multimesh.mesh = mesh
+			layer.material_override = MeshKit.windy(0.1, 0.17)
+			add_child(layer)
+			_layers[crop].append(layer.multimesh)
+	_overlay = _sheet(Vector2(size, size), Color(1, 1, 1, 0.35))
+	_overlay.position = Vector3(size / 2.0, 0.03, size / 2.0)
+	var line := Image.create(48, 48, true, Image.FORMAT_RGBA8)
+	line.fill(Color(1, 1, 1, 0.12))
+	line.fill_rect(Rect2i(0, 0, 48, 2), Color.WHITE)
+	line.fill_rect(Rect2i(0, 0, 2, 48), Color.WHITE)
+	line.generate_mipmaps()
+	var material: StandardMaterial3D = (_overlay.mesh as PlaneMesh).material
+	material.albedo_texture = ImageTexture.create_from_image(line)
+	material.uv1_scale = Vector3(size, size, 1)
+
+
+## What the minimap draws, bottom first: [area, color] pairs.
+func map_patches() -> Array:
+	var sand := Color("#d3ab70")
+	var patches := [
+		[Rect2(-1.8, 5, 23.8, 1.2), sand], [Rect2(-1.8, 20.8, 23.8, 1.2), sand], [Rect2(-2, 5, 1.2, 17), sand],
+		[Rect2(21, 5, 1.2, 17), sand], [Rect2(9.4, 22, 1.2, 12), sand],
+		[Rect2(house), Scenery.ROOF], [Rect2(market), Color("#f1b13c")],
+	]
+	for name_of: String in Scenery.SOLID:
+		var color: Color = {"pond": Color("#48acc6"), "greenhouse": Color("#d5eef5"), "barn": Color("#a02a24")}.get(name_of, Scenery.DARK_WOOD)
+		patches.append([Rect2(Scenery.SOLID[name_of]), color])
+	for kind: String in Scenery.PENS:
+		patches.append([Rect2(Scenery.PENS[kind]), Color("#b98d57")])
+	for p: Dictionary in plantings:
+		patches.append([Rect2(p["x"], p["y"], 1, 1), Color("#7b4b2a")])
+	return patches
+
+
+func is_field(tile: Vector2i) -> bool:
+	return Rect2i(0, 0, size, size).has_point(tile) and is_open(tile)
+
+
+## The kind of animal whose pen covers this tile, or empty.
+func pen_at(tile: Vector2i) -> String:
+	for kind: String in Scenery.PENS:
+		if Scenery.PENS[kind].has_point(tile):
+			return kind
+	return ""
+
+
+## Shows where crops can go while a seed is selected.
+func show_grid(shown: bool) -> void:
+	_overlay.visible = shown
+
+
+func planting_at(tile: Vector2i) -> Dictionary:
+	for p: Dictionary in plantings:
+		if int(p["x"]) == tile.x and int(p["y"]) == tile.y:
+			return p
+	return {}
+
+
+## Nearest ripe crop, or (-1, -1).
+func nearest_ripe(from: Vector3, now_ms: float) -> Vector2i:
+	var tiles: Array[Vector2i] = []
+	for p: Dictionary in plantings:
+		if now_ms >= p["readyAt"]:
+			tiles.append(Vector2i(int(p["x"]), int(p["y"])))
+	return _nearest(from, tiles)
+
+
+## Nearest empty field tile, or (-1, -1).
+func nearest_empty(from: Vector3) -> Vector2i:
+	var used := {}
+	for p: Dictionary in plantings:
+		used[Vector2i(int(p["x"]), int(p["y"]))] = true
+	var tiles: Array[Vector2i] = []
+	for x in size:
+		for y in size:
+			var tile := Vector2i(x, y)
+			if is_field(tile) and not used.has(tile):
+				tiles.append(tile)
+	return _nearest(from, tiles)
+
+
+func _nearest(from: Vector3, tiles: Array[Vector2i]) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	var best_distance := INF
+	for tile in tiles:
+		var distance := from.distance_squared_to(center(tile))
+		if distance < best_distance:
+			best = tile
+			best_distance = distance
+	return best
+
+
+func stage_of(planting: Dictionary, now_ms: float) -> int:
+	var progress: float = (now_ms - planting["plantedAt"]) / (planting["readyAt"] - planting["plantedAt"])
+	var stage := 0
+	for i in STAGE_STARTS.size():
+		if progress >= STAGE_STARTS[i]:
+			stage = i
+	return stage
+
+
+## Redraws only when a crop appears, disappears or changes stage.
+func refresh(now_ms: float) -> void:
+	var places := {}
+	for crop: String in _layers:
+		places[crop] = [[], [], [], []]
+	for p: Dictionary in plantings:
+		if places.has(p["crop"]):
+			places[p["crop"]][stage_of(p, now_ms)].append(center(Vector2i(int(p["x"]), int(p["y"]))))
+	var signature := str(places)
+	if signature == _drawn:
+		return
+	_drawn = signature
+	for crop: String in _layers:
+		for stage in STAGE_STARTS.size():
+			var multi: MultiMesh = _layers[crop][stage]
+			var spots: Array = places[crop][stage]
+			multi.instance_count = spots.size()
+			for i in spots.size():
+				multi.set_instance_transform(i, Transform3D(Basis.IDENTITY, spots[i]))
+
+
+func _rect(r: Dictionary) -> Rect2i:
+	return Rect2i(int(r["x"]), int(r["y"]), int(r["w"]), int(r["h"]))

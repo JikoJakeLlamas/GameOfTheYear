@@ -1,0 +1,101 @@
+class_name Api
+extends Node
+## Talks to the game server. Actions carry a requestId, so resending one after a lost reply is safe.
+
+signal retrying
+
+const ATTEMPTS := 3
+const TIMEOUT := 5.0
+
+var base_url: String
+var token := ""
+var _session_path: String
+
+
+func setup(url: String, session_name: String) -> void:
+	base_url = url
+	_session_path = "user://%s.token" % session_name
+	if FileAccess.file_exists(_session_path):
+		token = FileAccess.get_file_as_string(_session_path).strip_edges()
+
+
+func fetch_catalog() -> Dictionary:
+	return await _send(HTTPClient.METHOD_GET, "/v1/catalog")
+
+
+func fetch_state() -> Dictionary:
+	return await _send(HTTPClient.METHOD_GET, "/v1/state")
+
+
+func fetch_auth_config() -> Dictionary:
+	return await _send(HTTPClient.METHOD_GET, "/v1/auth/config")
+
+
+func ping() -> Dictionary:
+	return await _send(HTTPClient.METHOD_POST, "/v1/ping", {}, 1)
+
+
+## path is email, facebook, verify, signout or delete.
+func auth(path: String, body := {}) -> Dictionary:
+	if not _ensure_token():
+		return {"ok": false, "error": "cannot_save"}
+	return await _send(HTTPClient.METHOD_POST, "/v1/auth/" + path, body)
+
+
+func forget_login() -> void:
+	token = ""
+	DirAccess.remove_absolute(_session_path)
+
+
+func register(profile: Dictionary) -> Dictionary:
+	if not _ensure_token():
+		return {"ok": false, "error": "cannot_save"}
+	return await _send(HTTPClient.METHOD_POST, "/v1/register", profile)
+
+
+## Saved before sending: if the reply is lost, the same token finds the same player.
+func _ensure_token() -> bool:
+	if token.is_empty():
+		token = Crypto.new().generate_random_bytes(32).hex_encode()
+		var file := FileAccess.open(_session_path, FileAccess.WRITE)
+		if file == null:
+			token = ""
+			return false
+		file.store_string(token)
+		file.close()
+	return true
+
+
+func act(action: String, params: Dictionary) -> Dictionary:
+	var body := params.duplicate()
+	body["requestId"] = Crypto.new().generate_random_bytes(16).hex_encode()
+	return await _send(HTTPClient.METHOD_POST, "/v1/actions/" + action, body)
+
+
+## Returns {ok = true, data} or {ok = false, error}.
+func _send(method: HTTPClient.Method, path: String, body: Dictionary = {}, attempts := ATTEMPTS) -> Dictionary:
+	var headers := PackedStringArray(["Content-Type: application/json"])
+	if not token.is_empty():
+		headers.append("Authorization: Bearer " + token)
+	var payload := JSON.stringify(body) if method == HTTPClient.METHOD_POST else ""
+	# Reads are tried once: the offline screen has its own retry button.
+	for attempt in (attempts if method == HTTPClient.METHOD_POST else 1):
+		if attempt > 0:
+			retrying.emit()
+			await get_tree().create_timer(0.5 * attempt).timeout
+		var http := HTTPRequest.new()
+		http.timeout = TIMEOUT
+		add_child(http)
+		var reply: Array = [HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray()]
+		if http.request(base_url + path, headers, method, payload) == OK:
+			reply = await http.request_completed
+		http.queue_free()
+		if reply[0] != HTTPRequest.RESULT_SUCCESS or reply[1] >= 500 or reply[1] == 429:
+			continue
+		var data: Variant = JSON.parse_string((reply[3] as PackedByteArray).get_string_from_utf8())
+		if not data is Dictionary:
+			return {"ok": false, "error": "bad_reply"}
+		if reply[1] == 200:
+			return {"ok": true, "data": data}
+		return {"ok": false, "error": data.get("error", "unknown"), "reason": str(data.get("reason", ""))}
+	return {"ok": false, "error": "offline"}
