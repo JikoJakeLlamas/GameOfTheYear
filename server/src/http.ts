@@ -161,7 +161,7 @@ export function createApp(game: Game, services: Services = {}) {
     if (is('GET', '/v1/catalog')) return catalog;
     if (is('GET', '/v1/auth/config')) return accounts.config();
     if (is('GET', '/v1/state')) return game.state(game.authenticate(token));
-    if (is('POST', '/v1/ping')) return { friendRequests: friends.waiting(game.authenticate(token)) };
+    if (is('POST', '/v1/ping')) return { friendRequests: friends.waiting(game.authenticate(token)), weather: game.weather.forecast() };
     if (path === '/v1/friends' || path.startsWith('/v1/friends/')) return friendsApi(req, game.authenticate(token), path.slice('/v1/friends'.length));
     if (is('POST', '/v1/register')) return game.register(token, await readJson(req));
     if (is('POST', '/v1/auth/email')) return accounts.requestEmailCode(token, await readJson(req), ip);

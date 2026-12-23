@@ -1,6 +1,7 @@
 shader_type spatial;
 // Wind for plants. Each one gets its own rhythm from where it stands, and gusts roll across the farm.
 
+global uniform float wind;
 uniform float strength = 0.1;
 uniform float stiff_height = 0.4; // parts below this stay still
 
@@ -16,7 +17,7 @@ void vertex() {
 	float pace = 1.1 + own * 0.9;
 	vec2 lean = vec2(sin(TIME * pace + own * 6.283), 0.6 * sin(TIME * pace * 0.73 + own * 17.0));
 	float flutter = sin(TIME * (4.0 + own * 2.0) + VERTEX.x * 5.0 + VERTEX.z * 4.0) * 0.18;
-	VERTEX.xz += (lean + flutter) * gust * strength * bend;
+	VERTEX.xz += (lean + flutter) * gust * strength * wind * bend;
 	if (!OUTPUT_IS_SRGB) {
 		COLOR.rgb = to_linear(COLOR.rgb);
 	}

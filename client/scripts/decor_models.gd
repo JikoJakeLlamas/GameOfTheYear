@@ -39,7 +39,7 @@ static func mesh(part: String) -> ArrayMesh:
 		"lamp":
 			kit.tube(Vector3(0, 0.08, 0), 0.18, 0.12, 0.16, IRON)
 			kit.tube(Vector3(0, 0.9, 0), 0.06, 0.05, 1.7, IRON)
-			kit.box(Vector3(0, 1.88, 0), Vector3(0.26, 0.34, 0.26), Color("#ffe09a"))
+			kit.box(Vector3(0, 1.88, 0), Vector3(0.26, 0.34, 0.26), MeshKit.glowing(Color("#ffe09a")))
 			kit.prism(Vector3(0, 2.14, 0), Vector3(0.4, 0.2, 0.4), IRON)
 		"scarecrow":
 			kit.box(Vector3(0, 0.6, 0), Vector3(0.09, 1.2, 0.09), WOOD)

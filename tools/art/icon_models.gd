@@ -1,7 +1,7 @@
 extends RefCounted
-## Things players make. Only their icons are used, so these models are not part of the game.
+## Things players make, and the weather. Only their icons are used, so these models are not part of the game.
 
-const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "leche_flan", "scarf"]
+const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "leche_flan", "scarf", "sunny", "cloudy", "rain", "storm", "moon"]
 const PLATE := Color("#eef1f4")
 
 
@@ -54,4 +54,33 @@ static func mesh(part: String) -> ArrayMesh:
 					kit.box(Vector3(x, 0.58 - i * 0.15, 0.3 + x * 0.2), Vector3(0.26, 0.15, 0.09), Color("#fff0dc") if i % 2 else Color("#e2574c"))
 				for fringe in 3:
 					kit.box(Vector3(x - 0.08 + fringe * 0.08, 0.02, 0.3 + x * 0.2), Vector3(0.04, 0.12, 0.05), Color("#e2574c"))
+		"sunny":
+			kit.ball(Vector3(0, 0.45, 0), Vector3.ONE * 0.6, Color("#ffd23c"), 18)
+			for i in 8:
+				var angle := TAU * i / 8.0
+				kit.box(Vector3(cos(angle) * 0.47, 0.45 + sin(angle) * 0.47, 0), Vector3(0.19, 0.1, 0.1), Color("#ffb32c"), Vector3(0, 0, angle))
+		"moon":
+			for i in 13:
+				var angle := lerpf(-1.75, 1.75, i / 12.0) + PI
+				var fat := 0.12 + 0.24 * cos((i - 6) / 6.0 * PI / 2.2)
+				kit.ball(Vector3(0.12 + cos(angle) * 0.36, 0.45 + sin(angle) * 0.4, 0), Vector3(fat, fat, fat), Color("#f4ebc4"), 12)
+			for spot: Array in [[0.22, 0.58, 0.12], [0.36, 0.36, 0.08]]:
+				kit.ball(Vector3(spot[0], spot[1], 0), Vector3.ONE * spot[2], Color("#fff6d8"), 6)
+		"cloudy":
+			kit.ball(Vector3(0.24, 0.7, -0.4), Vector3.ONE * 0.5, Color("#ffd23c"), 16)
+			_cloud(kit, 0.42, Color("#f3f6fa"))
+		"rain", "storm":
+			_cloud(kit, 0.62, Color("#a9b8c8") if part == "rain" else Color("#77839a"))
+			for x: float in [-0.3, 0.0, 0.3]:
+				if part == "rain" or x != 0.0:
+					kit.ball(Vector3(x, 0.12, 0.1), Vector3(0.1, 0.26, 0.1), Color("#4fa8ea"), 8)
+			if part == "storm":
+				kit.box(Vector3(0.04, 0.26, 0.2), Vector3(0.13, 0.3, 0.06), Color("#ffd23c"), Vector3(0, 0, -0.45))
+				kit.box(Vector3(-0.02, 0.06, 0.2), Vector3(0.11, 0.3, 0.06), Color("#ffd23c"), Vector3(0, 0, -0.45))
+				kit.box(Vector3(0.01, 0.16, 0.2), Vector3(0.24, 0.08, 0.06), Color("#ffd23c"))
 	return kit.build()
+
+
+static func _cloud(kit: MeshKit, y: float, color: Color) -> void:
+	for spot: Array in [[-0.3, 0.0, 0.42], [0.0, 0.12, 0.58], [0.3, 0.02, 0.44], [0.0, -0.04, 0.46]]:
+		kit.ball(Vector3(spot[0], y + spot[1], 0), Vector3.ONE * spot[2], color, 16)

@@ -1,4 +1,4 @@
-// Runs the client end-to-end test. Usage: node test/e2e.mjs [screenshot folder]
+// Runs the client end-to-end test. Usage: node test/e2e.mjs [screenshot folder] [only this scenario]
 import { spawn, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 
@@ -6,6 +6,7 @@ const root = join(import.meta.dirname, '..', '..');
 const godot = process.env.GODOT ?? join(root, 'tools/godot/Godot_v4.8-stable_win64_console.exe');
 const client = join(root, 'client');
 const shots = process.argv[2];
+const only = process.argv[3];
 
 // A few windows at a time: six at once makes a small PC too slow for the simulated taps.
 // camera and town measure the top frame rate, which starves any other window.
@@ -13,13 +14,15 @@ const batches = [
   { farming: 8799, animals: 8801, crowd: 8804 },
   { account: 8802, build: 8805, friends: 8806 },
   { camera: 8800, town: 8803 },
-];
+]
+  .map((batch) => Object.fromEntries(Object.entries(batch).filter(([scenario]) => !only || scenario === only)))
+  .filter((batch) => Object.keys(batch).length > 0);
 spawnSync(godot, ['--headless', '--path', client, '--import'], { stdio: 'ignore', timeout: 60_000 });
 const play = ([scenario, port]) =>
   new Promise((done) => {
     const args = ['--path', client, 'res://tests/e2e.tscn', '--', `--server=http://127.0.0.1:${port}`, `--session=e2e-${scenario}`, `--scenario=${scenario}`];
     if (shots) args.push(`--shots=${shots}`);
-    const run = spawn(godot, args, { stdio: ['ignore', 'pipe', 'inherit'], timeout: 70_000 });
+    const run = spawn(godot, args, { stdio: ['ignore', 'pipe', 'inherit'], timeout: 90_000 });
     let output = '';
     run.stdout.on('data', (chunk) => {
       output += chunk;

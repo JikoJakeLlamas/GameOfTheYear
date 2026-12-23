@@ -32,6 +32,7 @@ func build(house: Rect2i, market: Rect2i) -> void:
 	_fence()
 	_pens()
 	_plants(house)
+	_light_pools()
 
 
 ## Where a player stands to look after a pen.

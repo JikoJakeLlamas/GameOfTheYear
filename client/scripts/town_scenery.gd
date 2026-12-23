@@ -68,6 +68,7 @@ func build() -> void:
 	_lake()
 	_details()
 	_plants()
+	_light_pools()
 
 
 func _streets() -> void:

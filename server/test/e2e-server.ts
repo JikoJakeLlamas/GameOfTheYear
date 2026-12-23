@@ -2,6 +2,7 @@
 // POST /test/skip?ms=N moves a server's clock forward.
 // GET /test/suspend suspends everyone. GET /test/code answers with the last emailed code. /test/fb plays the part of Facebook.
 // GET /test/rich gives everyone 500 coins, /test/pantry 10 of everything recipes need. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
+// The weather stays sunny until /test/weather?kind= changes it.
 // GET /test/ready and /test/done answer once every test window has asked: windows that open or close move the focus,
 // which cancels a click in another window.
 import { createFacebook } from '../src/facebook.ts';
@@ -21,6 +22,7 @@ for (const port of ports) {
   const publicUrl = `http://127.0.0.1:${port}`;
   const fake = `${publicUrl}/test/fb`;
   const game = new Game(':memory:', () => Date.now() + skipped);
+  game.weather.fixed = 'sunny';
   const app = createApp(game, {
     mailer: { live: true, sendCode: async (_email, code) => void (lastCode = code) },
     facebook: createFacebook({ appId: 'app', appSecret: 'secret', publicUrl, dialogBase: fake, graphBase: fake }),
@@ -74,6 +76,10 @@ for (const port of ports) {
       const put = game.db.prepare('INSERT OR REPLACE INTO inventory SELECT id, ?, 10 FROM players');
       for (const { needs } of Object.values(catalog.craft.recipes)) for (const item of Object.keys(needs)) put.run(item);
       game.db.exec('UPDATE players SET rev = rev + 1');
+      return res.end('{}');
+    }
+    if (url.pathname === '/test/weather') {
+      game.weather.fixed = url.searchParams.get('kind')!;
       return res.end('{}');
     }
     if (url.pathname === '/test/code') return res.end(JSON.stringify({ code: lastCode }));

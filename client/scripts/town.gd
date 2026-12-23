@@ -10,8 +10,15 @@ const FOLK := {
 	"Mila": "Hens and cows eat first, then give eggs and milk.",
 	"Dado": "More shops will open soon. Come back again!",
 }
+## Said instead when there is something to say about the sky.
+const SKY_TALK := {
+	"rain": "Good rain! The crops grow faster now.",
+	"storm": "What a storm! Your farm is safe, do not worry.",
+	"night": "Good evening! The lamps are so pretty.",
+}
 const GREET_SECONDS := 4.0
 
+var sky_talk := ""  # a key of SKY_TALK, or empty
 var _folk: Array[Avatar] = []
 var _pause := {}  # person -> seconds until the next walk
 var _spots: Array[Vector2i] = [
@@ -89,7 +96,8 @@ func greet(person: Avatar, visitor: Vector3) -> String:
 	var to := visitor - person.position
 	person.rotation.y = atan2(to.x, to.z)
 	_pause[person] = GREET_SECONDS
-	return "%s: %s" % [person.name, FOLK[str(person.name)]]
+	var about_sky: bool = SKY_TALK.has(sky_talk) and _folk.find(person) % 2 == 0
+	return "%s: %s" % [person.name, SKY_TALK[sky_talk] if about_sky else FOLK[str(person.name)]]
 
 
 func map_patches() -> Array:

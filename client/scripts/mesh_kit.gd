@@ -2,7 +2,8 @@ class_name MeshKit
 extends RefCounted
 ## Merges coloured primitives into one mesh, so each placeholder model costs one draw call.
 
-static var _material: StandardMaterial3D
+static var _material: ShaderMaterial
+static var _pool: PlaneMesh
 
 var _verts := PackedVector3Array()
 var _normals := PackedVector3Array()
@@ -102,10 +103,8 @@ func build() -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	if _material == null:
-		_material = StandardMaterial3D.new()
-		_material.vertex_color_use_as_albedo = true
-		_material.vertex_color_is_srgb = true
-		_material.roughness = 0.9
+		_material = ShaderMaterial.new()
+		_material.shader = preload("res://scripts/kit.gdshader")
 	mesh.surface_set_material(0, _material)
 	return mesh
 
@@ -117,6 +116,22 @@ func part(pivot: Vector3) -> MeshInstance3D:
 	var instance := node()
 	instance.position = pivot
 	return instance
+
+
+## A color that shines at night, for lamps and windows.
+static func glowing(color: Color) -> Color:
+	return Color(color, 0.0)
+
+
+## Lamplight on the ground, seen only at night.
+static func light_pool() -> PlaneMesh:
+	if _pool == null:
+		_pool = PlaneMesh.new()
+		_pool.size = Vector2(5.5, 5.5)
+		var material := ShaderMaterial.new()
+		material.shader = preload("res://scripts/light_pool.gdshader")
+		_pool.material = material
+	return _pool
 
 
 ## Material that moves in the wind.

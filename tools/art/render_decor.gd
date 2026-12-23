@@ -1,5 +1,5 @@
 extends SceneTree
-## Renders the decorations and the things players make into client/art, so icons always match the game.
+## Renders the decorations the things players make and the weather into client/art, so icons always match the game.
 ## Run from the project root: godot --path client -s ../tools/art/render_decor.gd -- <project root>
 
 func _initialize() -> void:
@@ -25,7 +25,7 @@ func _initialize() -> void:
 	lens.make_current()
 	# By name: scripts run with -s start before class names are known.
 	var models: GDScript = load("res://scripts/decor_models.gd")
-	var crafts: GDScript = load(OS.get_cmdline_user_args()[0] + "/tools/art/craft_models.gd")
+	var crafts: GDScript = load(OS.get_cmdline_user_args()[0] + "/tools/art/icon_models.gd")
 	for kind: String in models.PARTS + crafts.PARTS + ["remove"]:
 		if kind == "rail":
 			continue

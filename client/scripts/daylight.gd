@@ -1,0 +1,132 @@
+class_name Daylight
+extends Node3D
+## Sun, moon, clouds and rain. Only for the eye: the server decides the weather and what it does.
+
+## hour: [light, its strength, light from all around, its strength, sky, how much lamps glow]
+const HOURS := {
+	0.0: [Color("#9db4f0"), 0.22, Color("#7d93d6"), 0.27, Color("#1d2b4c"), 1.0],
+	4.5: [Color("#9db4f0"), 0.22, Color("#7d93d6"), 0.27, Color("#1d2b4c"), 1.0],
+	6.0: [Color("#ffc894"), 0.4, Color("#dccfe0"), 0.3, Color("#ecc4a0"), 0.35],
+	8.0: [Color("#fff1d8"), 0.5, Color("#dfeaff"), 0.32, Color("#a9d8ee"), 0.0],
+	16.5: [Color("#fff1d8"), 0.5, Color("#dfeaff"), 0.32, Color("#a9d8ee"), 0.0],
+	18.3: [Color("#ffb987"), 0.44, Color("#e2cbcb"), 0.3, Color("#e89f78"), 0.4],
+	20.0: [Color("#9db4f0"), 0.22, Color("#7d93d6"), 0.27, Color("#1d2b4c"), 1.0],
+	24.0: [Color("#9db4f0"), 0.22, Color("#7d93d6"), 0.27, Color("#1d2b4c"), 1.0],
+}
+## weather: [sunlight left, light from all around, rain, wind]
+const WEATHER := {
+	"sunny": [1.0, 1.0, 0.0, 1.0], "cloudy": [0.55, 1.05, 0.0, 1.2],
+	"rain": [0.45, 0.98, 0.65, 1.5], "storm": [0.3, 0.85, 1.0, 2.6],
+}
+const DROPS := 420
+const CHANGE_SECONDS := 4.0
+
+static var fixed_hour := -1.0  # tests stop the clock with this
+
+var follow: Node3D
+var weather := "sunny"
+var hour := 10.0
+var _sun := DirectionalLight3D.new()
+var _env := Environment.new()
+var _rain := MultiMeshInstance3D.new()
+var _drops := ShaderMaterial.new()
+var _now: Array[float] = [1.0, 1.0, 0.0, 1.0]
+var _flash := 0.0
+var _next_flash := 6.0
+
+
+## The hour in the game, from 0 to 24. The same for everybody.
+static func hour_at(now_ms: float, catalog: Dictionary) -> float:
+	if fixed_hour >= 0.0:
+		return fixed_hour
+	return fposmod(now_ms / 60000.0 / float(catalog["weather"]["dayMinutes"]), 1.0) * 24.0
+
+
+## The part of the forecast that is happening now.
+static func weather_at(now_ms: float, forecast: Array) -> String:
+	var kind: String = forecast[0]["kind"]
+	for slot: Dictionary in forecast:
+		if now_ms >= slot["from"]:
+			kind = slot["kind"]
+	return kind
+
+
+static func is_night(at: float) -> bool:
+	return at < 5.0 or at >= 19.0
+
+
+func _ready() -> void:
+	_sun.rotation_degrees = Vector3(-55, -35, 0)
+	_sun.shadow_enabled = true
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	_sun.directional_shadow_max_distance = 45.0
+	add_child(_sun)
+	var world := WorldEnvironment.new()
+	_env.background_mode = Environment.BG_COLOR
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	world.environment = _env
+	add_child(world)
+
+	var drop := QuadMesh.new()
+	drop.size = Vector2(0.025, 0.55)
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.use_custom_data = true
+	multi.mesh = drop
+	multi.instance_count = DROPS
+	for i in DROPS:
+		multi.set_instance_transform(i, Transform3D.IDENTITY)
+		multi.set_instance_custom_data(i, Color(randf(), randf(), randf(), randf()))
+	_rain.multimesh = multi
+	_drops.shader = preload("res://scripts/rain.gdshader")
+	_rain.material_override = _drops
+	_rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_rain.custom_aabb = AABB(Vector3(-17, 0, -13), Vector3(34, 14, 26))
+	add_child(_rain)
+	_draw_light()
+
+
+## Changes at once instead of slowly, for example when the game opens.
+func snap() -> void:
+	_now.assign(WEATHER[weather])
+	_draw_light()
+
+
+func _process(delta: float) -> void:
+	var goal: Array = WEATHER.get(weather, WEATHER["sunny"])
+	for i in _now.size():
+		_now[i] = move_toward(_now[i], goal[i], delta / CHANGE_SECONDS)
+	if follow:
+		_rain.position = Vector3(follow.position.x, 0, follow.position.z)
+	# One soft glow at a time, far apart: quick flashing can harm some people.
+	_flash = move_toward(_flash, 0.0, delta * 1.2)
+	if weather == "storm":
+		_next_flash -= delta
+		if _next_flash <= 0.0:
+			_next_flash = randf_range(8.0, 18.0)
+			_flash = 0.5
+	_draw_light()
+
+
+func _draw_light() -> void:
+	var hours := HOURS.keys()
+	var i := 1
+	while hours[i] < hour:
+		i += 1
+	var part := inverse_lerp(hours[i - 1], hours[i], hour)
+	var from: Array = HOURS[hours[i - 1]]
+	var to: Array = HOURS[hours[i]]
+	var gray := 1.0 - _now[0]
+	var ambient: Color = from[2].lerp(to[2], part)
+	var sky: Color = from[4].lerp(to[4], part)
+	_sun.light_color = from[0].lerp(to[0], part)
+	_sun.light_energy = lerpf(from[1], to[1], part) * _now[0]
+	_env.ambient_light_color = ambient.lerp(Color("#b9c4d2") * ambient.get_luminance(), gray * 0.5)
+	_env.ambient_light_energy = lerpf(from[3], to[3], part) * _now[1] + _flash * 0.35
+	_env.background_color = sky.lerp(Color("#8fa0ae") * sky.get_luminance(), gray)
+	RenderingServer.global_shader_parameter_set("night", clampf(lerpf(from[5], to[5], part) + gray * 0.3, 0.0, 1.0))
+	RenderingServer.global_shader_parameter_set("wind", _now[3])
+	_rain.visible = _now[2] > 0.01
+	if _rain.visible:
+		_rain.multimesh.visible_instance_count = int(DROPS * _now[2])
+		_drops.set_shader_parameter("strength", clampf(_now[2] * 2.0, 0.0, 1.0))

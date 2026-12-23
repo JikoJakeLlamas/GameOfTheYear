@@ -32,11 +32,11 @@ func build(catalog: Dictionary) -> void:
 	add_child(_scenery)
 	for kind: String in catalog["decor"]:
 		_solid_kinds[kind] = catalog["decor"][kind]["solid"]
-	for part: String in DecorModels.PARTS:
+	for part: String in DecorModels.PARTS + ["lamplight"]:
 		var holder := MultiMeshInstance3D.new()
 		holder.multimesh = MultiMesh.new()
 		holder.multimesh.transform_format = MultiMesh.TRANSFORM_3D
-		holder.multimesh.mesh = DecorModels.mesh(part)
+		holder.multimesh.mesh = MeshKit.light_pool() if part == "lamplight" else DecorModels.mesh(part)
 		if part in ["flowers", "bush"]:
 			holder.material_override = MeshKit.windy(0.2, 0.05)
 		add_child(holder)
@@ -128,6 +128,8 @@ func set_decor(list: Array) -> void:
 		_grid.set_point_solid(tile, _solid_kinds.get(kind, false))
 		if spots.has(kind):
 			spots[kind].append(center(tile))
+		if kind == "lamp":
+			spots["lamplight"].append(center(tile) + Vector3(0, 0.06, 0))
 		if kind == "fence":
 			# Rails reach halfway to each neighboring fence. One that stands alone gets a short piece.
 			var alone := true

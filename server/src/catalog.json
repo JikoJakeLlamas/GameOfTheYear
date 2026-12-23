@@ -52,6 +52,17 @@
       "scarf": { "needs": { "wool": 2 }, "seconds": 1800 }
     }
   },
+  "weather": {
+    "slotMinutes": 30,
+    "forecast": 5,
+    "dayMinutes": 70,
+    "kinds": {
+      "sunny": { "name": "Sunny", "chance": 5, "growth": 1 },
+      "cloudy": { "name": "Cloudy", "chance": 2, "growth": 1 },
+      "rain": { "name": "Rain", "chance": 3, "growth": 1.5 },
+      "storm": { "name": "Storm", "chance": 1, "growth": 1.5 }
+    }
+  },
   "farm": {
     "size": 20,
     "house": { "x": 2, "y": 1, "w": 5, "h": 4 },

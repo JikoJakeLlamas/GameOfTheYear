@@ -55,6 +55,7 @@ var _visited_herd: Herd
 var avatar := Avatar.new()
 var herd := Herd.new()
 var camera := CameraRig.new()
+var daylight := Daylight.new()
 var catalog: Dictionary
 var state: Dictionary
 
@@ -83,7 +84,7 @@ func _ready() -> void:
 	api.setup(url, session)
 	add_child(api)
 	add_child(hud)
-	_add_light()
+	add_child(daylight)
 	hud.create_requested.connect(_create_player)
 	hud.retry_requested.connect(_connect)
 	hud.guest_chosen.connect(func() -> void: hud.show_creator(catalog))
@@ -261,6 +262,8 @@ func _ping() -> void:
 		_restart()
 	elif reply["ok"]:
 		hud.show_requests(int(reply["data"]["friendRequests"]))
+		if is_playing():
+			state["weather"] = reply["data"]["weather"]
 
 
 func _open_friends() -> void:
@@ -347,10 +350,13 @@ func _enter(new_state: Dictionary) -> void:
 	hud.minimap.place = farm
 	hud.minimap.avatar = avatar
 	camera.target = avatar
+	daylight.follow = avatar
 	add_child(camera)
 	camera.make_current()
 	camera.snap()
 	_apply(new_state)
+	_look_up()
+	daylight.snap()
 	_ping()
 
 
@@ -413,6 +419,14 @@ func _build_visited(their_farm: Dictionary) -> Farm:
 	visited.refresh(now_ms())
 	_visited_herd.refresh(now_ms())
 	return visited
+
+
+## Matches the sky to the time and weather that all players share.
+func _look_up() -> void:
+	daylight.hour = Daylight.hour_at(now_ms(), catalog)
+	daylight.weather = Daylight.weather_at(now_ms(), state["weather"])
+	if town:
+		town.sky_talk = "night" if daylight.weather in ["sunny", "cloudy"] and Daylight.is_night(daylight.hour) else daylight.weather
 
 
 func _show_crowd(count: int) -> void:
@@ -506,6 +520,7 @@ func _process(delta: float) -> void:
 		_ping()
 	if is_playing() and _refresh_left <= 0.0:
 		_refresh_left = 0.5
+		_look_up()
 		if visited:
 			visited.refresh(now_ms())
 			_visited_herd.refresh(now_ms())
@@ -684,23 +699,3 @@ func _use_tile(tile: Vector2i) -> void:
 			return
 		where["crop"] = hud.seed_crop
 		perform("plant", where)
-
-
-func _add_light() -> void:
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, -35, 0)
-	sun.light_color = Color("#fff1d8")
-	sun.light_energy = 0.5
-	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 45.0
-	add_child(sun)
-	var world := WorldEnvironment.new()
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("#a9d8ee")
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#dfeaff")
-	env.ambient_light_energy = 0.32
-	world.environment = env
-	add_child(world)

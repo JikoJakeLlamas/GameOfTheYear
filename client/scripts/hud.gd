@@ -47,6 +47,7 @@ var _name: Label
 var _coins: Label
 var _clock: Label
 var _place: Label
+var _weather: Button
 var _badges := {}  # sidebar button -> number on its corner
 var _tracker: Button
 var _build_bar: HBoxContainer
@@ -187,6 +188,7 @@ func show_state(state: Dictionary, catalog: Dictionary) -> void:
 	_draw_build_bar()
 	_draw_tracker()
 	_show_badge("craft", _finished_crafts())
+	_draw_sky()
 	if _redraw_modal.is_valid():
 		_redraw_modal.call()
 
@@ -1131,6 +1133,16 @@ func _build_top_right() -> void:
 		column.add_child(tag)
 		_place = _clock if _clock else tag
 		_clock = tag
+	_weather = Button.new()
+	_weather.name = "Weather"
+	_weather.focus_mode = Control.FOCUS_NONE
+	_weather.add_theme_font_size_override("font_size", 17)
+	_weather.add_theme_constant_override("icon_max_width", 34)
+	_weather.custom_minimum_size.y = 46
+	for style: String in ["normal", "hover", "pressed"]:
+		_weather.add_theme_stylebox_override(style, _box(DARK, 12, 3, GOLD.darkened(0.25), 2))
+	_weather.pressed.connect(open_weather)
+	column.add_child(_weather)
 	_play.add_child(column)
 	var ticker := Timer.new()
 	ticker.wait_time = 1.0
@@ -1163,11 +1175,71 @@ func _tick() -> void:
 		_fps.text = "%d FPS" % Engine.get_frames_per_second()
 	if _update_modal.is_valid():
 		_update_modal.call()
-	if not _state.is_empty():
-		_show_badge("craft", _finished_crafts())
-	var now := Time.get_time_dict_from_system()
-	var hour: int = now["hour"]
-	_clock.text = "%d:%02d %s" % [12 if hour % 12 == 0 else hour % 12, now["minute"], "AM" if hour < 12 else "PM"]
+	if _state.is_empty():
+		return
+	_show_badge("craft", _finished_crafts())
+	_draw_sky()
+
+
+func _draw_sky() -> void:
+	var hour := Daylight.hour_at(clock.call(), _catalog)
+	_clock.text = _hour_text(hour)
+	var kind := Daylight.weather_at(clock.call(), _state["weather"])
+	_weather.text = _weather_name(kind, hour)
+	_weather.icon = load("res://art/%s.png" % _weather_icon(kind, hour))
+
+
+## In steps of ten minutes, because a day in the game passes quickly.
+func _hour_text(hour: float) -> String:
+	var whole := int(hour)
+	return "%d:%d0 %s" % [12 if whole % 12 == 0 else whole % 12, int((hour - whole) * 6.0), "AM" if whole < 12 else "PM"]
+
+
+func _weather_name(kind: String, hour: float) -> String:
+	return "Clear" if kind == "sunny" and Daylight.is_night(hour) else _catalog["weather"]["kinds"][kind]["name"]
+
+
+func _weather_icon(kind: String, hour: float) -> String:
+	return "moon" if kind == "sunny" and Daylight.is_night(hour) else kind
+
+
+func open_weather() -> void:
+	var box := _open_panel("Weather")
+	_redraw_modal = open_weather
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	box.add_child(row)
+	var forecast: Array = _state["weather"]
+	var times: Array[Label] = []
+	for slot: Dictionary in forecast:
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 14, 10, GOLD.darkened(0.3), 2))
+		var stack := VBoxContainer.new()
+		stack.custom_minimum_size.x = 120
+		card.add_child(stack)
+		row.add_child(card)
+		var hour := Daylight.hour_at(maxf(slot["from"], clock.call()), _catalog)
+		var time := _label("", 17)
+		times.append(time)
+		var picture := _picture(_weather_icon(slot["kind"], hour), 84)
+		picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		stack.add_child(time)
+		stack.add_child(picture)
+		for text: String in [_weather_name(slot["kind"], hour), _hour_text(hour)]:
+			stack.add_child(_label(text, 20 if stack.get_child_count() == 2 else 15))
+		for line in stack.get_children():
+			if line is Label:
+				(line as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_label("Rain and storms water your field: crops grow %s times as fast.\nStorms never harm your farm. Everyone has the same weather." % _catalog["weather"]["kinds"]["rain"]["growth"], 18))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_update_modal = func() -> void:
+		var passed: bool = forecast.size() > 1 and clock.call() >= forecast[1]["from"]
+		if passed and _state["weather"] != forecast:
+			open_weather.call_deferred()
+			return
+		for i in times.size():
+			times[i].text = "Now" if i == 0 else "In %d min" % maxi(0, ceili((forecast[i]["from"] - clock.call()) / 60000.0))
+	_update_modal.call()
 
 
 func _build_sidebar() -> void:

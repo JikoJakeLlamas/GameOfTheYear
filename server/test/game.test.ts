@@ -18,6 +18,7 @@ const code = (c: string) => ({ code: c });
 function setup() {
   const clock = { t: 1_000_000 };
   const game = new Game(':memory:', () => clock.t);
+  game.weather.fixed = 'sunny';
   game.register(TOKEN, PROFILE);
   const id = game.authenticate(TOKEN);
   const act = (action: string, params: object, requestId = rid()) => game.act(id, action, { ...params, requestId });

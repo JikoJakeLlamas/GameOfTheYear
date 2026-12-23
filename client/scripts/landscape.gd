@@ -10,6 +10,7 @@ const WALL := Color("#f6e7c6")
 const STONE := Color("#b3aca0")
 
 var _random := RandomNumberGenerator.new()
+var _lamps: Array[Vector3] = []
 
 
 static func _middle(rect: Rect2i) -> Vector3:
@@ -48,7 +49,7 @@ func _ground(area: Rect2, step: float, paths: Array[PackedVector2Array]) -> Mesh
 
 static func _window(kit: MeshKit, at: Vector3, size := Vector2(0.7, 0.75)) -> void:
 	kit.box(at, Vector3(size.x + 0.16, size.y + 0.16, 0.08), DARK_WOOD)
-	kit.box(at + Vector3(0, 0, 0.03), Vector3(size.x, size.y, 0.08), Color("#ffd98a"))
+	kit.box(at + Vector3(0, 0, 0.03), Vector3(size.x, size.y, 0.08), MeshKit.glowing(Color("#ffd98a")))
 	kit.box(at + Vector3(0, 0, 0.05), Vector3(0.06, size.y, 0.08), DARK_WOOD)
 	kit.box(at + Vector3(0, 0, 0.05), Vector3(size.x, 0.06, 0.08), DARK_WOOD)
 
@@ -77,7 +78,7 @@ func _arch(kit: MeshKit, arch: Vector3, text: String) -> void:
 	for side: float in [-1.6, 1.6]:
 		kit.box(arch + Vector3(side, 0.45, 0), Vector3(0.7, 0.9, 0.7), STONE)
 		kit.box(arch + Vector3(side, 1.5, 0), Vector3(0.3, 3.0, 0.3), DARK_WOOD)
-		kit.box(arch + Vector3(side * 0.72, 2.1, 0.1), Vector3(0.22, 0.32, 0.22), Color("#ffd98a"))
+		kit.box(arch + Vector3(side * 0.72, 2.1, 0.1), Vector3(0.22, 0.32, 0.22), MeshKit.glowing(Color("#ffd98a")))
 	var last := Vector2(-2.1, 2.75)
 	for i in range(1, 9):
 		var x := lerpf(-2.1, 2.1, i / 8.0)
@@ -89,8 +90,22 @@ func _arch(kit: MeshKit, arch: Vector3, text: String) -> void:
 
 func _lamp(kit: MeshKit, at: Vector3) -> void:
 	kit.tube(at + Vector3(0, 1.0, 0), 0.07, 0.05, 2.0, Color("#3c3a3d"))
-	kit.box(at + Vector3(0, 2.1, 0), Vector3(0.26, 0.34, 0.26), Color("#ffe09a"))
+	kit.box(at + Vector3(0, 2.1, 0), Vector3(0.26, 0.34, 0.26), MeshKit.glowing(Color("#ffe09a")))
+	_lamps.append(at)
 	kit.prism(at + Vector3(0, 2.36, 0), Vector3(0.4, 0.2, 0.4), Color("#3c3a3d"))
+
+
+## Call once every lamp stands.
+func _light_pools() -> void:
+	var pools := MultiMeshInstance3D.new()
+	pools.multimesh = MultiMesh.new()
+	pools.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	pools.multimesh.mesh = MeshKit.light_pool()
+	pools.multimesh.instance_count = _lamps.size()
+	for i in _lamps.size():
+		pools.multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY, _lamps[i] + Vector3(0, 0.06, 0)))
+	pools.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(pools)
 
 
 func _rail(kit: MeshKit, from: Vector2, to: Vector2, height: float) -> void:

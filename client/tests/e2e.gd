@@ -26,11 +26,12 @@ func _ready() -> void:
 		push_error("Pass --session= so the test cannot touch the real login")
 		get_tree().quit(1)
 		return
-	get_tree().create_timer(50.0).timeout.connect(func() -> void:
+	get_tree().create_timer(65.0).timeout.connect(func() -> void:
 		if not finished:
 			check(false, "finished in time")
 		get_tree().quit(1 if failed else 0))
 	DirAccess.remove_absolute(token_file)
+	Daylight.fixed_hour = 10.0
 	await call_test("ready")
 	await wait(0.5)
 	await create_farmer()
@@ -48,10 +49,12 @@ func _ready() -> void:
 		await run_build()
 		await run_craft()
 	elif scenario == "friends":
+		await run_weather()
 		await run_friends()
 	else:
 		await run_farming()
 	DirAccess.remove_absolute(token_file)
+	print("%s took %d s" % [scenario, Time.get_ticks_msec() / 1000])
 	print("%s: %s" % [scenario, "FAILED" if failed else "PASSED"])
 	finished = true
 	await call_test("done")
@@ -375,6 +378,16 @@ func run_town() -> void:
 	game.avatar.position = game.town.center(Vector2i(27, 28))
 	game.camera.snap()
 	await measure("town")
+	await call_test("weather?kind=storm")
+	Daylight.fixed_hour = 22.0
+	await game._connect_again()
+	game._look_up()
+	game.daylight.snap()
+	await measure("stormy night in town")
+	await shot("94-storm")
+	await call_test("weather?kind=sunny")
+	Daylight.fixed_hour = 10.0
+	await game._connect_again()
 	game.avatar.position = game.town.center(Vector2i(27, 40))
 	game.camera.snap()
 	await press(find("Farm"))
@@ -565,6 +578,37 @@ func run_craft() -> void:
 	await press(find("sell_all_salad"))
 	await until(func() -> bool: return coins() == before + 190)
 	check(true, "crafts sell at the market")
+
+
+func run_weather() -> void:
+	check(find("Weather").text == "Sunny" and not game.daylight._rain.visible, "the day starts sunny")
+	await call_test("weather?kind=rain")
+	await game._connect_again()
+	await game.perform("plant", {"x": 11, "y": 10, "crop": "tomato"})
+	var wet: Dictionary = game.farm.planting_at(Vector2i(11, 10))
+	check(roundi(wet["readyAt"] - wet["plantedAt"]) == 200_000, "rain makes a tomato grow in 200 seconds")
+	await wait(1.0)
+	check(find("Weather").text == "Rain" and game.daylight._rain.visible, "it rains for the player")
+	game.daylight.snap()
+	game.avatar.position = game.farm.center(Vector2i(9, 9))
+	game.camera.snap()
+	await wait(0.2)
+	await shot("90-rain")
+	await press(find("Weather"))
+	await wait(0.2)
+	await shot("91-forecast")
+	await press(find("Close"))
+	await call_test("weather?kind=sunny")
+	for time: Array in [[18.3, "92-evening"], [22.0, "93-night"]]:
+		Daylight.fixed_hour = time[0]
+		await game._connect_again()
+		game._look_up()
+		game.daylight.snap()
+		await wait(1.1)
+		await shot(time[1])
+	check(find("Weather").text == "Clear" and game.hud._clock.text == "10:00 PM", "the clock and weather follow the game's day")
+	Daylight.fixed_hour = 10.0
+	await game._connect_again()
 
 
 func run_friends() -> void:

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import catalogJson from './catalog.json' with { type: 'json' };
 import { QUEST_SCHEMA, type QuestCatalog, Quests } from './quests.ts';
+import { Weather, type WeatherCatalog } from './weather.ts';
 
 type Item = { name: string; buyPrice?: number; sellPrice?: number };
 type Crop = { name: string; seed: string; produce: string; yield: number; growSeconds: number };
@@ -26,6 +27,7 @@ export type Catalog = {
   animals: Record<string, Animal>;
   /** The key of a recipe is also the item it makes. One batch fills one spot, and takes the same time for any amount. */
   craft: { spots: number; batch: number; recipes: Record<string, { needs: Record<string, number | undefined>; seconds: number }> };
+  weather: WeatherCatalog;
   farm: { size: number; house: Rect; market: Rect };
   /** Farm decorations. The key is also the item kept in the bag. Solid ones cannot be walked through. */
   decor: Record<string, { price: number; solid: boolean }>;
@@ -175,11 +177,13 @@ export class Game {
   readonly now: () => number;
   /** Lets other parts erase what they store about a player. */
   readonly beforeDelete: ((playerId: number) => void)[] = [];
+  readonly weather: Weather;
   private quests: Quests;
 
   constructor(dbPath: string, now: () => number = Date.now) {
     this.db = new DatabaseSync(dbPath);
     this.now = now;
+    this.weather = new Weather(now);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
     this.db.exec(SCHEMA + QUEST_SCHEMA);
     this.quests = new Quests(this.db, now, (id, { coins, items }) => {
@@ -304,6 +308,7 @@ export class Game {
       account[String(r.provider)] = String(r.label);
     return {
       serverTime: this.now(),
+      weather: this.weather.forecast(),
       rev: Number(p.rev),
       name: String(p.name),
       avatar: JSON.parse(String(p.avatar)) as Record<string, string>,
@@ -367,7 +372,7 @@ export class Game {
       const at = this.now();
       this.db
         .prepare('INSERT INTO plantings (player_id, x, y, crop, planted_at, ready_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(id, x, y, String(p.crop), at, at + crop.growSeconds * 1000);
+        .run(id, x, y, String(p.crop), at, this.weather.ripeAt(at, crop.growSeconds));
       return { planted: p.crop };
     },
 
