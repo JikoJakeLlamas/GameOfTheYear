@@ -7,7 +7,7 @@ const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "l
 		"calamansi", "banana", "coconut", "mango", "calamansi_juice", "banana_cue", "buko_pie", "mango_shake"] + FULL
 ## These fill their picture from edge to edge.
 const FULL: Array[String] = ["eggplant", "strawberry", "chili", "rice", "watermelon", "duck_egg", "goat_milk", "truffle",
-		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy", "vitamins", "stethoscope", "fertilizer", "basket", "wood", "mushroom", "wildflower", "berries", "mushroom_soup", "berry_pie", "flower_crown", "wooden_llama", "forest", "star", "watering_can", "cooking_pot", "lumpia", "bibingka", "paella", "fruit_cake", "truffle_pasta", "blanket",
+		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy", "vitamins", "stethoscope", "fertilizer", "basket", "wood", "mushroom", "wildflower", "berries", "mushroom_soup", "berry_pie", "flower_crown", "wooden_llama", "forest", "star", "camera", "watering_can", "cooking_pot", "lumpia", "bibingka", "paella", "fruit_cake", "truffle_pasta", "blanket",
 		"trophy_farming_1", "trophy_farming_2", "trophy_farming_3", "trophy_pretty_1", "trophy_pretty_2", "trophy_pretty_3"]
 const Sculpt := preload("sculpt.gd")
 const LEAF := Color("#4c9a35")
@@ -378,6 +378,18 @@ static func mesh(part: String) -> ArrayMesh:
 			for spot: Vector3 in [Vector3(-0.2, 0, 0.42), Vector3(0.4, 0, 0.4)]:
 				kit.tube(spot + Vector3(0, 0.06, 0), 0.035, 0.03, 0.12, Color("#fbf1dc"), Vector3.ZERO, 8)
 				kit.ball(spot + Vector3(0, 0.13, 0), Vector3(0.18, 0.12, 0.18), Color("#d9402f"), 12)
+		"camera":
+			kit.box(Vector3(0, 0.42, 0), Vector3(1.0, 0.62, 0.36), Color("#e2574c", MeshKit.CLOTH))
+			kit.box(Vector3(0, 0.67, 0), Vector3(1.02, 0.16, 0.38), Color("#fff3da"))
+			kit.box(Vector3(0, 0.12, 0), Vector3(1.02, 0.07, 0.38), Color("#fff3da"))
+			kit.box(Vector3(0.0, 0.81, 0), Vector3(0.34, 0.16, 0.3), Color("#e2574c"))
+			kit.box(Vector3(0, 0.82, 0.155), Vector3(0.2, 0.09, 0.03), Color("#bfe6f5"))
+			kit.tube(Vector3(-0.35, 0.79, 0), 0.085, 0.085, 0.09, Color("#ffc531"), Vector3.ZERO, 20)
+			kit.box(Vector3(0.36, 0.67, 0.19), Vector3(0.14, 0.08, 0.03), Color("#fff8d8"))
+			for ring: Array in [[0.27, 0.12, "#33241a", 0.22], [0.23, 0.12, "#e9e2d2", 0.29], [0.195, 0.1, "#33241a", 0.34], [0.15, 0.08, "#2f6f9c", 0.37]]:
+				kit.tube(Vector3(0, 0.38, ring[3]), ring[0], ring[0], ring[1], Color(ring[2]), Vector3(PI / 2.0, 0, 0), 32)
+			kit.ball(Vector3(0, 0.38, 0.41), Vector3(0.28, 0.28, 0.08), Color("#4d9fd0"), 20)
+			kit.ball(Vector3(-0.06, 0.44, 0.445), Vector3(0.09, 0.07, 0.03), Color("#e9f8ff"), 12)
 		"cooking_pot":
 			kit.tube(Vector3(0, 0.3, 0), 0.42, 0.5, 0.52, Color("#d9574a"), Vector3.ZERO, 32)
 			kit.ring(Vector3(0, 0.56, 0), 0.5, 0.035, Color("#f4e6d0"), Vector3.ZERO, 32)

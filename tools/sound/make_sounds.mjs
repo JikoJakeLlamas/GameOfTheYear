@@ -412,3 +412,9 @@ song('christmas', 172, [
   for (const i of [2, 6]) notes.forEach((n, k) => add(all, string(hz(n), 0.5), at + i * half + k * 0.012, 0.22));
   for (const i of [0, 2, 4, 6]) add(all, bells, at + i * half, i % 4 ? 0.035 : 0.05);
 });
+
+// Last, so the noise of every sound before it stays the same.
+const shutter = make(0.26, () => 0);
+for (const [at, tone, gain] of [[0, 2400, 1], [0.012, 1500, 0.7], [0.11, 1900, 0.8], [0.125, 1100, 0.6]])
+  add(shutter, make(0.05, (t) => (noise() * 0.6 + Math.sin(TAU * tone * t)) * Math.exp(-t * 170)), at, gain);
+save('shutter', shutter, 0.4);

@@ -60,7 +60,7 @@ test('players see each other arrive, walk, greet and leave', async () => {
   const a = await visit(1);
   const b = await visit(2);
   assert.equal(b.welcome.people[0].name, 'Player 1');
-  assert.deepEqual(Object.keys(b.welcome.people[0]).sort(), ['avatar', 'id', 'name', 'pet', 'ride', 'x', 'z']);
+  assert.deepEqual(Object.keys(b.welcome.people[0]).sort(), ['avatar', 'id', 'name', 'pet', 'ride', 'stays', 'x', 'z']);
   assert.equal((await a.next('join')).person.id, b.welcome.you);
   b.send({ t: 'move', x: 10.123, z: 900 });
   assert.deepEqual((await a.next('moves')).list, [[b.welcome.you, 10.12, 45]]);
@@ -76,6 +76,25 @@ test('players see each other arrive, walk, greet and leave', async () => {
   b.socket.close();
   assert.equal((await a.next('leave')).id, b.welcome.you);
   assert.equal(app.town.size, 1);
+});
+
+test('moves reach the others, and sitting lasts until the next step', async () => {
+  const { visit } = await setup();
+  const a = await visit(1);
+  const b = await visit(2);
+  await a.next('join');
+  for (const what of ['constructor', 'fly', 7]) b.send({ t: 'emote', what });
+  b.send({ t: 'emote', what: 'sit' });
+  b.send({ t: 'emote', what: 'wave' }); // too soon after the last one
+  assert.deepEqual(await a.next('emote'), { t: 'emote', id: b.welcome.you, what: 'sit' });
+  const c = await visit(3);
+  assert.equal(c.welcome.people.find((p: { id: number }) => p.id === b.welcome.you).stays, 'sit', 'who comes later sees it too');
+  assert.equal(b.heard.some((m) => m.t === 'emote'), false);
+  b.send({ t: 'move', x: 20, z: 20 });
+  await c.next('moves');
+  const d = await visit(4);
+  assert.equal(d.welcome.people.find((p: { id: number }) => p.id === b.welcome.you).stays, '');
+  assert.equal(a.heard.some((m) => m.t === 'emote'), false);
 });
 
 test('strangers, broken messages and floods are refused', async () => {

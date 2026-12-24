@@ -42,6 +42,8 @@ func _ready() -> void:
 	elif scenario == "animals":
 		await run_animals()
 		await run_food()
+	elif scenario == "photo":
+		await run_photo()
 	elif scenario == "bazaar":
 		await run_bazaar()
 	elif scenario == "helping":
@@ -1580,6 +1582,108 @@ func run_helping() -> void:
 	check(not game.hud.is_modal_open(), "a thank you closes it")
 	await call_test("graduate")
 	await game._connect_again()
+
+
+func run_photo() -> void:
+	Photos.folder = "user://e2e-photos"
+	Photos.gallery = ProjectSettings.globalize_path("user://e2e-pictures/Llama Town")
+	for folder: String in [Photos.folder, Photos.gallery]:
+		if not DirAccess.dir_exists_absolute(folder):
+			continue
+		for file in DirAccess.get_files_at(folder):
+			DirAccess.remove_absolute(folder.path_join(file))
+	await wait(0.3)
+	await shot("210-button")
+	var zoom := game.camera.zoom
+	await press(find("Photo"))
+	await wait(0.5)
+	check(not game.hud._play.visible and find("Shutter") != null and game.camera.photo, "the camera hides the buttons")
+	await shot("211-camera")
+	await press(find("Album"))
+	check(panel_fits() and find("Photo_*") == null, "the album starts empty")
+	await press(find("Close"))
+	await press(find("Move_sit"))
+	await wait(0.6)
+	check(game.avatar._act == "sit", "a button makes the farmer sit")
+	# A finger that slides turns the farmer and does not walk.
+	var way := game.avatar.rotation.y
+	await mouse(Vector2(700, 300), true)
+	for i in 5:
+		var slide := InputEventMouseMotion.new()
+		slide.button_mask = MOUSE_BUTTON_MASK_LEFT
+		slide.position = to_window(Vector2(700 + 12 * (i + 1), 300))
+		slide.global_position = slide.position
+		slide.relative = Vector2(12, 0)
+		Input.parse_input_event(slide)
+		await get_tree().process_frame
+	await mouse(Vector2(760, 300), false)
+	check(game.avatar.rotation.y > way + 0.3 and not game.avatar.is_walking() and game.avatar._act == "sit", "sliding turns the farmer")
+	game.avatar.rotation.y = 0.2
+	game.camera.zoom_by(5.0)
+	await wait(0.4)
+	await shot("212-close")
+	await press(find("Shutter"))
+	await until(func() -> bool: return find("BigPhoto") != null)
+	check(panel_fits() and Photos.all().size() == 1 and DirAccess.get_files_at(Photos.gallery).size() == 1, "one press fills the album and Pictures")
+	await wait(0.5)
+	await shot("213-taken")
+	if not shots.is_empty():
+		DirAccess.copy_absolute(Photos.gallery.path_join(DirAccess.get_files_at(Photos.gallery)[0]), shots.path_join("photo.jpg"))
+	var taken := Image.load_from_file(Photos.folder.path_join(Photos.all()[0] + ".jpg"))
+	check(taken.get_size() == get_window().size, "the photo is as sharp as the screen")
+	await press(find("PhotoDone"))
+	check(game.hud.photographing, "more can be taken")
+	for move: String in ["pose", "heart", "dance", "clap"]:
+		await press(find("Move_" + move))
+		await wait(0.9)
+		await shot("214-" + move)
+	await tap_tile(game.farm.tile_at(game.avatar.position) + Vector2i(1, 1))
+	await until(func() -> bool: return not game.avatar.is_walking())
+	check(game.avatar._act.is_empty(), "walking ends a move")
+	await press(find("Shutter"))
+	await until(func() -> bool: return find("ToAlbum") != null)
+	await press(find("ToAlbum"))
+	await until(func() -> bool: return find_all("Photo_*").size() == 2)
+	await wait(0.2)
+	check(panel_fits(), "the album fits the screen")
+	await shot("215-album")
+	await press(find("Photo_*"))
+	await until(func() -> bool: return find("DeletePhoto") != null)
+	await press(find("DeletePhoto"))
+	await until(func() -> bool: return find("DeletePhotoYes") != null)
+	await press(find("DeletePhotoYes"))
+	await until(func() -> bool: return find_all("Photo_*").size() == 1)
+	check(Photos.all().size() == 1 and DirAccess.get_files_at(Photos.gallery).size() == 2, "deleting leaves the copy in Pictures")
+	await press(find("Close"))
+	await press(find("PhotoBack"))
+	check(game.hud._play.visible and not game.camera.photo and game.camera.zoom == zoom, "everything is back as it was")
+
+	# In town the others see the moves, and names stay off the pictures.
+	await call_test("visitor")
+	await press(find("Town"))
+	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible and game.crowd._people.size() == 1)
+	var kiko: Avatar = game.crowd._people.values()[0]
+	await visitor_does({"t": "emote", "what": "sit"})
+	await until(func() -> bool: return kiko._act == "sit")
+	check(true, "Kiko sits down")
+	await press(find("Greet"))
+	await until(func() -> bool: return find("Move_clap") != null)
+	check(panel_fits(), "words and moves fit the screen")
+	await shot("216-greet")
+	await press(find("Move_clap"))
+	await until(func() -> bool: return game.avatar._act == "clap")
+	await wait(0.3)
+	check((await call_test("heard"))["heard"].any(func(m: Dictionary) -> bool: return m["t"] == "emote" and m["what"] == "clap"), "Kiko sees the farmer clap")
+	await press(find("Photo"))
+	await wait(0.4)
+	check(not kiko._name_tag.visible, "names are not on photos")
+	await press(find("Move_wave"))
+	await wait(0.5)
+	await shot("217-town")
+	await visitor_does({"t": "move", "x": 30.5, "z": 41})
+	await until(func() -> bool: return kiko._act.is_empty())
+	await press(find("PhotoBack"))
+	check(kiko._name_tag.visible, "and come back afterwards")
 
 
 func run_bazaar() -> void:

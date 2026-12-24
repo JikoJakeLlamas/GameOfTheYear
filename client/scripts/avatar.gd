@@ -12,6 +12,8 @@ const JOINTS: Array = [
 	[Vector3(0.152, 1.222, -0.005), SPINE], [Vector3(0.235, 1.0, -0.012), ARM_L], [Vector3(-0.152, 1.222, -0.005), SPINE], [Vector3(-0.235, 1.0, -0.012), ARM_R],
 	[Vector3(0.078, 0.8, 0), HIPS], [Vector3(0.087, 0.44, 0.008), THIGH_L], [Vector3(-0.078, 0.8, 0), HIPS], [Vector3(-0.087, 0.44, 0.008), THIGH_R],
 ]
+## How long each of these moves takes. The endless ones last until the person walks.
+const ACTS := {"clap": 2.6, "bow": 1.7, "heart": 3.0, "cheer": 2.4, "dance": 4.4, "sit": INF, "pose": INF}
 const ARM_REST := 0.35  # how far from hanging straight down the arms were sculpted
 const FACE_AREA := Rect2(-0.17, 1.36, 0.34, 0.34)  # what the pictures in face_*.res cover
 ## What a part looks like up close, for person.gdshader. The prints are for shirts.
@@ -30,12 +32,17 @@ var _arms_out := 0.1  # how far the arms hang from the body
 var _bones: Skeleton3D
 var _face: ShaderMaterial
 var _blink := randf_range(1.0, 4.0)  # seconds until the eyes close
+var _act := ""  # one of ACTS, or empty
+var _act_for := 0.0  # seconds since it began
+var _last_act := ""  # still eases out after the move ended
+var _act_weight := 0.0  # eases it in and out
 var _path: PackedVector3Array = []
 var _phase := 0.0
 var _stride := 0.0  # 0 standing, 1 walking
 var _clock := randf() * 60.0
 var _steering := false
 var _speech: Label3D
+var _name_tag: Label3D
 var _emote: Tween
 var _riding := ""  # what this person is on: a kind and a color
 var _vehicle: Node3D
@@ -50,6 +57,8 @@ func dress(look: Dictionary) -> void:
 		_emote.kill()
 		raise_l = 0.0
 		raise_r = 0.0
+	_act = ""
+	_act_weight = 0.0
 	if _bones:
 		_bones.free()
 	look = look.merged(USUAL)
@@ -186,6 +195,10 @@ func _process(delta: float) -> void:
 	var before := position
 	_walk(delta)
 	_stride = move_toward(_stride, 1.0 if _steering or position != before else 0.0, delta * 7.0)
+	if _act and (_steering or position != before or _act_for > ACTS[_act] - 0.3):
+		_end_act()
+	_act_for += delta
+	_act_weight = move_toward(_act_weight, 0.0 if _act.is_empty() else 1.0, delta / 0.3)
 	_steering = false
 	if _vehicle:
 		_roll()
@@ -233,7 +246,102 @@ func _walk(delta: float) -> void:
 func _pose() -> void:
 	if _vehicle:
 		_pose_seated()
-		return
+	else:
+		_pose_standing()
+	if _act_weight > 0.0:
+		_pose_act()
+
+
+func _end_act() -> void:
+	_act = ""
+
+
+## What the arms, legs and back do in a move, blended over how the person stands. On a vehicle only the arms and the head join in.
+func _pose_act() -> void:
+	if not _act.is_empty():
+		_last_act = _act
+	var t := _act_for
+	var hips := Vector3.ZERO
+	var turns := {}
+	match _last_act:
+		"sit":
+			hips = Vector3(0, -0.7, -0.05)
+			turns[SPINE] = Vector3(0.06 + sin(_clock * 1.9) * 0.012, 0, sin(_clock * 0.8) * 0.02)
+			turns[HEAD] = Vector3(-chin_up, sin(_clock * 0.5) * 0.3, sin(_clock * 0.8) * 0.05)
+			for side: float in [1.0, -1.0]:
+				turns[THIGH_L if side > 0.0 else THIGH_R] = Vector3(-1.5, side * 0.62, 0)
+				turns[SHIN_L if side > 0.0 else SHIN_R] = Vector3(0.12, 0, -side * 1.75)
+				turns[ARM_L if side > 0.0 else ARM_R] = Vector3(-0.5, 0, side * (0.3 - ARM_REST))
+				turns[FOREARM_L if side > 0.0 else FOREARM_R] = Vector3(-0.6, 0, 0)
+		"pose":
+			hips = Vector3(-0.02, -0.004, 0)
+			turns[HIPS] = Vector3(0, 0.12, 0.06)
+			turns[SPINE] = Vector3(0, -0.05, -0.1)
+			turns[HEAD] = Vector3(-chin_up, 0.0, 0.12 + sin(_clock * 1.4) * 0.02)
+			turns[ARM_L] = Vector3(-0.35, 0, 2.05 - ARM_REST)
+			turns[FOREARM_L] = Vector3(-0.35, 0, 1.0)
+			turns[ARM_R] = Vector3(0.25, 0, -(0.85 - ARM_REST))
+			turns[FOREARM_R] = Vector3(-0.5, 0, 1.55)
+			turns[THIGH_L] = Vector3(0, 0.2, 0.16)
+			turns[SHIN_L] = Vector3(0.06, 0, -0.1)
+		"clap":
+			var beat := absf(sin(t * 9.0))
+			hips = Vector3(0, absf(sin(t * 4.5)) * 0.02, 0)
+			turns[SPINE] = Vector3(-0.04, 0, sin(t * 4.5) * 0.05)
+			turns[HEAD] = Vector3(-chin_up, 0, -sin(t * 4.5) * 0.07)
+			for side: float in [1.0, -1.0]:
+				turns[ARM_L if side > 0.0 else ARM_R] = Vector3(-0.95, -side * 0.2, side * (0.12 - ARM_REST + beat * 0.08))
+				turns[FOREARM_L if side > 0.0 else FOREARM_R] = Vector3(-0.8, -side * (0.52 - beat * 0.36), 0)
+		"bow":
+			hips = Vector3(0, -0.01, -0.09)
+			turns[SPINE] = Vector3(0.85, 0, 0)
+			turns[HEAD] = Vector3(0.12, 0, 0)
+			turns[HIPS] = Vector3(0.16, 0, 0)
+			for side: float in [1.0, -1.0]:
+				turns[THIGH_L if side > 0.0 else THIGH_R] = Vector3(-0.1, 0, 0)
+				turns[ARM_L if side > 0.0 else ARM_R] = Vector3(-0.45, 0, side * (0.1 - ARM_REST))
+				turns[FOREARM_L if side > 0.0 else FOREARM_R] = Vector3(-0.3, 0, 0)
+		"heart":
+			turns[SPINE] = Vector3(0, 0, sin(t * 3.0) * 0.07)
+			turns[HEAD] = Vector3(-chin_up, 0, -sin(t * 3.0) * 0.1)
+			for side: float in [1.0, -1.0]:
+				turns[ARM_L if side > 0.0 else ARM_R] = Vector3(-0.1, 0, side * (2.35 - ARM_REST))
+				turns[FOREARM_L if side > 0.0 else FOREARM_R] = Vector3(0, 0, side * 1.45)
+		"cheer":
+			hips = Vector3(0, absf(sin(t * 7.0)) * 0.14, 0)
+			turns[SPINE] = Vector3(-0.08, sin(t * 7.0) * 0.12, 0)
+			turns[HEAD] = Vector3(-chin_up - 0.1, 0, 0)
+			for side: float in [1.0, -1.0]:
+				var pump := sin(t * 14.0 + side) * 0.16
+				turns[ARM_L if side > 0.0 else ARM_R] = Vector3(-0.15, 0, side * (2.55 + pump - ARM_REST))
+				turns[FOREARM_L if side > 0.0 else FOREARM_R] = Vector3(0, 0, side * (0.5 - pump))
+				turns[THIGH_L if side > 0.0 else THIGH_R] = Vector3(-0.12, 0, side * 0.08)
+				turns[SHIN_L if side > 0.0 else SHIN_R] = Vector3(0.3 * absf(sin(t * 7.0)), 0, 0)
+		"dance":
+			var beat := t * TAU * 0.9
+			hips = Vector3(sin(beat) * 0.06, -0.03 + absf(sin(beat)) * 0.05, 0)
+			turns[HIPS] = Vector3(0, sin(beat) * 0.3 + smoothstep(2.6, 3.9, t) * TAU, sin(beat) * 0.12)
+			turns[SPINE] = Vector3(0.03, -sin(beat) * 0.35, -sin(beat) * 0.2)
+			turns[HEAD] = Vector3(-chin_up, sin(beat) * 0.15, sin(beat) * 0.12)
+			for side: float in [1.0, -1.0]:
+				var up := 0.5 + 0.5 * sin(beat) * side
+				turns[ARM_L if side > 0.0 else ARM_R] = Vector3(-0.5 + 0.3 * up, 0, side * (lerpf(0.7, 2.5, up) - ARM_REST))
+				turns[FOREARM_L if side > 0.0 else FOREARM_R] = Vector3(-0.9 * (1.0 - up), 0, side * 0.5 * up)
+				var step := maxf(0.0, -sin(beat) * side)
+				turns[THIGH_L if side > 0.0 else THIGH_R] = Vector3(-0.55 * step, 0, side * 0.08)
+				turns[SHIN_L if side > 0.0 else SHIN_R] = Vector3(0.85 * step + 0.08, 0, 0)
+	var weight := smoothstep(0.0, 1.0, _act_weight)
+	if not _vehicle:
+		_bones.set_bone_pose_position(HIPS, _bones.get_bone_pose_position(HIPS).lerp(JOINTS[HIPS][0] + hips, weight))
+	for bone: int in turns:
+		if _vehicle and bone not in [HEAD, ARM_L, FOREARM_L, ARM_R, FOREARM_R]:
+			continue
+		var full: bool = bone == HIPS and _last_act == "dance"  # more than half a turn cannot be blended
+		var goal := Quaternion.from_euler(turns[bone])
+		_bones.set_bone_pose_rotation(bone, goal if full else _bones.get_bone_pose_rotation(bone).slerp(goal, weight))
+
+
+func _pose_standing() -> void:
 	var swing := sin(_phase) * _stride
 	var breath := sin(_clock * 1.9) * (1.0 - _stride)
 	var brisk := clampf(speed / WALK, 0.5, 1.0)
@@ -275,7 +383,12 @@ func _turn(bone: int, angles: Vector3) -> void:
 
 ## Player's name over the head.
 func tag(text: String) -> void:
-	_floating(text, 2.2, 40, Color("#fff4dc"))
+	_name_tag = _floating(text, 2.2, 40, Color("#fff4dc"))
+
+
+func show_tag(on: bool) -> void:
+	if _name_tag:
+		_name_tag.visible = on
 
 
 ## Shows a line over the head for a few seconds.
@@ -289,14 +402,25 @@ func say(text: String) -> void:
 	tween.tween_callback(_speech.queue_free)
 
 
-## move is wave, jump or dance.
+## move is wave, jump or one of ACTS.
 func emote(move: String) -> void:
+	if ACTS.has(move):
+		if _emote:
+			_emote.kill()
+			raise_l = 0.0
+			raise_r = 0.0
+			_bones.position.y = 0.0
+		_act = move
+		_act_for = 0.0
+		if move == "heart":
+			_send_heart()
+		return
+	_end_act()
 	if _emote:
 		_emote.kill()
 	raise_l = 0.0
 	raise_r = 0.0
 	_bones.position.y = 0.0
-	_bones.rotation.y = 0.0
 	_emote = create_tween()
 	match move:
 		"wave":
@@ -308,15 +432,33 @@ func emote(move: String) -> void:
 				_emote.parallel().tween_property(self, "raise_l", 2.5, 0.16)
 				_emote.parallel().tween_property(self, "raise_r", 2.5, 0.16)
 				_emote.tween_property(_bones, "position:y", 0.0, 0.16).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-		"dance":
-			for i in 4:
-				var high := 2.4 if i % 2 == 0 else 1.0
-				_emote.tween_property(_bones, "rotation:y", (i + 1) * PI, 0.4)
-				_emote.parallel().tween_property(self, "raise_l", high, 0.4)
-				_emote.parallel().tween_property(self, "raise_r", 3.4 - high, 0.4)
 	_emote.tween_property(self, "raise_l", 0.0, 0.25)
 	_emote.parallel().tween_property(self, "raise_r", 0.0, 0.25)
-	_emote.tween_callback(func() -> void: _bones.rotation.y = 0.0)
+
+
+static var _heart_mesh: ArrayMesh
+
+## Small hearts rise from the hands.
+func _send_heart() -> void:
+	if _heart_mesh == null:
+		var kit := MeshKit.new()
+		for side: float in [-1.0, 1.0]:
+			kit.ball(Vector3(side * 0.05, 0, 0), Vector3(0.15, 0.25, 0.11), Color("#f0435c"), 18, Vector3(0, 0, -side * 0.62))
+			kit.ball(Vector3(side * 0.085, 0.06, 0.045), Vector3(0.035, 0.05, 0.02), Color("#ffb3bf"), 10, Vector3(0, 0, -side * 0.5))
+		_heart_mesh = kit.build()
+	for i in 3:
+		var heart := MeshInstance3D.new()
+		heart.mesh = _heart_mesh
+		heart.material_override = MeshKit.material()
+		heart.position = Vector3(0, 1.95, 0.05)
+		heart.scale = Vector3.ONE * 0.01
+		add_child(heart)
+		var rise := heart.create_tween()
+		rise.tween_interval(0.35 + i * 0.6)
+		rise.tween_property(heart, "scale", Vector3.ONE * (1.0 + 0.25 * i), 0.25).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+		rise.tween_property(heart, "position", Vector3([-0.25, 0.28, 0.0][i], 2.75 + 0.1 * i, 0.05), 1.1).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_SINE)
+		rise.tween_property(heart, "scale", Vector3.ONE * 0.01, 0.25)
+		rise.tween_callback(heart.queue_free)
 
 
 func _floating(text: String, height: float, font_size: int, color: Color) -> Label3D:

@@ -13,6 +13,7 @@ const DEPTH = 45;
 const TICK_MS = 200;
 const CHECK_MS = 5000;
 const SAY_EVERY_MS = 1200;
+const EMOTE_EVERY_MS = 400;
 const VISIT_EVERY_MS = 1000;
 const MESSAGES_PER_CHECK = 100; // the game sends about 25
 const MAX_WAITING_BYTES = 256 * 1024;
@@ -31,12 +32,14 @@ type Person = {
   pet: SeenPet | null;
   x: number;
   z: number;
+  stays: string; // the move they hold, such as sitting, or empty
   socket: WebSocket;
   room: Room;
   moved: boolean;
   alive: boolean;
   messages: number;
   saidAt: number;
+  emotedAt: number;
   visitedAt: number;
 };
 
@@ -117,8 +120,8 @@ export class Town {
       }
       const { name, avatar, ride } = this.game.state(player);
       const person: Person = {
-        id: this.nextId++, player, token, name, avatar, ride, pet: this.game.pets.along(player), x: WIDTH / 2, z: DEPTH - 4,
-        socket: ws, room: new Set(), moved: false, alive: true, messages: 0, saidAt: 0, visitedAt: 0,
+        id: this.nextId++, player, token, name, avatar, ride, pet: this.game.pets.along(player), x: WIDTH / 2, z: DEPTH - 4, stays: '',
+        socket: ws, room: new Set(), moved: false, alive: true, messages: 0, saidAt: 0, emotedAt: 0, visitedAt: 0,
       };
       this.enter(person);
       this.quest(person, 'visit');
@@ -161,7 +164,7 @@ export class Town {
   }
 
   private card(p: Person) {
-    return { id: p.id, name: p.name, avatar: p.avatar, ride: p.ride, pet: p.pet, x: p.x, z: p.z };
+    return { id: p.id, name: p.name, avatar: p.avatar, ride: p.ride, pet: p.pet, x: p.x, z: p.z, stays: p.stays };
   }
 
   /** Everyone else in the same copy of the town, except where one of the two hid the other. */
@@ -180,8 +183,12 @@ export class Town {
     const m = message as Record<string, unknown>;
     if (m.t === 'move') {
       if (!Number.isFinite(m.x) || !Number.isFinite(m.z)) return;
-      person.x = Math.round(Math.min(WIDTH, Math.max(0, Number(m.x))) * 100) / 100;
-      person.z = Math.round(Math.min(DEPTH, Math.max(0, Number(m.z))) * 100) / 100;
+      const x = Math.round(Math.min(WIDTH, Math.max(0, Number(m.x))) * 100) / 100;
+      const z = Math.round(Math.min(DEPTH, Math.max(0, Number(m.z))) * 100) / 100;
+      if (x === person.x && z === person.z) return;
+      person.x = x;
+      person.z = z;
+      person.stays = '';
       person.moved = true;
     } else if (m.t === 'say') {
       const now = performance.now();
@@ -189,6 +196,17 @@ export class Town {
       person.saidAt = now;
       for (const p of [person, ...this.others(person)]) this.send(p, { t: 'say', id: person.id, what: m.what });
       this.quest(person, 'greet');
+    } else if (m.t === 'emote') {
+      const now = performance.now();
+      if (typeof m.what !== 'string' || !Object.hasOwn(catalog.moves, m.what) || (person.emotedAt && now - person.emotedAt < EMOTE_EVERY_MS)) return;
+      person.emotedAt = now;
+      person.stays = catalog.moves[m.what]!.stays ? m.what : '';
+      for (const p of this.others(person)) {
+        // The last steps go first, or they would end the move again.
+        if (person.moved) this.send(p, { t: 'moves', list: [[person.id, person.x, person.z]] });
+        this.send(p, { t: 'emote', id: person.id, what: m.what });
+      }
+      person.moved = false;
     } else if (m.t === 'visit') {
       const now = performance.now();
       if (person.visitedAt && now - person.visitedAt < VISIT_EVERY_MS) return;

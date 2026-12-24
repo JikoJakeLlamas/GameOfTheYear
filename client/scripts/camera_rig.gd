@@ -1,11 +1,15 @@
 class_name CameraRig
 extends Camera3D
-## Fixed high aerial view. Zoom only changes distance, never the angle.
+## Fixed high aerial view. Zoom only changes distance, never the angle, except while taking a photo.
 
 const PITCH := deg_to_rad(44.0)
 const BASE_DISTANCE := 39.0
 const MIN_ZOOM := 0.8
 const MAX_ZOOM := 2.4  # close enough to enjoy new clothes
+const PHOTO_ZOOM := 4.0
+const PHOTO_PITCH := deg_to_rad(20.0)  # a portrait is taken from lower down
+
+var photo := false  # only then the angle changes, the closer the lower
 
 var zoom := 1.0
 var target: Node3D
@@ -21,7 +25,7 @@ func _ready() -> void:
 
 
 func zoom_by(factor: float) -> void:
-	zoom = clampf(zoom * factor, MIN_ZOOM, MAX_ZOOM)
+	zoom = clampf(zoom * factor, MIN_ZOOM, PHOTO_ZOOM if photo else MAX_ZOOM)
 
 
 func snap() -> void:
@@ -43,4 +47,6 @@ func _wanted() -> Vector3:
 
 func _place() -> void:
 	near = 10.0 if zoom < 1.4 else 4.0
-	position = _focus + Vector3.UP * maxf(0.0, zoom - 1.3) * 0.7 + Vector3(0.0, sin(PITCH), cos(PITCH)) * BASE_DISTANCE / zoom
+	var pitch := lerpf(PITCH, PHOTO_PITCH, smoothstep(1.2, PHOTO_ZOOM, zoom)) if photo else PITCH
+	rotation.x = -pitch
+	position = _focus + Vector3.UP * clampf((zoom - 1.3) * 0.7, 0.0, 0.95) + Vector3(0.0, sin(pitch), cos(pitch)) * BASE_DISTANCE / zoom

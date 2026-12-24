@@ -497,6 +497,17 @@
     "farm": { "text": "Time to harvest!", "move": "jump" },
     "bye": { "text": "Goodbye!", "move": "wave" }
   },
+  "moves": {
+    "wave": { "name": "Wave" },
+    "clap": { "name": "Clap" },
+    "dance": { "name": "Dance" },
+    "cheer": { "name": "Cheer" },
+    "heart": { "name": "Heart" },
+    "jump": { "name": "Jump" },
+    "bow": { "name": "Bow" },
+    "sit": { "name": "Sit", "stays": true },
+    "pose": { "name": "Pose", "stays": true }
+  },
   "avatar": {
     "body": ["man", "woman"],
     "skin": ["#f3cfae", "#d9a37a", "#b57a50", "#7c4d32", "#fbe0c8", "#5a3524"],

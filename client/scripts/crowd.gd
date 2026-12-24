@@ -19,6 +19,7 @@ const QUIET_SECONDS := 15.0
 
 var player: Avatar
 var greetings: Dictionary
+var names_shown := true  # not on photos
 var hidden := 0  # how many players this one has hidden
 var _url := ""
 var _token := ""
@@ -55,6 +56,18 @@ func is_connected_to_town() -> bool:
 
 func say(what: String) -> void:
 	_send({"t": "say", "what": what})
+
+
+## Shows the others a move. The player's own farmer does it at once, without waiting for the server.
+func emote(what: String) -> void:
+	_send_place()
+	_send({"t": "emote", "what": what})
+
+
+func show_names(on: bool) -> void:
+	names_shown = on
+	for person: Avatar in _people.values():
+		person.show_tag(on)
 
 
 ## Both players stop seeing each other. Reporting also tells the owner of the game.
@@ -108,9 +121,7 @@ func _process(delta: float) -> void:
 					_receive(message)
 			_send_in -= delta
 			if _me != 0 and _send_in <= 0.0 and _sent.distance_to(player.position) > 0.02:
-				_send_in = SEND_SECONDS
-				_sent = player.position
-				_send({"t": "move", "x": snappedf(_sent.x, 0.01), "z": snappedf(_sent.z, 0.01)})
+				_send_place()
 		WebSocketPeer.STATE_CLOSED:
 			var code := _socket.get_close_code()
 			_drop()
@@ -120,6 +131,13 @@ func _process(delta: float) -> void:
 			elif code == SIGNED_OUT:
 				_wanted = false
 				signed_out.emit()
+
+
+func _send_place() -> void:
+	if _me != 0 and _sent.distance_to(player.position) > 0.02:
+		_send_in = SEND_SECONDS
+		_sent = player.position
+		_send({"t": "move", "x": snappedf(_sent.x, 0.01), "z": snappedf(_sent.z, 0.01)})
 
 
 func _connect_socket() -> void:
@@ -173,6 +191,14 @@ func _receive(message: Dictionary) -> void:
 			if _people.has(int(message["id"])):
 				_mount(_people[int(message["id"])], message["ride"])
 			return
+		"emote":
+			if _people.has(int(message["id"])):
+				var mover: Avatar = _people[int(message["id"])]
+				if mover.is_walking():
+					mover.arrived.connect(mover.emote.bind(message["what"]), CONNECT_ONE_SHOT)  # first the last steps
+				else:
+					mover.emote(message["what"])
+			return
 		"pet":
 			if _people.has(int(message["id"])):
 				_bring(int(message["id"]), message["pet"])
@@ -211,10 +237,13 @@ func _add(info: Dictionary) -> void:
 	var person := Avatar.new()
 	person.dress(info["avatar"])
 	person.tag(info["name"])
+	person.show_tag(names_shown)
 	person.set_meta("player_name", info["name"])
 	person.position = Vector3(info["x"], 0, info["z"])
 	_mount(person, info["ride"])
 	add_child(person)
+	if info["stays"]:
+		person.emote(info["stays"])
 	_people[id] = person
 	_bring(id, info["pet"])
 

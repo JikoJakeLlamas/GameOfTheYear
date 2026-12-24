@@ -78,6 +78,7 @@ export type Catalog = {
   house: { paintPrice: number; roof: string[]; walls: string[] }; // the first colors are free
   quests: QuestCatalog;
   greetings: Record<string, { text: string; move: string }>;
+  moves: Record<string, { name: string; stays?: boolean }>; // those that stay last until the player walks
   avatar: Record<string, string[]>; // what a player can choose for each part. The first one is used when none was chosen.
   bank: BankCatalog;
   health: HealthCatalog;

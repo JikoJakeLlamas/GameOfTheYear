@@ -79,6 +79,7 @@ const MESSAGES := {
 	"no_bed": "You need a bed to sleep in.",
 	"visit_again": "Please visit this farm again first.",
 	"finish_guide_first": "Finish your First steps quests first.",
+	"photo_failed": "The photo could not be saved. Check free storage.",
 	"offer_gone": "Too late! That one is gone.",
 	"bought_enough": "That is enough shopping for today. Come back tomorrow!",
 	"stall_full": "Your stall is full.",
@@ -100,6 +101,8 @@ var place: Place = farm
 var room: HouseRoom  # the inside of a house, while the player is there
 var _room_of: Farm  # the farm it stands on
 var _outside_zoom := 1.0
+var _zoom_before_photo := 1.0
+var _shooting := false
 var _may_help := false  # on the visited farm
 var visited: Farm  # someone else's farm, while looking around there
 var _visited_herd: Herd
@@ -189,6 +192,10 @@ func _ready() -> void:
 			herd.pet(id).perform(trick))
 	hud.help_pressed.connect(_help_nearest)
 	hud.gather_pressed.connect(_gather_nearest)
+	hud.photo_pressed.connect(_photograph.bind(true))
+	hud.photo_closed.connect(_photograph.bind(false))
+	hud.shutter_pressed.connect(_take_photo)
+	hud.move_chosen.connect(_show_move)
 	hud.map_chosen.connect(_go_to)
 	hud.outside_pressed.connect(_go_outside)
 	hud.furniture_picked.connect(func(kind: String) -> void: _hold(room.spot_for(kind, room.tile_at(avatar.position))))
@@ -467,6 +474,8 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		if is_playing() and hud.is_modal_open():
 			hud.close_modal()
+		elif hud.photographing:
+			_photograph(false)
 		else:
 			get_tree().quit()
 
@@ -519,6 +528,7 @@ func _enter(new_state: Dictionary) -> void:
 ## Only the current place is drawn and animated.
 func _travel(their_farm := {}, wanted := "") -> void:
 	_travelling = true
+	_photograph(false)
 	_stop_fishing()
 	hud.stop_building()
 	_goal = Callable()
@@ -631,6 +641,7 @@ func _go_outside() -> void:
 	if _travelling or not room:
 		return
 	_travelling = true
+	_photograph(false)
 	_goal = Callable()
 	avatar.walk(PackedVector3Array())
 	await hud.cover("Going outside...")
@@ -1045,7 +1056,7 @@ func _process(delta: float) -> void:
 	if is_playing() and _refresh_left <= 0.0:
 		_refresh_left = 0.5
 		_look_up()
-		if not hud.is_modal_open() and not _travelling and not _busy and not angler.active and not hud.is_building() and not hud.arranging and state["trophies"].any(func(t: Dictionary) -> bool: return t["isNew"]):
+		if not hud.is_modal_open() and not _travelling and not _busy and not angler.active and not hud.is_building() and not hud.arranging and not hud.photographing and state["trophies"].any(func(t: Dictionary) -> bool: return t["isNew"]):
 			Sounds.play("fanfare", -5.0, 0.0)
 			hud.open_won()
 		avatar.speed = _pace()
@@ -1093,6 +1104,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_touches[event.index] = event.position
 		if _touches.size() == 2 and before > 0.0:
 			camera.zoom_by(_spread() / before)
+	elif event is InputEventMouseMotion and hud.photographing and event.button_mask & MOUSE_BUTTON_MASK_LEFT and _touches.size() < 2 \
+			and event.position.distance_to(_press_at) >= DRAG_LIMIT:
+		avatar.rotation.y += event.relative.x * 0.012
 	elif event is InputEventMouseButton:
 		match event.button_index:
 			MOUSE_BUTTON_WHEEL_UP:
@@ -1120,6 +1134,11 @@ func tap(screen: Vector2) -> void:
 		return
 	var from := camera.project_ray_origin(screen)
 	var direction := camera.project_ray_normal(screen)
+	if hud.photographing:
+		var floor_at: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
+		if floor_at != null and place.is_open(place.tile_at(floor_at)) and not place.exit.has_point(place.tile_at(floor_at)):
+			_go(place.tile_at(floor_at), Callable())
+		return
 	if hud.is_building():
 		var spot: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
 		if spot != null:
@@ -1303,6 +1322,62 @@ func _stop_fishing() -> void:
 		angler.stop()
 		hud.show_fishing(false)
 		_mount()
+
+
+## The farmer looks at the camera, and everything that does not belong on a picture goes away.
+func _photograph(on: bool) -> void:
+	if on == hud.photographing:
+		return
+	if on:
+		_stop_fishing()
+		hud.stop_building()
+		_goal = Callable()
+		place.unmark()
+		avatar.walk(PackedVector3Array())
+		avatar.rotation.y = 0.0
+		farm.show_grid(false)
+		_zoom_before_photo = camera.zoom
+		camera.zoom = maxf(camera.zoom, 2.0)
+	else:
+		camera.zoom = _zoom_before_photo
+		hud.seed_changed.emit()
+	camera.photo = on
+	crowd.show_names(not on)
+	hud.show_photo_tools(on)
+
+
+func _take_photo() -> void:
+	if _shooting:
+		return
+	if Photos.is_full():
+		hud.toast("Your album is full. Delete a photo first.")
+		return
+	_shooting = true
+	place.unmark()
+	var today := Time.get_date_dict_from_system()
+	var month: String = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][today["month"] - 1]
+	hud.hold_still(true, "Llama Town   %s, %d %s %d" % [state["name"], today["day"], month, today["year"]])
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var picture := get_viewport().get_texture().get_image()
+	hud.hold_still(false)
+	Sounds.play("shutter", -3.0, 0.0)
+	await get_tree().process_frame  # the flash shows before the phone is busy saving
+	await get_tree().process_frame
+	var saved := Photos.save(picture)
+	_shooting = false
+	if saved["name"].is_empty():
+		_explain("photo_failed")
+	elif hud.photographing:
+		hud.open_photo(saved["name"], "Saved in your album%s." % (" and in Pictures, Llama Town" if saved["in_gallery"] else ""))
+
+
+func _show_move(what: String) -> void:
+	if avatar.is_walking() or angler.active:
+		return
+	avatar.emote(what)
+	if place == town:
+		crowd.emote(what)
 
 
 func _visit_market() -> void:

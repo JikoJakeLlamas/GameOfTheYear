@@ -28,6 +28,10 @@ signal social_pressed
 signal outside_pressed
 signal gather_pressed
 signal help_pressed
+signal photo_pressed
+signal photo_closed
+signal shutter_pressed
+signal move_chosen(what: String)
 signal map_chosen(where: String)  # farm, town or forest
 signal trick_pressed(id: int, trick: String)
 signal ride_pressed(kind: Variant)  # a kind of vehicle, or null to get off
@@ -95,6 +99,10 @@ var _state: Dictionary
 var _waiting := {"requests": 0, "gifts": 0}  # what the Social button counts
 var _bazaar_page := ""  # of the Players' Market, or empty while it is closed
 var _bazaar_item := ""  # the kind of goods shown there, or empty for everything
+var photographing := false  # the buttons make way for the picture
+var _photo_layer: Control
+var _photo_tools: Control
+var _caption: Label
 var _sale := {}  # what the player is about to put on their stall
 var _post_page := ""  # of the Post Office, or empty while it is closed
 var _gift := {}  # what the player is about to send
@@ -220,7 +228,7 @@ func show_state(state: Dictionary, catalog: Dictionary) -> void:
 	var new_look: bool = _state.is_empty() or _state["avatar"] != state["avatar"]
 	_state = state
 	_catalog = catalog
-	_play.visible = true
+	_play.visible = not photographing
 	_name.text = state["name"]
 	_guest_note.visible = state["account"].is_empty()
 	_coins.text = _number(int(state["coins"]))
@@ -1217,7 +1225,10 @@ func _draw_tracker() -> void:
 
 ## Ready-made lines only, so strangers cannot send each other free text.
 func open_greetings(greetings: Dictionary, hidden: int) -> void:
-	var box := _open_panel("Say something")
+	var box := _open_panel("Say or show something")
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 24)
+	box.add_child(columns)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 12)
@@ -1228,11 +1239,174 @@ func open_greetings(greetings: Dictionary, hidden: int) -> void:
 			greeting_chosen.emit(id), GREEN)
 		button.custom_minimum_size.x = 250
 		grid.add_child(button)
-	box.add_child(grid)
+	columns.add_child(grid)
+	var moves := GridContainer.new()
+	moves.columns = 3
+	moves.add_theme_constant_override("h_separation", 10)
+	moves.add_theme_constant_override("v_separation", 10)
+	for id: String in _catalog["moves"]:
+		moves.add_child(_move_button(id, func() -> void:
+			close_modal()
+			move_chosen.emit(id)))
+	columns.add_child(moves)
 	if hidden > 0:
 		box.add_child(_button("Unhide", "Show hidden players again (%d)" % hidden, func() -> void:
 			close_modal()
 			unhide_chosen.emit(), BLUE))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+## A picture of the farmer doing it, with its name.
+func _move_button(id: String, on_press: Callable) -> Button:
+	var button := _button("Move_" + id, "", on_press, BROWN)
+	button.custom_minimum_size = Vector2(86, 88)
+	for style: String in ["normal", "hover", "pressed"]:
+		button.add_theme_stylebox_override(style, _box(Color(0.4, 0.29, 0.14, 0.95) if style == "pressed" else DARK, 14, 0, GOLD.darkened(0.2), 2))
+	var picture := _picture("move_" + id, 60)
+	picture.position = Vector2(13, 5)
+	button.add_child(picture)
+	var text := _label(_catalog["moves"][id]["name"], 16)
+	text.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	text.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	text.offset_bottom = -3
+	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.add_child(text)
+	return button
+
+
+# --- Photos ---
+
+## Hides everything but what a photographer needs.
+func show_photo_tools(on: bool) -> void:
+	photographing = on
+	_play.visible = not on
+	joystick.release()
+	if _photo_layer:
+		_photo_layer.queue_free()
+		_photo_layer = null
+	if not on:
+		return
+	_photo_layer = _layer()
+	for side: String in ["offset_left", "offset_top", "offset_right", "offset_bottom"]:
+		_photo_layer.set(side, _play.get(side))
+	_root.add_child(_photo_layer)
+	_root.move_child(_photo_layer, _play.get_index() + 1)
+	_photo_tools = _layer()
+	_photo_layer.add_child(_photo_tools)
+	var top := HBoxContainer.new()
+	top.position = Vector2(20, 18)
+	top.add_theme_constant_override("separation", 12)
+	top.add_child(_button("PhotoBack", "Back", func() -> void: photo_closed.emit(), BROWN))
+	top.add_child(_button("Album", "My photos", open_album, BLUE))
+	_photo_tools.add_child(top)
+	var hint := _label("Drag to turn, pinch to zoom, tap to walk", 18)
+	hint.add_theme_stylebox_override("normal", _box(DARK, 14, 8))
+	hint.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
+	hint.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_photo_tools.add_child(hint)
+	var bar := HBoxContainer.new()
+	bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 18)
+	bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bar.add_theme_constant_override("separation", 8)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for id: String in _catalog["moves"]:
+		bar.add_child(_move_button(id, func() -> void: move_chosen.emit(id)))
+	_photo_tools.add_child(bar)
+	var shutter := _icon_button("camera", "", func() -> void: shutter_pressed.emit(), 72, true)
+	shutter.name = "Shutter"
+	(shutter.get_child(0) as Control).position = Vector2(13, 13)
+	shutter.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 22)
+	shutter.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	shutter.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_photo_tools.add_child(shutter)
+	_caption = _label("", 19)
+	_caption.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 18)
+	_caption.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_caption.add_theme_stylebox_override("normal", _box(DARK, 14, 8, GOLD.darkened(0.2), 2))
+	_caption.visible = false
+	_photo_layer.add_child(_caption)
+
+
+## For the moment of the picture only the caption stays. Afterwards the screen flashes.
+func hold_still(on: bool, caption := "") -> void:
+	if _photo_layer == null:
+		return
+	_photo_tools.visible = not on
+	_caption.text = caption
+	_caption.visible = on
+	if on:
+		_toast.hide()
+		return
+	var flash := ColorRect.new()
+	flash.color = Color.WHITE
+	flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(flash)
+	var tween := flash.create_tween()
+	tween.tween_property(flash, "modulate:a", 0.0, 0.4)
+	tween.tween_callback(flash.queue_free)
+
+
+func open_photo(id: String, news := "") -> void:
+	var box := _open_panel("")
+	box.add_theme_constant_override("separation", 12)
+	var picture := TextureRect.new()
+	picture.name = "BigPhoto"
+	picture.texture = Photos.picture(id)
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.custom_minimum_size = Vector2(940, 500)
+	box.add_child(picture)
+	if not news.is_empty():
+		box.add_child(_centered_line(news))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	row.add_child(_button("PhotoDone", "Done", close_modal, GREEN))
+	row.add_child(_button("ToAlbum", "My photos", func() -> void: open_album.call_deferred(), BLUE))
+	row.add_child(_button("DeletePhoto", "Delete", func() -> void: _ask_delete_photo.call_deferred(id), RED))
+	box.add_child(row)
+
+
+func _ask_delete_photo(id: String) -> void:
+	var box := _open_panel("Delete this photo?")
+	var picture := TextureRect.new()
+	picture.texture = Photos.picture(id, true)
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.custom_minimum_size = Vector2(420, 230)
+	box.add_child(picture)
+	box.add_child(_centered_line("It leaves this album. A copy in your Pictures stays there."))
+	box.add_child(_button("DeletePhotoYes", "Delete", func() -> void:
+		Photos.remove(id)
+		open_album.call_deferred(), RED))
+	box.add_child(_button("Back", "Keep it", func() -> void: open_photo.call_deferred(id), GREEN))
+
+
+func open_album() -> void:
+	var ids := Photos.all()
+	var box := _open_panel("My photos  %d/%d" % [ids.size(), Photos.MOST])
+	if ids.is_empty():
+		box.add_child(_centered_line("No photos yet. Press the camera to take one!"))
+	else:
+		var grid := GridContainer.new()
+		grid.columns = 4
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 12)
+		for id in ids:
+			var button := _button("Photo_" + id, "", func() -> void: open_photo.call_deferred(id), BROWN)
+			button.custom_minimum_size = Vector2(236, 138)
+			var picture := TextureRect.new()
+			picture.texture = Photos.picture(id, true)
+			picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			picture.position = Vector2(6, 6)
+			picture.size = Vector2(224, 126)
+			picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			button.add_child(picture)
+			grid.add_child(button)
+		_scrolled(box, grid, "Album", 440).custom_minimum_size.x = 990
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
@@ -3071,6 +3245,7 @@ func _build_controls() -> void:
 		"outside": [Vector2(-114, -118), func() -> void: outside_pressed.emit()],
 		"arrange": [Vector2(-218, -168), open_furniture],
 		"heart": [Vector2(-114, -118), func() -> void: heart_pressed.emit()],
+		"photo": [Vector2(-218, -388), func() -> void: photo_pressed.emit()],
 	}
 	for id: String in actions:
 		var button := _icon_button(id, id.capitalize(), actions[id][1], 62, true)
@@ -3081,6 +3256,8 @@ func _build_controls() -> void:
 		if id == "help":
 			_help_button = button
 			(button.get_child(0) as TextureRect).texture = load("res://art/watering_can.png")
+		if id == "photo":
+			(button.get_child(0) as TextureRect).texture = load("res://art/camera.png")
 		if id == "arrange":
 			(button.get_child(0) as TextureRect).texture = load("res://art/armchair.png")
 		button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -3094,7 +3271,7 @@ func _build_controls() -> void:
 			_heart_button = button
 		if id == "fish":
 			_fish_label = button.get_child(1)
-		_shown_in[button] = {"shop": ["farm", "town", "room"], "gather": ["forest"], "help": ["visit"], "ride": ["farm", "town", "visit", "forest"], "outside": ["room", "guest"], "arrange": ["room"], "town": ["farm", "visit", "forest"], "greet": ["town"], "farm": ["town"], "fish": ["town"], "heart": ["visit"]}.get(id, ["farm"])
+		_shown_in[button] = {"shop": ["farm", "town", "room"], "gather": ["forest"], "help": ["visit"], "ride": ["farm", "town", "visit", "forest"], "outside": ["room", "guest"], "arrange": ["room"], "town": ["farm", "visit", "forest"], "greet": ["town"], "farm": ["town"], "fish": ["town"], "heart": ["visit"], "photo": ["farm", "town", "visit", "forest", "room", "guest"]}.get(id, ["farm"])
 	_shown_in[_hotbar] = ["farm"]
 	_show_buttons()
 	_arrange_bar = HBoxContainer.new()
