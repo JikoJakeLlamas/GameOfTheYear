@@ -74,6 +74,7 @@ func create_farmer() -> void:
 	await shot("0-title")
 	await press(find("Guest"))
 	await until(func() -> bool: return find("NameEdit") != null)
+	check(panel_fits(), "the farmer panel fits the screen")
 	await shot("1-create")
 	(find("NameEdit") as LineEdit).text = "Tester"
 	await press(find("Start"))
@@ -144,7 +145,7 @@ func run_camera() -> void:
 	for i in 30:
 		wheel(MOUSE_BUTTON_WHEEL_UP)
 	await wait(0.3)
-	check(is_equal_approx(game.camera.zoom, 1.3), "zoom in stops at 130%")
+	check(is_equal_approx(game.camera.zoom, 2.4), "zoom in stops at 240%")
 	await shot("6-zoom-in")
 	for i in 30:
 		wheel(MOUSE_BUTTON_WHEEL_DOWN)
@@ -325,11 +326,71 @@ func run_food() -> void:
 	check(coins() == 442, "eating out costs coins")
 
 
+func panel_fits() -> bool:
+	return get_viewport().get_visible_rect().encloses(game.hud._modal.get_child(0).get_child(0).get_global_rect())
+
+
+func choose(part: String, value: String) -> void:
+	await press(find("%s_%d" % [part, game.catalog["avatar"][part].find(value)]))
+
+
+func run_look() -> void:
+	await call_test("coins?to=400")
+	await restart()
+	await press(find("Account"))
+	await press(find("EditLook"))
+	await wait(0.3)
+	check((find("SaveLook") as Button).disabled, "nothing to save yet")
+	await choose("body", "woman")
+	await choose("skin", "#7c4d32")
+	await shot("121-look-face")
+	await press(find("Look_Hair"))
+	await choose("style", "braids")
+	await choose("hair", "#c98a3c")
+	await shot("122-look-hair")
+	await press(find("Look_Make-up"))
+	await choose("lips", "#c8324a")
+	await choose("lashes", "long")
+	await shot("126-look-makeup")
+	await press(find("Look_Clothes"))
+	await choose("outfit", "dress")
+	await wait(0.1)
+	check(find("pants_0") == null, "a dress has no bottom")
+	check(panel_fits(), "the look panel fits the screen")
+	await shot("123-look-clothes")
+	await press(find("Look_Shoes"))
+	await choose("shoes", "sneakers")
+	await shot("127-look-shoes")
+	check((find("SaveLook") as Button).text == "Buy for 370 coins", "the price of everything new is shown")
+	await press(find("Look_Extras"))
+	await choose("hat", "bow")
+	check((find("SaveLook") as Button).disabled, "nobody can buy more than they can pay")
+	await choose("hat", "straw")
+	check(panel_fits(), "every tab fits the screen")
+	await shot("124-look-extras")
+	await press(find("SaveLook"))
+	await until(func() -> bool: return game.state["avatar"]["outfit"] == "dress")
+	check(coins() == 30, "the new look is paid")
+	await wait(1.0)
+	await shot("125-new-look")
+	await restart()
+	var look: Dictionary = game.state["avatar"]
+	check([look["body"], look["style"], look["shoes"], look["lips"], look["hat"]] == ["woman", "braids", "sneakers", "#c8324a", "straw"], "the new look survives a restart")
+	await press(find("Account"))
+	await press(find("EditLook"))
+	await press(find("Look_Clothes"))
+	await choose("outfit", "jeans")
+	check((find("SaveLook") as Button).text == "Save", "free clothes stay free")
+	await press(find("Close"))
+
+
 func run_account() -> void:
+	await run_look()
+	await call_test("coins?to=20")
+	await restart()
 	await game.perform("buy", {"item": "tomato_seed", "qty": 2})
 	await press(find("Account"))
-	var fits := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
-	check(fits.encloses(game.hud._modal.get_child(0).get_child(0).get_global_rect()), "the account panel fits the screen")
+	check(panel_fits(), "the account panel fits the screen")
 	check(game.sounds._songs["farm"].playing, "music plays")
 	await press(find("Music"))
 	await wait(0.2)
@@ -435,11 +496,28 @@ func run_town() -> void:
 	check(true, "the town market sells seeds")
 	await press(find("Close"))
 
-	for view: Array in [["22-hall", Vector2i(27, 7)], ["23-west", Vector2i(7, 20)], ["24-lake", Vector2i(45, 27)], ["25-east", Vector2i(45, 11)], ["26-north-west", Vector2i(8, 7)], ["27-vehicles", Vector2i(6, 30)]]:
+	for view: Array in [["22-hall", Vector2i(27, 7)], ["23-west", Vector2i(7, 20)], ["24-lake", Vector2i(45, 27)], ["25-east", Vector2i(45, 11)], ["26-north-west", Vector2i(8, 7)], ["27-vehicles", Vector2i(6, 30)], ["29-clothing-shop", Vector2i(9, 42)]]:
 		game.avatar.position = game.town.center(view[1])
 		game.camera.snap()
 		await wait(0.2)
 		await shot(view[0])
+	await call_test("coins?to=400")
+	await game._connect_again()
+	var shop: Vector2i = TownScenery.BUILDINGS["fashion"]["rect"].end
+	await click(game.camera.unproject_position(Vector3(shop.x - 2.5, 1.0, shop.y)))
+	await until(func() -> bool: return find("Deal_outfit") != null)
+	check(panel_fits(), "the Clothing Shop fits the screen")
+	await press(find("Deal_outfit"))
+	await press(find("Deal_shoes"))
+	await shot("29-deals")
+	var price := 0
+	for deal: String in game.state["deals"]:
+		if deal.get_slice(":", 0) in ["outfit", "shoes"]:
+			price += int(game.state["deals"][deal])
+	check((find("SaveLook") as Button).text == "Buy for %d coins" % price, "the shop asks for today's price")
+	await press(find("SaveLook"))
+	await until(func() -> bool: return coins() == 400 - price)
+	check(game.state["wardrobe"].size() == 2, "both deals are in the wardrobe")
 	game.avatar.position = game.town.center(Vector2i(15, 8))
 	game.camera.snap()
 	await wait(0.2)
@@ -797,6 +875,15 @@ func run_fishing() -> void:
 
 func run_weather() -> void:
 	check(find("Weather").text == "Sunny" and not game.daylight._rain.visible, "the day starts sunny")
+	check(game.daylight._now[3] < 0.2 and not game.daylight._leaves.emitting, "plants hardly move on a sunny day")
+	await call_test("weather?kind=windy")
+	await game._connect_again()
+	game._look_up()
+	game.daylight.snap()
+	await wait(1.5)
+	check(find("Weather").text == "Windy" and game.daylight._now[3] > 1.5 and game.daylight._leaves.emitting, "plants sway when it is windy")
+	check(game.sounds._loops["wind"].playing, "the wind can be heard")
+	await shot("89-windy")
 	await call_test("weather?kind=rain")
 	await game._connect_again()
 	await game.perform("plant", {"x": 11, "y": 10, "crop": "tomato"})
@@ -806,6 +893,7 @@ func run_weather() -> void:
 	check(game.sounds._loops["rain"].playing, "rain can be heard")
 	check(find("Weather").text == "Rain" and game.daylight._rain.visible, "it rains for the player")
 	game.daylight.snap()
+	check(game.daylight._now[3] < 0.2, "plants hardly move in plain rain")
 	game.avatar.position = game.farm.center(Vector2i(9, 9))
 	game.camera.snap()
 	await wait(0.2)

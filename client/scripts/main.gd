@@ -8,12 +8,13 @@ const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
 	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
-	"paint_house": "craft", "cast": "splash", "reel": "splash",
+	"paint_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
 const MESSAGES := {
 	"offline": "No connection. Please try again.",
 	"not_ready": "Not ready yet.",
 	"not_enough_items": "You don't have enough of that.",
+	"price_changed": "The deals just changed. Please look at the new prices.",
 	"not_enough_coins": "Not enough coins.",
 	"not_enough_feed": "Not enough animal feed. Buy more at the market.",
 	"nobody_hungry": "Nobody is hungry right now.",
@@ -404,6 +405,7 @@ func _travel(their_farm := {}) -> void:
 	if town == null:
 		town = Town.new()
 		town.build(catalog)
+		town.show_deals(state["deals"])
 		crowd.player = avatar
 		crowd.greetings = catalog["greetings"]
 		town.add_child(crowd)
@@ -465,6 +467,7 @@ func _look_up() -> void:
 	sounds.outside = true
 	sounds.water = clampf(1.0 - (nearest - 3.0) / 9.0, 0.0, 1.0)
 	sounds.rain = daylight.rain()
+	sounds.wind = daylight.wind()
 	sounds.night = 1.0 if Daylight.is_night(daylight.hour) else 0.0
 	if town:
 		town.sky_talk = "night" if daylight.weather in ["sunny", "cloudy"] and Daylight.is_night(daylight.hour) else daylight.weather
@@ -479,6 +482,8 @@ func _apply(new_state: Dictionary) -> void:
 	# A late reply must not roll the screen back to older numbers.
 	if is_playing() and new_state["rev"] < state["rev"]:
 		return
+	if is_playing() and new_state["avatar"] != state["avatar"]:
+		avatar.dress(new_state["avatar"])
 	state = new_state
 	_clock_offset_ms = state["serverTime"] - Time.get_unix_time_from_system() * 1000.0
 	farm.plantings = state["plantings"]
@@ -490,6 +495,8 @@ func _apply(new_state: Dictionary) -> void:
 	herd.set_animals(state["animals"])
 	herd.refresh(now_ms())
 	hud.show_state(state, catalog)
+	if town:
+		town.show_deals(state["deals"])
 
 
 ## Sends one action, after any action still in flight. Returns true if the server accepted it.
@@ -554,6 +561,12 @@ func perform(action: String, params: Dictionary) -> bool:
 		"expand_land":
 			news = "Your farm is bigger! Room for %d more crops." % result["tiles"]
 			avatar.emote("jump")
+		"dress":
+			news = "Looking good, %s!" % state["name"]
+			if result["bought"] > 0:
+				news += "\nIt is all in your wardrobe now."
+				Sounds.play("coin", -4.0)
+			avatar.emote("wave")
 		"paint_house":
 			news = "Your house looks new!"
 		"set_visits":
@@ -748,6 +761,8 @@ func _enter_building(id: String) -> void:
 		hud.open_market()
 	elif id == "fishing":
 		hud.open_fishing_shop()
+	elif id == "fashion":
+		hud.open_look(true)
 	elif catalog["energy"]["menus"].has(id):
 		hud.open_menu(id)
 	else:

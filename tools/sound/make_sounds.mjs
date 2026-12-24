@@ -215,6 +215,11 @@ const water = make(6, (t, i) => wave[i]);
 for (let i = 0; i < 26; i++) add(water, make(0.07, (t) => Math.sin(TAU * ((500 + 60 * (i % 9)) * t + 2500 * t * t)) * Math.exp(-t * 45)), 0.1 + i * 0.22 + random() * 0.08, 0.1);
 save('water', loop(water, 1), 0.4);
 
+// Rises and falls twice before it repeats.
+const gusts = (t) => 0.55 + 0.3 * Math.sin((TAU * t) / 3.5) + 0.15 * Math.sin((TAU * t) / 7 + 1);
+const breeze = lowpass(lowpass(make(8, noise), (t) => 260 + 420 * gusts(t)), (t) => 420 + 500 * gusts(t));
+save('wind', loop(make(8, (t, i) => breeze[i] * gusts(t)), 1), 0.45);
+
 const crickets = make(4, (t) => {
   const chirp = (start, hz) => {
     const at = (t + start) % 1;

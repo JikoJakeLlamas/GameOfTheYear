@@ -3,7 +3,7 @@ extends Node
 ## Plays every sound and song. The files come from tools/sound/make_sounds.mjs.
 
 const SONGS := {"farm": -17.0, "town": -18.0}
-const LOOPS := {"rain": -13.0, "water": -19.0, "crickets": -27.0}
+const LOOPS := {"rain": -13.0, "wind": -17.0, "water": -19.0, "crickets": -27.0}
 const VOICES := 10
 const QUIET := -60.0
 const HEARING := 15.0  # tiles
@@ -14,6 +14,7 @@ static var settings_file := "user://settings.cfg"
 var played := {}  # name -> how often, for tests
 var rain := 0.0  # each from 0 to 1
 var water := 0.0
+var wind := 0.0
 var night := 0.0
 var outside := false  # the world is on screen, not the first menus
 var _streams := {}
@@ -127,7 +128,7 @@ func _process(delta: float) -> void:
 	_animal_wait -= delta
 	for song: String in _songs:
 		_fade(_songs[song], (SONGS[song] - 4.0 * night) if song == _song else QUIET, delta)
-	var levels := {"rain": rain, "water": water, "crickets": night * (1.0 - rain)}
+	var levels := {"rain": rain, "wind": wind, "water": water, "crickets": night * (1.0 - rain)}
 	for sound: String in _loops:
 		_fade(_loops[sound], LOOPS[sound] + linear_to_db(levels[sound]) if outside and levels[sound] > 0.02 else QUIET, delta)
 	_bird_wait -= delta

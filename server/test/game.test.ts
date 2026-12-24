@@ -446,3 +446,59 @@ test('http: auth, bad input and rate limit', async () => {
     server.close();
   }
 });
+
+test('a player can change their look, but only to what is offered', () => {
+  const { game, id, act } = setup();
+  const before = game.state(id);
+  assert.equal(before.avatar.outfit, 'overalls'); // left out when registering
+  const look = { ...before.avatar, body: 'woman', style: 'bob', outfit: 'jeans', hat: 'straw' };
+  assert.deepEqual(act('dress', { avatar: look }).state.avatar, look);
+  assert.equal(game.state(id).coins, before.coins); // all of that is free
+  for (const avatar of [undefined, 'x', { ...look, hat: 'crown' }, { ...look, skin: 5 }, { ...look, shirt: null }]) {
+    assert.throws(() => act('dress', { avatar }), code('bad_avatar'));
+  }
+  act('dress', { avatar: { ...look, wings: 'gold' } });
+  assert.deepEqual(game.state(id).avatar, look);
+});
+
+test('clothes, shoes, hair and make-up are paid once and then stay in the wardrobe', () => {
+  const { game, id, act } = setup();
+  const plain = game.state(id).avatar;
+  const look = { ...plain, outfit: 'dress', shoes: 'flats', lips: '#c8324a' };
+  assert.throws(() => act('dress', { avatar: look }), code('not_enough_coins'));
+  assert.deepEqual(game.state(id).avatar, plain);
+  assert.deepEqual(game.state(id).wardrobe, []);
+  game.db.prepare('UPDATE players SET coins = 300 WHERE id = ?').run(id);
+  const request = rid();
+  const bought = act('dress', { avatar: look }, request);
+  assert.equal(bought.state.coins, 300 - 150 - 70 - 25);
+  assert.equal(act('dress', { avatar: look }, request).state.coins, 55); // a retry does not pay twice
+  assert.deepEqual(bought.state.wardrobe.toSorted(), ['lips:#c8324a', 'outfit:dress', 'shoes:flats']);
+  act('dress', { avatar: plain });
+  assert.equal(act('dress', { avatar: look }).state.coins, 55);
+  assert.throws(() => game.register('b'.repeat(64), { name: 'Cheater', avatar: look }), code('bad_avatar'));
+});
+
+test('the Clothing Shop has other deals every day, only there, and never charges an old price', () => {
+  const { clock, game, id, act } = setup();
+  const DAY = 86_400_000;
+  clock.t = 20_000 * DAY;
+  game.db.prepare('UPDATE players SET coins = 1000 WHERE id = ?').run(id);
+  const { deals, avatar } = game.state(id);
+  assert.equal(Object.keys(deals).length, 4);
+  const [deal, price] = Object.entries(deals)[0]!;
+  const [part, choice] = deal.split(':') as [string, string];
+  const full = catalog.wardrobePrices[part]![choice]!;
+  assert.equal(price, Math.round(full * 0.7));
+  const look = { ...avatar, [part]: choice };
+  assert.throws(() => act('dress', { avatar: look, price }), code('price_changed')); // not in the shop
+  assert.throws(() => act('dress', { avatar: look, shop: true, price: full }), code('price_changed'));
+  assert.equal(game.state(id).coins, 1000);
+  assert.equal(act('dress', { avatar: look, shop: true, price }).state.coins, 1000 - price);
+  const seen = new Set<string>();
+  for (let day = 0; day < 30; day++) {
+    clock.t += DAY;
+    Object.keys(game.state(id).deals).forEach((d) => seen.add(d));
+  }
+  assert.ok(seen.size > 10, `only ${seen.size} different deals in a month`);
+});

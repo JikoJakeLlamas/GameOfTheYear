@@ -18,6 +18,7 @@ const BUILDINGS := {
 	"home": {"name": "Home Improvement", "rect": Rect2i(48, 13, 6, 4)},
 	"vehicle": {"name": "Vehicle Shop", "rect": Rect2i(2, 23, 9, 4)},
 	"fishing": {"name": "Fishing Shop", "rect": Rect2i(41, 21, 6, 4)},
+	"fashion": {"name": "Clothing Shop", "rect": Rect2i(6, 36, 7, 4)},
 }
 const ROADS: Array[Rect2i] = [
 	Rect2i(-28, 8, 110, 3), Rect2i(-28, 31, 110, 3), Rect2i(14, 11, 3, 20), Rect2i(37, 11, 3, 20),
@@ -25,8 +26,10 @@ const ROADS: Array[Rect2i] = [
 const PAVED: Array[Rect2i] = [
 	Rect2i(0, 6, 54, 2), Rect2i(0, 11, 54, 2), Rect2i(0, 17, 14, 3), Rect2i(17, 13, 20, 18),
 	Rect2i(13, 11, 1, 20), Rect2i(0, 27, 14, 4), Rect2i(40, 11, 1, 20), Rect2i(41, 17, 13, 2), Rect2i(41, 25, 6, 6),
-	Rect2i(47, 30, 7, 1), Rect2i(0, 34, 54, 1),
+	Rect2i(47, 30, 7, 1), Rect2i(0, 34, 54, 1), Rect2i(3, 35, 2, 7), Rect2i(5, 40, 9, 2),
 ]
+## Where the models of the Clothing Shop stand.
+const MODELS: Array[Vector2i] = [Vector2i(7, 40), Vector2i(11, 40)]
 const FOUNTAIN := Rect2i(25, 22, 4, 4)
 const LAKE := Rect2i(48, 20, 6, 10)
 const DOCK := Rect2i(47, 26, 5, 2)
@@ -37,11 +40,11 @@ const TABLES: Array[Vector2i] = [Vector2i(1, 18), Vector2i(5, 18), Vector2i(8, 1
 const CARS := {Rect2i(1, 28, 3, 2): Color("#3f7fc4"), Rect2i(9, 28, 3, 2): Color("#d2552d")}
 const TREES: Array[Vector2i] = [
 	Vector2i(10, 3), Vector2i(42, 3), Vector2i(52, 3), Vector2i(0, 21), Vector2i(12, 21), Vector2i(17, 22), Vector2i(36, 22),
-	Vector2i(17, 28), Vector2i(36, 28), Vector2i(41, 29), Vector2i(3, 38), Vector2i(8, 41), Vector2i(13, 37), Vector2i(18, 41),
+	Vector2i(17, 28), Vector2i(36, 28), Vector2i(41, 29), Vector2i(1, 38), Vector2i(1, 43), Vector2i(16, 38), Vector2i(18, 41),
 	Vector2i(22, 37), Vector2i(33, 38), Vector2i(38, 41), Vector2i(43, 37), Vector2i(48, 41), Vector2i(52, 37),
 ]
 const BLOSSOMS: Array[Vector2i] = [Vector2i(20, 3), Vector2i(33, 3), Vector2i(0, 4), Vector2i(20, 38), Vector2i(35, 41)]
-const PLASTER := Color("#f4eee2")
+const PLASTER := Color("#f4eee2", MeshKit.PLASTERED)
 const BLUE_ROOF := Color("#4a6d9c")
 
 
@@ -50,7 +53,7 @@ static func solid() -> Array:
 	var rects: Array = [FOUNTAIN] + BEDS + BENCHES + STALLS + CARS.keys()
 	for id: String in BUILDINGS:
 		rects.append(BUILDINGS[id]["rect"])
-	for tile in TABLES:
+	for tile in TABLES + MODELS:
 		rects.append(Rect2i(tile, Vector2i.ONE))
 	# The dock leads over the water, so the lake is cut around it.
 	rects.append(Rect2i(LAKE.position, Vector2i(LAKE.size.x, DOCK.position.y - LAKE.position.y)))
@@ -67,8 +70,15 @@ func build() -> void:
 	_plaza()
 	_lake()
 	_details()
+	_old_town()
 	_plants()
 	_light_pools()
+	for id: String in BUILDINGS:
+		_feet.append(Rect2(BUILDINGS[id]["rect"]).grow(-0.2))
+	for rect: Rect2i in CARS.keys() + BEDS + BENCHES + STALLS:
+		_feet.append(Rect2(rect).grow(-0.1))
+	_feet.append(Rect2(FOUNTAIN))
+	_contact(0.045)
 
 
 func _streets() -> void:
@@ -87,12 +97,12 @@ func _streets() -> void:
 				if not road.has(Vector2i(x, y)):
 					paved[Vector2i(x, y)] = true
 	for at: Vector2i in road:
-		kit.tile(Vector3(at.x + 0.5, 0.02, at.y + 0.5), Vector2(0.5, 0.5), Color("#6b6e76"))
+		kit.tile(Vector3(at.x + 0.5, 0.02, at.y + 0.5), Vector2(0.5, 0.5), Color("#a3988a", MeshKit.STONY))
 	# Paving stones with darker joints, and a curb wherever they meet the road.
 	for at: Vector2i in paved:
 		var middle := Vector3(at.x + 0.5, 0.026, at.y + 0.5)
 		kit.tile(middle, Vector2(0.5, 0.5), Color("#a99b86"))
-		var tint := Color("#d6cab6") if (at.x + at.y) % 2 else Color("#cabda7")
+		var tint := Color("#d6cab6", MeshKit.SCUFFED) if (at.x + at.y) % 2 else Color("#cabda7", MeshKit.SCUFFED)
 		if (at.x * 7 + at.y * 3) % 4 == 0:
 			for x: float in [-0.25, 0.25]:
 				kit.tile(middle + Vector3(x, 0.006, 0), Vector2(0.23, 0.48), tint.darkened(0.03))
@@ -104,15 +114,6 @@ func _streets() -> void:
 	for spot: Vector2 in [Vector2(20.5, 8.9), Vector2(30.5, 32.0), Vector2(15.2, 24.5), Vector2(38.8, 27.5), Vector2(8.5, 9.9), Vector2(45.5, 32.8)]:
 		kit.tube(Vector3(spot.x, 0.024, spot.y), 0.42, 0.42, 0.02, Color("#4c4f56"), Vector3.ZERO, 18)
 		kit.ring(Vector3(spot.x, 0.03, spot.y), 0.3, 0.03, Color("#7d818a"), Vector3.ZERO, 16)
-	var line := Color("#f2d16b")
-	for z: float in [9.5, 32.5]:
-		for i in 55:
-			var x := -27.0 + i * 2.0
-			if absf(x - 15.5) > 2.0 and absf(x - 38.5) > 2.0:
-				kit.tile(Vector3(x, 0.035, z), Vector2(0.5, 0.06), line)
-	for x: float in [15.5, 38.5]:
-		for i in 8:
-			kit.tile(Vector3(x, 0.035, 13.5 + i * 2.0), Vector2(0.06, 0.5), line)
 	# Crosswalks: up to the plaza from the gate, and across the side roads.
 	for i in 6:
 		kit.tile(Vector3(25.1 + i * 0.76, 0.036, 32.5), Vector2(0.2, 1.4), Color.WHITE)
@@ -127,14 +128,15 @@ func _awning(kit: MeshKit, at: Vector3, width: float, color: Color) -> void:
 	var stripes := maxi(3, roundi(width / 0.45))
 	var each := width / stripes
 	for i in stripes:
-		var cloth := color if i % 2 == 0 else Color("#fff7ea")
+		var cloth := Color(color if i % 2 == 0 else Color("#fff7ea"), MeshKit.FUR)
 		var x := (i + 0.5) * each - width / 2.0
 		kit.box(at + Vector3(x, 0, 0), Vector3(each, 0.08, 1.0), cloth, Vector3(0.4, 0, 0))
 		kit.ball(at + Vector3(x, -0.21, 0.46), Vector3(each * 0.98, 0.32, 0.07), cloth, 10)
 
 
 func _door(kit: MeshKit, at: Vector3, width := 0.9, color := DARK_WOOD) -> void:
-	kit.box(at + Vector3(0, 0.82, 0), Vector3(width + 0.2, 1.76, 0.1), Color("#f7efe2"))
+	color.a = MeshKit.WOODEN
+	kit.box(at + Vector3(0, 0.82, 0), Vector3(width + 0.2, 1.76, 0.1), TRIM)
 	kit.box(at + Vector3(0, 0.76, 0.04), Vector3(width, 1.55, 0.08), color)
 	kit.box(at + Vector3(0, 1.12, 0.07), Vector3(width * 0.68, 0.6, 0.06), MeshKit.glowing(Color("#ffd98a")))
 	kit.box(at + Vector3(0, 1.12, 0.09), Vector3(0.04, 0.6, 0.06), color)
@@ -146,6 +148,7 @@ func _door(kit: MeshKit, at: Vector3, width := 0.9, color := DARK_WOOD) -> void:
 
 ## A gabled shop with a striped awning, a sign, and things by the door that show what it does.
 func _shop(id: String, roof: Color, walls: Color, awning: Color) -> MeshKit:
+	walls.a = MeshKit.PLASTERED
 	var rect: Rect2i = BUILDINGS[id]["rect"]
 	var c := _middle(rect)
 	var width := rect.size.x - 0.5
@@ -157,7 +160,7 @@ func _shop(id: String, roof: Color, walls: Color, awning: Color) -> MeshKit:
 	# Boards along the foot of the wall, and a timber frame.
 	var boards := roundi(width / 0.3)
 	for i in boards:
-		kit.box(c + Vector3(-width / 2.0 + (i + 0.5) * width / boards, 0.42, front), Vector3(width / boards - 0.03, 0.5, 0.06), walls.darkened(0.2 + 0.05 * (i % 2)))
+		kit.box(c + Vector3(-width / 2.0 + (i + 0.5) * width / boards, 0.42, front), Vector3(width / boards - 0.03, 0.5, 0.06), Color(walls.darkened(0.2 + 0.05 * (i % 2)), MeshKit.WOODEN))
 	for i in 5:
 		kit.box(c + Vector3(-width / 2.0 + width * i / 4.0, 1.3, front), Vector3(0.15, 2.5, 0.12), WOOD)
 	for y: float in [0.7, 2.45]:
@@ -199,6 +202,25 @@ func _goods(kit: MeshKit, id: String, left: Vector3, right: Vector3) -> void:
 			for i in 3:
 				kit.box(right + Vector3(0, 0.14 + i * 0.17, 0.19), Vector3(0.42, 0.13, 0.03), Color("#f07a6a"))
 				kit.box(right + Vector3(0, 0.14 + i * 0.17, 0.21), Vector3(0.16, 0.03, 0.03), Color("#d5d9dd"))
+		"fashion":
+			# A rail with clothes on hangers, and shoes on a little stand.
+			for side: float in [-0.3, 0.3]:
+				kit.box(left + Vector3(side, 0.62, 0), Vector3(0.04, 1.24, 0.04), Color("#d9b36c"))
+				kit.box(left + Vector3(side, 0.03, 0), Vector3(0.05, 0.05, 0.36), Color("#d9b36c"))
+			kit.box(left + Vector3(0, 1.24, 0), Vector3(0.68, 0.04, 0.04), Color("#d9b36c"))
+			for i in 5:
+				var hung := left + Vector3(-0.22 + i * 0.11, 0.86, 0)
+				var dye: Color = [Color("#e2574c"), Color("#f0b63a"), Color("#3f8fd2"), Color("#e88ab0"), Color("#8a63c8")][i]
+				kit.box(hung + Vector3(0, 0.12, 0), Vector3(0.06, 0.38, 0.34), dye)
+				kit.box(hung + Vector3(0, -0.16, 0), Vector3(0.07, 0.24, 0.42), dye.darkened(0.08))
+				kit.box(hung + Vector3(0, 0.35, 0), Vector3(0.015, 0.1, 0.015), IRON)
+			for step in 2:
+				kit.box(right + Vector3(0, 0.14 + step * 0.26, 0.1 - step * 0.2), Vector3(0.66, 0.28 + step * 0.0, 0.24), WOOD.lightened(0.1))
+				for i in 2:
+					for foot: float in [-0.05, 0.05]:
+						var shoe := right + Vector3(-0.16 + i * 0.32 + foot, 0.32 + step * 0.26, 0.1 - step * 0.2)
+						kit.ball(shoe + Vector3(0, 0, 0.03), Vector3(0.085, 0.07, 0.17), [Color("#c4402c"), Color("#3f8fd2"), Color("#f3ead8"), Color("#2e2a2a")][step * 2 + i], 8)
+						kit.ball(shoe + Vector3(0, 0.035, -0.03), Vector3(0.075, 0.08, 0.08), [Color("#c4402c"), Color("#3f8fd2"), Color("#f3ead8"), Color("#2e2a2a")][step * 2 + i], 7)
 		"craft":
 			kit.tube(left + Vector3(0, 0.2, 0), 0.24, 0.22, 0.4, DARK_WOOD)
 			kit.box(left + Vector3(0, 0.5, 0), Vector3(0.5, 0.14, 0.2), IRON.lightened(0.1))
@@ -210,7 +232,7 @@ func _goods(kit: MeshKit, id: String, left: Vector3, right: Vector3) -> void:
 				kit.ring(pot + Vector3(0, 0.15, 0), 0.08, 0.025, Color("#8a4a38"), Vector3.ZERO, 10)
 		"home":
 			for i in 6:
-				kit.box(left + Vector3(0, 0.07 + (i / 2) * 0.12, -0.1 + 0.2 * (i % 2)), Vector3(0.62, 0.1, 0.18), Color("#d9ab6b").darkened(0.06 * (i % 3)))
+				kit.box(left + Vector3(0, 0.07 + (i / 2) * 0.12, -0.1 + 0.2 * (i % 2)), Vector3(0.62, 0.1, 0.18), Color("#d9ab6b", MeshKit.WOODEN).darkened(0.06 * (i % 3)))
 			for i in 3:
 				var can := right + Vector3(-0.24 + i * 0.24, 0.12, 0.1 * (i % 2))
 				kit.tube(can, 0.1, 0.1, 0.22, Color("#c9ccd1"))
@@ -261,6 +283,11 @@ func _shops() -> void:
 	add_child(_shop("home", ROOF, Color("#ddb67c"), green).node())
 	add_child(_shop("vehicle", BLUE_ROOF, Color("#eadfc9"), red).node())
 	add_child(_shop("fishing", BLUE_ROOF, Color("#b98a5a"), blue).node())
+	var fashion := _shop("fashion", SLATE, Color("#f2d8d0"), Color("#d9577f"))
+	for tile in MODELS:
+		fashion.tube(Vector3(tile.x + 0.5, 0.07, tile.y + 0.5), 0.5, 0.44, 0.14, Color("#fff3da"), Vector3.ZERO, 20)
+		fashion.ring(Vector3(tile.x + 0.5, 0.13, tile.y + 0.5), 0.44, 0.025, Color("#d9b36c"), Vector3.ZERO, 20)
+	add_child(fashion.node())
 	add_child(_shop("vet", SLATE, PLASTER, Color("#3d9c8c")).node())
 	var tables := MeshKit.new()
 	for tile in TABLES:
@@ -373,6 +400,62 @@ func _public_buildings() -> void:
 	add_child(kit.node())
 
 
+## Two towers with banners and a low wall, where the road to the farms begins.
+func _castle_gate(kit: MeshKit, at: Vector3, text: String) -> void:
+	for side: float in [-1.0, 1.0]:
+		var tower := at + Vector3(side * 2.35, 0, 0)
+		kit.box(tower + Vector3(0, 1.5, 0), Vector3(1.3, 3.0, 1.3), STONE)
+		kit.box(tower + Vector3(0, 0.15, 0), Vector3(1.5, 0.3, 1.5), STONE.darkened(0.1))
+		kit.box(tower + Vector3(0, 3.05, 0), Vector3(1.56, 0.24, 1.56), STONE.lightened(0.12))
+		for i in 8:
+			if i != 4:
+				var spot := Vector3([-1, 0, 1, -1, 0, 1, -1, 1][i] * 0.6, 3.34, [-1, -1, -1, 1, 0, 1, 0, 0][i] * 0.6)
+				kit.box(tower + spot, Vector3(0.34, 0.38, 0.34), STONE.lightened(0.05))
+		kit.box(tower + Vector3(0, 1.72, 0.68), Vector3(0.62, 1.4, 0.05), Color("#2f56b0"))
+		kit.prism(tower + Vector3(0, 0.92, 0.68), Vector3(0.62, 0.22, 0.05), Color("#2f56b0"), Vector3(0, 0, PI))
+		kit.box(tower + Vector3(0, 2.44, 0.7), Vector3(0.76, 0.07, 0.1), Color("#e0b647"))
+		kit.ball(tower + Vector3(0, 1.8, 0.71), Vector3(0.28, 0.4, 0.04), Color("#f2d16b"), 8)
+		_lantern(kit, at + Vector3(side * 1.5, 1.9, 0.5))
+		_planter(kit, at + Vector3(side * 1.5, 0, 0.9), 1.1)
+		for i in 5:
+			kit.box(at + Vector3(side * (3.35 + i * 0.68), 0.55, 0), Vector3(0.68, 1.1, 0.6), STONE.darkened(0.05 * (i % 2)))
+			kit.box(at + Vector3(side * (3.35 + i * 0.68), 1.17, 0), Vector3(0.44, 0.24, 0.64), STONE.lightened(0.1))
+		_feet.append(Rect2(tower.x - 0.75, tower.z - 0.75, 1.5, 1.5))
+	var last := Vector2(-1.75, 2.35)
+	for i in range(1, 9):
+		var x := lerpf(-1.75, 1.75, i / 8.0)
+		var next := Vector2(x, 2.35 + 0.65 * (1.0 - pow(x / 1.75, 2)))
+		kit.slab(at, last, next, 0.9, STONE.lightened(0.06 * (i % 2)), 0.0, 0.42)
+		last = next
+	_sign(kit, at + Vector3(0, 2.85, 0.62), text)
+
+
+## Tall houses behind the shops, so the town seems to go on.
+func _old_town() -> void:
+	var roofs: Array[Color] = [Color("#4668b4"), Color("#5a7fc8"), Color("#c4553c"), SLATE]
+	var walls: Array[Color] = [Color("#efe0c2", MeshKit.PLASTERED), Color("#e6cda4", MeshKit.PLASTERED), Color("#f3ead8", MeshKit.PLASTERED), Color("#e2c3a0", MeshKit.PLASTERED)]
+	for i in 11:
+		var kit := MeshKit.new()
+		var tall := 3.6 + 0.7 * (i % 3)
+		var c := Vector3(-1.5 + i * 5.6, 0, -5.0 - 0.8 * (i % 2))
+		var wide := 4.2 + 0.5 * (i % 2)
+		kit.box(c + Vector3(0, 0.6, 0), Vector3(wide + 0.1, 1.2, 3.7), STONE)
+		kit.box(c + Vector3(0, tall / 2.0, 0), Vector3(wide, tall, 3.6), walls[i % 4])
+		for x: float in [-0.5, 0.5]:
+			kit.box(c + Vector3(x * wide, tall / 2.0, 1.8), Vector3(0.24, tall, 0.16), STONE)
+		for y: float in [1.25, tall - 0.1]:
+			kit.box(c + Vector3(0, y, 1.82), Vector3(wide + 0.1, 0.14, 0.12), WOOD)
+		for x: float in [-1.3, 0.0, 1.3]:
+			_window(kit, c + Vector3(x, tall - 1.0, 1.82), Vector2(0.55, 0.8), roofs[i % 4].darkened(0.2), x != 0.0)
+		kit.roof(c + Vector3(0, tall, 0), wide + 0.2 if i % 2 else 3.8, 2.0, 4.1 if i % 2 else wide + 0.5, roofs[i % 4], walls[i % 4], 0.0 if i % 2 else PI / 2.0)
+		if i % 2 == 0:
+			kit.roof(c + Vector3(0, tall, 0.9), 1.8, 1.2, 2.2, roofs[i % 4], walls[i % 4])
+			_window(kit, c + Vector3(0, tall + 0.42, 1.82), Vector2(0.4, 0.45))
+		kit.box(c + Vector3(wide * 0.32, tall + 1.5, -0.7), Vector3(0.6, 1.8, 0.6), STONE)
+		_feet.append(Rect2(c.x - wide / 2.0, c.z - 1.8, wide, 3.6))
+		add_child(kit.node())
+
+
 static func _column(kit: MeshKit, foot: Vector3, height: float, radius: float) -> void:
 	kit.box(foot + Vector3(0, 0.08, 0), Vector3(radius * 2.7, 0.16, radius * 2.7), Color("#efe8da"))
 	kit.tube(foot + Vector3(0, height / 2.0, 0), radius, radius * 0.86, height, Color.WHITE, Vector3.ZERO, 12)
@@ -414,7 +497,7 @@ func _plaza() -> void:
 		for i in 4:
 			for side: float in [-1.0, 1.0]:
 				kit.box(middle + Vector3(side * (bed.size.x / 2.0 - 0.07), 0.17, -0.72 + i * 0.48), Vector3(0.16, 0.34, 0.44), STONE.lightened(0.08 * (i % 3)))
-		kit.box(middle + Vector3(0, 0.25, 0), Vector3(bed.size.x - 0.4, 0.14, bed.size.y - 0.4), Color("#5a3d28"))
+		kit.box(middle + Vector3(0, 0.25, 0), Vector3(bed.size.x - 0.4, 0.14, bed.size.y - 0.4), Color("#5a3d28", MeshKit.SCUFFED))
 	for bench in BENCHES:
 		var middle := _middle(bench)
 		var back := 0.3 if bench.position.x > 27 else -0.3
@@ -508,7 +591,7 @@ func _lake() -> void:
 	kit.ball(boat + Vector3(0, 0.38, 0), Vector3(2.4, 0.4, 0.9), WOOD, 14)
 	kit.ball(boat + Vector3(0, 0.27, 0), Vector3(2.84, 0.16, 1.24), Color("#3f7fc4"), 14)
 	for x: float in [-0.6, 0.25]:
-		kit.box(boat + Vector3(x, 0.56, 0), Vector3(0.26, 0.07, 0.95), Color("#d9ab6b"))
+		kit.box(boat + Vector3(x, 0.56, 0), Vector3(0.26, 0.07, 0.95), Color("#d9ab6b", MeshKit.WOODEN))
 	for side: float in [-1.0, 1.0]:
 		kit.box(boat + Vector3(-0.1, 0.62, side * 0.62), Vector3(0.05, 0.05, 1.2), Color("#c79a5c"), Vector3(side * 0.35, 0.5, 0))
 		kit.box(boat + Vector3(0.24, 0.42, side * 1.12), Vector3(0.18, 0.04, 0.4), Color("#c79a5c"), Vector3(side * 0.35, 0.5, 0))
@@ -583,16 +666,24 @@ func _details() -> void:
 		_planter(kit, Vector3(x, 0, 12.7), 0.9)
 	var edge := Rect2(REGION)
 	_rail(kit, edge.position, Vector2(edge.end.x, 0), 0.8)
-	_rail(kit, Vector2(0, edge.end.y), Vector2(25.4, edge.end.y), 0.8)
-	_rail(kit, Vector2(28.6, edge.end.y), edge.end, 0.8)
+	_rail(kit, Vector2(0, edge.end.y), Vector2(20.6, edge.end.y), 0.8)
+	_rail(kit, Vector2(33.4, edge.end.y), edge.end, 0.8)
 	for x: float in [0.0, edge.end.x]:
 		_rail(kit, Vector2(x, 0), Vector2(x, 7.8), 0.8)
 		_rail(kit, Vector2(x, 34.2), Vector2(x, edge.end.y), 0.8)
 		if x == 0.0:
 			_rail(kit, Vector2(x, 11.2), Vector2(x, 30.8), 0.8)
 	_rail(kit, Vector2(edge.end.x, 11.2), Vector2(edge.end.x, 19.5), 0.8)
-	_arch(kit, Vector3(27, 0, edge.end.y), "My Farm")
+	_castle_gate(kit, Vector3(27, 0, edge.end.y), "My Farm")
 	add_child(kit.node())
+
+
+## Too close to a pavement or a building for flowers.
+func _taken(at: Vector3) -> bool:
+	for rect: Rect2i in PAVED + [BUILDINGS["fashion"]["rect"]]:
+		if Rect2(rect).grow(0.45).has_point(Vector2(at.x, at.z)):
+			return true
+	return false
 
 
 func _plants() -> void:
@@ -609,7 +700,7 @@ func _plants() -> void:
 	for i in 1100:
 		var at := Vector2(_random.randf_range(-20, 74), _random.randf_range(-20, 55))
 		var on_way := absf(at.y - 9.5) < 3.2 or absf(at.y - 32.5) < 3.2 or (absf(at.x - 27.0) < 3.0 and at.y > 34.0)
-		if edge.grow(1.4).has_point(at) or on_way or (at.x > 46.0 and at.y > 18.0 and at.y < 32.0):
+		if edge.grow(1.4).has_point(at) or (at.y > -9.0 and at.y < 0.0 and at.x > -4.0 and at.x < 58.0) or on_way or (at.x > 46.0 and at.y > 18.0 and at.y < 32.0):
 			continue
 		var spot := Vector3(at.x, 0, at.y)
 		var free := true
@@ -623,23 +714,43 @@ func _plants() -> void:
 		bushes.append(Vector3(0.8 + i * 1.5, 0, 0.6))
 	for x: float in [1.0, 6.5, 11.0, 18.5, 20.0, 33.8, 42.0, 51.5]:
 		bushes.append(Vector3(x, 0, 5.2))
+	var in_beds: Array[Vector3] = []
 	for bed in BEDS:
 		for x in bed.size.x:
 			for y in bed.size.y:
-				flowers.append(Vector3(bed.position.x + x + 0.5, 0.25, bed.position.y + y + 0.5))
+				in_beds.append(Vector3(bed.position.x + x + 0.5, 0.25, bed.position.y + y + 0.5))
 	for i in 60:
 		var at := Vector3(_random.randf_range(1, 53), 0, _random.randf_range(35.8, 43.8))
-		if absf(at.x - 27.0) > 2.2:
+		if absf(at.x - 27.0) > 2.2 and not _taken(at):
 			flowers.append(at)
-	_scatter(_tree(Color("#69ab35")), greens, 0.9, 1.3, MeshKit.windy(0.26, 0.5))
-	_scatter(_tree(Color("#f3a0c4")), blossoms, 1.1, 1.3, MeshKit.windy(0.3, 0.5))
+	_scatter(_tree(Color("#4f9a34")), greens, 0.9, 1.3, MeshKit.windy(0.26, 0.5), true, _tree(Color("#4f9a34"), true), TREES.size())
+	_scatter(_tree(Color("#f27fb8"), true), blossoms, 1.1, 1.3, MeshKit.windy(0.3, 0.5))
 	_scatter(_pine(), pines, 0.9, 1.4, MeshKit.windy(0.13, 0.5))
 	_scatter(_bush(), bushes, 0.85, 1.2, MeshKit.windy(0.24, 0.05))
+	var bloom: Array = [[], [], []]
+	for i in in_beds.size():
+		bloom[(i / 2 + i / 8) % 3].append(in_beds[i])
+	for i in 26:
+		var at := Vector3(1.5 + i * 2.05, 0, 35.5 if i % 2 else 43.9)
+		if absf(at.x - 27.0) > (7.0 if i % 2 == 0 else 2.0) and not (at.x > 2.4 and at.x < 5.6 and at.z < 40.0):
+			bloom[i % 3].append(at)
+	for i in 12:
+		bloom[i % 3].append(Vector3([1.0, 6.4, 11.1, 18.7, 20.6, 33.4, 34.2, 41.6, 43.2, 51.0, 52.2, 19.3][i], 0, 5.35))
+	var colors: Array[Color] = [Color("#f07fb4"), Color("#a987e0"), Color("#f6f0f4")]
+	for i in 3:
+		var spots: Array[Vector3] = []
+		spots.assign(bloom[i])
+		_scatter(_flower_bush(colors[i]), spots, 0.85, 1.2, MeshKit.windy(0.2, 0.05))
+		_stands_at(spots, 0.8)
+	_stands_at(greens, 1.1)
+	_stands_at(blossoms, 1.1)
+	_stands_at(pines, 1.3)
+	_stands_at(bushes, 1.0)
 	_scatter(_flower_patch(), flowers, 1.0, 1.4, MeshKit.windy(0.3, 0.05))
 	var low: Array = [[], [], [], []]
 	for i in 700:
 		var at := Vector3(_random.randf_range(0.5, 53.5), 0, _random.randf_range(35.4, 44.5))
-		if absf(at.x - 27.0) > 1.6:
+		if absf(at.x - 27.0) > 1.6 and not _taken(at):
 			low[mini(3, i % 12)].append(at)
 	_low_plants(low)
 	_flutter([Vector3(21, 0, 20), Vector3(33, 0, 20), Vector3(21, 0, 28), Vector3(33, 0, 28), Vector3(23, 0, 39), Vector3(31, 0, 39), Vector3(50, 0, 25), Vector3(10, 0, 39), Vector3(44, 0, 39), Vector3(50, 0, 21)])

@@ -46,11 +46,11 @@ export class Quests {
     this.pay = pay;
   }
 
-  private today() {
+  today() {
     return Math.floor((this.now() + catalog.quests.dayOffsetHours * 3_600_000) / DAY);
   }
 
-  private dayStart(day: number) {
+  dayStart(day: number) {
     return day * DAY - catalog.quests.dayOffsetHours * 3_600_000;
   }
 

@@ -58,7 +58,9 @@ export type Catalog = {
   house: { paintPrice: number; roof: string[]; walls: string[] }; // the first colors are free
   quests: QuestCatalog;
   greetings: Record<string, { text: string; move: string }>;
-  avatar: Record<'skin' | 'hair' | 'shirt', string[]>;
+  avatar: Record<string, string[]>; // what a player can choose for each part. The first one is used when none was chosen.
+  dealDiscount: number; // at the Clothing Shop, on a few things each day
+  wardrobePrices: Record<string, Record<string, number>>; // paid once. What is not listed here is free.
 };
 export const catalog: Catalog = catalogJson;
 
@@ -75,6 +77,38 @@ export class GameError extends Error {
 }
 
 export type Params = Record<string, unknown>;
+
+const plainAvatar = Object.fromEntries(Object.entries(catalog.avatar).map(([part, options]) => [part, options[0]!]));
+
+const lookPrice = (part: string, choice: string) => catalog.wardrobePrices[part]?.[choice] ?? 0;
+
+/** What the Clothing Shop sells cheaper on this day, as "part:choice" -> price. The same for everyone. */
+export function dealsOf(day: number): Record<string, number> {
+  const pick = (parts: string[]) =>
+    parts
+      .flatMap((part) => Object.keys(catalog.wardrobePrices[part]!).map((choice) => `${part}:${choice}`))
+      .sort((a, b) => (hash(`${day}:${a}`) < hash(`${day}:${b}`) ? -1 : 1))[0]!;
+  return Object.fromEntries(
+    [['outfit'], ['print'], ['shoes'], ['hat', 'extra', 'style']].map((parts) => {
+      const deal = pick(parts);
+      const [part, choice] = deal.split(':') as [string, string];
+      return [deal, Math.round(lookPrice(part, choice) * (1 - catalog.dealDiscount))];
+    }),
+  );
+}
+
+/** Older versions of the app send only some parts. The rest get the first choice. */
+function validAvatar(chosen: unknown): Record<string, string> {
+  if (!chosen || typeof chosen !== 'object') throw new GameError(400, 'bad_avatar');
+  const avatar = { ...plainAvatar };
+  for (const [part, options] of Object.entries(catalog.avatar)) {
+    const value = (chosen as Params)[part];
+    if (value === undefined) continue;
+    if (typeof value !== 'string' || !options.includes(value)) throw new GameError(400, 'bad_avatar');
+    avatar[part] = value;
+  }
+  return avatar;
+}
 const MAX_QTY = 999;
 const SEEN_EVERY_MS = 30_000;
 const REQUEST_KEEP_MS = 7 * 24 * 3600 * 1000;
@@ -257,19 +291,17 @@ export class Game {
         ALTER TABLE players ADD COLUMN energy_at INTEGER NOT NULL DEFAULT 0; -- when it was last counted
         PRAGMA user_version = 4;`);
     if (Number(user_version) < 5) this.db.exec('ALTER TABLE players ADD COLUMN land INTEGER NOT NULL DEFAULT 1; PRAGMA user_version = 5;');
+    if (Number(user_version) < 6)
+      this.db.exec(`ALTER TABLE players ADD COLUMN wardrobe TEXT NOT NULL DEFAULT '[]'; -- bought choices, such as "shoes:sneakers"
+        PRAGMA user_version = 6;`);
   }
 
   /** The client makes the secret token, so repeating a lost registration returns the same player. */
   register(token: unknown, body: Params) {
     const tokenHash = validToken(token);
     const name = validName(body.name);
-    const chosen = (body.avatar ?? {}) as Params;
-    const avatar: Record<string, string> = {};
-    for (const [part, options] of Object.entries(catalog.avatar)) {
-      const value = chosen[part];
-      if (typeof value !== 'string' || !options.includes(value)) throw new GameError(400, 'bad_avatar');
-      avatar[part] = value;
-    }
+    const avatar = validAvatar(body.avatar);
+    if (Object.entries(avatar).some(([part, choice]) => lookPrice(part, choice))) throw new GameError(400, 'bad_avatar');
     return this.transaction(() => {
       const existing = this.sessionPlayer(tokenHash);
       if (existing !== null) return this.state(existing);
@@ -337,7 +369,7 @@ export class Game {
   }
 
   state(playerId: number) {
-    const p = this.db.prepare('SELECT name, avatar, coins, rev, visits_open, land FROM players WHERE id = ?').get(playerId)!;
+    const p = this.db.prepare('SELECT name, avatar, wardrobe, coins, rev, visits_open, land FROM players WHERE id = ?').get(playerId)!;
     const inventory: Record<string, number> = {};
     for (const r of this.db.prepare('SELECT item, qty FROM inventory WHERE player_id = ? AND qty > 0').all(playerId))
       inventory[String(r.item)] = Number(r.qty);
@@ -357,7 +389,8 @@ export class Game {
       weather: this.weather.forecast(),
       rev: Number(p.rev),
       name: String(p.name),
-      avatar: JSON.parse(String(p.avatar)) as Record<string, string>,
+      avatar: { ...plainAvatar, ...(JSON.parse(String(p.avatar)) as Record<string, string>) },
+      wardrobe: JSON.parse(String(p.wardrobe)) as string[],
       coins: Number(p.coins),
       energy: this.energy(playerId),
       inventory,
@@ -365,6 +398,7 @@ export class Game {
       animals,
       account,
       quests: this.quests.state(playerId),
+      deals: dealsOf(this.quests.today()),
       decor: this.db.prepare('SELECT x, y, kind FROM decor WHERE player_id = ? ORDER BY y, x').all(playerId).map((r) => ({ ...r })),
       trees: this.db
         .prepare('SELECT x, y, kind, planted_at AS plantedAt, grown_at AS grownAt, ready_at AS readyAt FROM trees WHERE player_id = ? ORDER BY y, x')
@@ -550,6 +584,21 @@ export class Game {
       this.pay(id, price);
       this.db.prepare('UPDATE players SET land = ? WHERE id = ?').run(now + 1, id);
       return { land: now + 1, tiles: (rows - catalog.land[now - 1].rows) * catalog.farm.size, coins: -price };
+    },
+
+    /** Wears a look, and first buys whatever in it the player does not have yet. */
+    dress: (id, p) => {
+      const avatar = validAvatar(p.avatar);
+      const owned = JSON.parse(String(this.db.prepare('SELECT wardrobe FROM players WHERE id = ?').get(id)!.wardrobe)) as string[];
+      const wanted = Object.entries(avatar).filter(([part, choice]) => lookPrice(part, choice) && !owned.includes(`${part}:${choice}`));
+      const deals = p.shop === true ? dealsOf(this.quests.today()) : {};
+      const cost = wanted.reduce((sum, [part, choice]) => sum + (deals[`${part}:${choice}`] ?? lookPrice(part, choice)), 0);
+      if (p.price !== undefined && p.price !== cost) throw new GameError(409, 'price_changed'); // the player saw yesterday's deals
+      if (cost) this.pay(id, cost);
+      this.db
+        .prepare('UPDATE players SET avatar = ?, wardrobe = ? WHERE id = ?')
+        .run(JSON.stringify(avatar), JSON.stringify([...owned, ...wanted.map(([part, choice]) => `${part}:${choice}`)]), id);
+      return { coins: -cost, bought: wanted.length };
     },
 
     paint_house: (id, p) => {

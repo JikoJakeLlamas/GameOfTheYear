@@ -70,6 +70,17 @@ export class Town {
     if (person) this.send(person, { t: 'requests', count: this.friends.waiting(person.player) });
   }
 
+  /** Shows everyone the new name or clothes of a player who is in town. */
+  refresh(playerId: number) {
+    const person = this.byPlayer.get(playerId);
+    if (!person) return;
+    const { name, avatar } = this.game.state(playerId);
+    if (name === person.name && JSON.stringify(avatar) === JSON.stringify(person.avatar)) return;
+    person.name = name;
+    person.avatar = avatar;
+    this.reenter(person);
+  }
+
   close() {
     for (const t of this.timers) clearInterval(t);
     for (const p of this.byPlayer.values()) p.socket.terminate();
@@ -218,7 +229,7 @@ export class Town {
     }
   }
 
-  /** Drops lost connections and players who signed out, were suspended or were erased. Picks up new names. */
+  /** Drops lost connections and players who signed out, were suspended or were erased. Picks up new names and clothes. */
   private check() {
     for (const person of [...this.byPlayer.values()]) {
       person.messages = 0;
@@ -231,11 +242,7 @@ export class Town {
       person.socket.ping();
       try {
         if (this.game.authenticate(person.token) !== person.player) throw new GameError(401, 'unauthorized');
-        const { name } = this.game.state(person.player);
-        if (name !== person.name) {
-          person.name = name;
-          this.reenter(person);
-        }
+        this.refresh(person.player);
       } catch (e) {
         if (!(e instanceof GameError)) console.error(e);
         this.remove(person);

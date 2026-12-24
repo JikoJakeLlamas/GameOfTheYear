@@ -29,7 +29,7 @@ night={
 }
 wind={
 "type": "float",
-"value": 1.0
+"value": 0.1
 }
 
 [rendering]

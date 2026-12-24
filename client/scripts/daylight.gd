@@ -13,10 +13,11 @@ const HOURS := {
 	20.0: [Color("#9db4f0"), 0.22, Color("#7d93d6"), 0.27, Color("#1d2b4c"), 1.0],
 	24.0: [Color("#9db4f0"), 0.22, Color("#7d93d6"), 0.27, Color("#1d2b4c"), 1.0],
 }
+const CALM := 0.1  # plants hardly move unless it is windy
 ## weather: [sunlight left, light from all around, rain, wind]
 const WEATHER := {
-	"sunny": [1.0, 1.0, 0.0, 1.0], "cloudy": [0.55, 1.05, 0.0, 1.2],
-	"rain": [0.45, 0.98, 0.65, 1.5], "storm": [0.3, 0.85, 1.0, 2.6],
+	"sunny": [1.0, 1.0, 0.0, CALM], "cloudy": [0.55, 1.05, 0.0, CALM], "windy": [0.95, 1.0, 0.0, 2.0],
+	"rain": [0.45, 0.98, 0.65, CALM * 1.5], "storm": [0.3, 0.85, 1.0, 2.6],
 }
 signal thunder
 
@@ -32,7 +33,8 @@ var _sun := DirectionalLight3D.new()
 var _env := Environment.new()
 var _rain := MultiMeshInstance3D.new()
 var _drops := ShaderMaterial.new()
-var _now: Array[float] = [1.0, 1.0, 0.0, 1.0]
+var _leaves := CPUParticles3D.new()
+var _now: Array[float] = [1.0, 1.0, 0.0, CALM]
 var _flash := 0.0
 var _next_flash := 6.0
 
@@ -61,7 +63,7 @@ func _ready() -> void:
 	_sun.rotation_degrees = Vector3(-55, -35, 0)
 	_sun.shadow_enabled = true
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	_sun.directional_shadow_max_distance = 45.0
+	_sun.directional_shadow_max_distance = 62.0
 	add_child(_sun)
 	var world := WorldEnvironment.new()
 	_env.background_mode = Environment.BG_COLOR
@@ -85,6 +87,7 @@ func _ready() -> void:
 	_rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rain.custom_aabb = AABB(Vector3(-17, 0, -13), Vector3(34, 14, 26))
 	add_child(_rain)
+	_blow_leaves()
 	_draw_light()
 
 
@@ -100,6 +103,7 @@ func _process(delta: float) -> void:
 		_now[i] = move_toward(_now[i], goal[i], delta / CHANGE_SECONDS)
 	if follow:
 		_rain.position = Vector3(follow.position.x, 0, follow.position.z)
+		_leaves.position = _rain.position + Vector3(-9, 3, 0)
 	# One soft glow at a time, far apart: quick flashing can harm some people.
 	_flash = move_toward(_flash, 0.0, delta * 1.2)
 	if weather == "storm":
@@ -113,6 +117,32 @@ func _process(delta: float) -> void:
 
 func rain() -> float:
 	return _now[2]
+
+
+## 0 on a calm day, 1 when it is windy or stormy.
+func wind() -> float:
+	return clampf((_now[3] - 0.3) / 1.6, 0.0, 1.0)
+
+
+## Leaves that fly by when it is windy.
+func _blow_leaves() -> void:
+	_leaves.mesh = MeshKit.new().leaf(Vector3(-0.1, 0, 0), Vector3(0.2, 0.02, 0), 0.12, Color("#a9cf4e")).build()
+	_leaves.amount = 26
+	_leaves.lifetime = 5.0
+	_leaves.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_leaves.emission_box_extents = Vector3(5, 2, 9)
+	_leaves.direction = Vector3(1, 0.05, 0.12)
+	_leaves.spread = 12.0
+	_leaves.gravity = Vector3(0, -0.5, 0)
+	_leaves.initial_velocity_min = 3.0
+	_leaves.initial_velocity_max = 5.5
+	_leaves.particle_flag_rotate_y = true
+	_leaves.angle_max = 360.0
+	_leaves.angular_velocity_min = 90.0
+	_leaves.angular_velocity_max = 260.0
+	_leaves.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_leaves.emitting = false
+	add_child(_leaves)
 
 
 func _draw_light() -> void:
@@ -133,6 +163,9 @@ func _draw_light() -> void:
 	_env.background_color = sky.lerp(Color("#8fa0ae") * sky.get_luminance(), gray)
 	RenderingServer.global_shader_parameter_set("night", clampf(lerpf(from[5], to[5], part) + gray * 0.3, 0.0, 1.0))
 	RenderingServer.global_shader_parameter_set("wind", _now[3])
+	Scenery.wind_speed = 0.25 + 1.5 * wind()
+	if _leaves.emitting != (wind() > 0.5):
+		_leaves.emitting = not _leaves.emitting
 	_rain.visible = _now[2] > 0.01
 	if _rain.visible:
 		_rain.multimesh.visible_instance_count = int(DROPS * _now[2])

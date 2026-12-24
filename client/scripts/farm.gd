@@ -112,7 +112,7 @@ func map_patches() -> Array:
 		[Rect2(house), Scenery.ROOF], [Rect2(market), Color("#f1b13c")],
 	]
 	for name_of: String in Scenery.SOLID:
-		var color: Color = {"pond": Color("#48acc6"), "greenhouse": Color("#d5eef5"), "barn": Color("#a02a24")}.get(name_of, Scenery.DARK_WOOD)
+		var color: Color = {"pond": Color("#48acc6"), "greenhouse": Color("#d5eef5"), "barn": Color("#a02a24")}.get(name_of, Color(Scenery.DARK_WOOD, 1.0))
 		patches.append([Rect2(Scenery.SOLID[name_of]), color])
 	for kind: String in Scenery.PENS:
 		patches.append([Rect2(Scenery.PENS[kind]), Color("#b98d57")])

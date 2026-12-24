@@ -10,15 +10,30 @@ const FOLK := {
 	"Mila": "Hens and cows eat first, then give eggs and milk.",
 	"Dado": "More shops will open soon. Come back again!",
 }
+const LOOKS := {
+	"Nena": {"body": "woman", "skin": "#d9a37a", "hair": "#8d8d96", "style": "bun", "outfit": "dress", "print": "flowers", "shirt": "#7a5bb0", "shoes": "flats", "shoe_color": "#2e2a2a", "extra": "glasses", "accent": "#f3ead8"},
+	"Berto": {"skin": "#b57a50", "hair": "#2b1d17", "shirt": "#3f8fd2", "print": "stripes", "hat": "straw", "extra": "mustache", "pants": "#7a5a3c"},
+	"Luz": {"body": "woman", "skin": "#f3cfae", "hair": "#6b3f22", "style": "wavy", "outfit": "skirt", "shirt": "#f3ead8", "pants": "#e58a3c", "shoes": "flats", "shoe_color": "#c4402c", "hat": "flower", "lips": "#c8324a", "lashes": "long", "accent": "#d9577f"},
+	"Isko": {"skin": "#7c4d32", "hair": "#2b1d17", "style": "curly", "outfit": "jeans", "print": "checks", "shirt": "#4aa564", "extra": "beard"},
+	"Mila": {"body": "woman", "skin": "#b57a50", "hair": "#2b1d17", "style": "braids", "shirt": "#d9577f", "print": "dots", "shoes": "sneakers", "shoe_color": "#e88ab0", "accent": "#f0c14b"},
+	"Dado": {"skin": "#d9a37a", "hair": "#6b3f22", "style": "swept", "outfit": "hoodie", "shirt": "#f0b63a", "shoes": "sneakers", "shoe_color": "#2e2a2a", "hat": "cap", "accent": "#2f62ad", "freckles": "yes"},
+}
+const MODEL_LOOKS: Array[Dictionary] = [
+	{"body": "woman", "skin": "#d9a37a", "hair": "#2b1d17", "style": "bob", "shirt": "#e88ab0", "pants": "#3c5488", "shoe_color": "#c4402c", "lips": "#c8324a", "lashes": "long", "accent": "#7a4aa8"},
+	{"skin": "#7c4d32", "hair": "#2b1d17", "shirt": "#3f8fd2", "pants": "#7a5a3c", "shoe_color": "#f3ead8", "accent": "#f0c14b"},
+]
 ## Said instead when there is something to say about the sky.
 const SKY_TALK := {
 	"rain": "Good rain! The crops grow faster now.",
+	"windy": "Hold on to your hat! It is windy today.",
 	"storm": "What a storm! Your farm is safe, do not worry.",
 	"night": "Good evening! The lamps are so pretty.",
 }
 const GREET_SECONDS := 4.0
 
 var sky_talk := ""  # a key of SKY_TALK, or empty
+var _models: Array[Avatar] = []
+var _deals := {}
 var _folk: Array[Avatar] = []
 var _pause := {}  # person -> seconds until the next walk
 var _spots: Array[Vector2i] = [
@@ -37,16 +52,19 @@ func build(catalog: Dictionary) -> void:
 	add_child(scenery)
 	for id: String in TownScenery.BUILDINGS:
 		_spots.append(door(id))
-	var looks: Dictionary = catalog["avatar"]
+	for tile in TownScenery.MODELS:
+		var model := Avatar.new()
+		model.position = center(tile) + Vector3(0, 0.14, 0)
+		model.rotation.y = 0.25 if _models.is_empty() else -0.25
+		model.set_process(false)  # they stand still
+		add_child(model)
+		_models.append(model)
 	for who: String in FOLK:
 		var person := Avatar.new()
 		var i := _folk.size()
 		person.name = who
 		person.speed = randf_range(1.4, 2.0)
-		person.dress({
-			"skin": looks["skin"][i % looks["skin"].size()], "hair": looks["hair"][(i + 1) % looks["hair"].size()],
-			"shirt": ["#7a5bb0", "#3f8fd2", "#e58a3c", "#4aa564", "#d9577f", "#f0b63a"][i], "hat": false,
-		})
+		person.dress(LOOKS[who])
 		person.position = center(_spots[i])
 		add_child(person)
 		_folk.append(person)
@@ -61,6 +79,18 @@ func _process(delta: float) -> void:
 		if _pause[person] <= 0.0:
 			_pause[person] = randf_range(2.0, 7.0)
 			person.walk(path(person.position, _spots.pick_random()))
+
+
+## The models at the Clothing Shop wear what is cheaper today.
+func show_deals(deals: Dictionary) -> void:
+	if deals == _deals:
+		return
+	_deals = deals
+	for i in _models.size():
+		var look: Dictionary = MODEL_LOOKS[i].duplicate()
+		for deal: String in deals:
+			look[deal.get_slice(":", 0)] = deal.get_slice(":", 1)
+		_models[i].dress(look)
 
 
 ## The tile in front of a building's door.
@@ -109,7 +139,7 @@ func map_patches() -> Array:
 		patches.append([Rect2(rect), Color("#6b6e76")])
 	patches.append([Rect2(26, 35, 2, 20), Color("#d3ab70")])
 	patches.append([Rect2(TownScenery.LAKE).grow_side(SIDE_RIGHT, 16.0), Color("#48acc6")])
-	patches.append([Rect2(TownScenery.DOCK), Scenery.WOOD])
+	patches.append([Rect2(TownScenery.DOCK), Color(Scenery.WOOD, 1.0)])
 	patches.append([Rect2(TownScenery.FOUNTAIN), Color("#5cc3dd")])
 	for id: String in TownScenery.BUILDINGS:
 		patches.append([Rect2(TownScenery.BUILDINGS[id]["rect"]), Color("#f1b13c") if id == "market" else Scenery.ROOF])

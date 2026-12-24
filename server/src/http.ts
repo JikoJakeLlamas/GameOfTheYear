@@ -170,7 +170,12 @@ export function createApp(game: Game, services: Services = {}) {
     if (is('POST', '/v1/auth/signout')) return accounts.signOut(token);
     if (is('POST', '/v1/auth/delete')) return accounts.deleteAccount(token, await readJson(req));
     const action = /^\/v1\/actions\/(\w+)$/.exec(path)?.[1];
-    if (req.method === 'POST' && action) return game.act(game.authenticate(token), action, await readJson(req));
+    if (req.method === 'POST' && action) {
+      const player = game.authenticate(token);
+      const reply = game.act(player, action, await readJson(req));
+      if (action === 'dress') town.refresh(player);
+      return reply;
+    }
     throw new GameError(404, 'not_found');
   }
 

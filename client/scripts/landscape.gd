@@ -2,18 +2,21 @@ class_name Landscape
 extends Node3D
 ## Building blocks shared by the farm and the town. Decoration only.
 
-const WOOD := Color("#9a6637")
-const DARK_WOOD := Color("#6d4526")
+const WOOD := Color("#9a6637", MeshKit.WOODEN)
+const DARK_WOOD := Color("#6d4526", MeshKit.WOODEN)
 const ROOF := Color("#c4402c")
 const SLATE := Color("#66707e")
-const WALL := Color("#f6e7c6")
-const STONE := Color("#b3aca0")
+const WALL := Color("#f6e7c6", MeshKit.PLASTERED)
+const TRIM := Color("#f7efe2", MeshKit.WOODEN)
+const STONE := Color("#c2b9a8", MeshKit.STONY)
 const IRON := Color("#3c3a3d")
 const PETALS: Array[Color] = [Color("#f48fb1"), Color("#fff3f7"), Color("#b98ae0"), Color("#ffc84a")]
 const PATCH := 14.0
 
 var _random := RandomNumberGenerator.new()
 var _lamps: Array[Vector3] = []
+var _banks: Array[Vector3] = []  # both sides of the river, left and right in turn
+var _feet: Array[Rect2] = []  # where things touch the ground
 
 
 static func _middle(rect: Rect2i) -> Vector3:
@@ -141,7 +144,7 @@ func _smoke(at: Vector3) -> CPUParticles3D:
 
 ## With a color, shutters hang on both sides. `flowers` puts a box of them under the sill.
 static func _window(kit: MeshKit, at: Vector3, size := Vector2(0.7, 0.75), shutters := Color.TRANSPARENT, flowers := false) -> void:
-	var frame := Color("#f7efe2") if shutters.a > 0.0 else DARK_WOOD
+	var frame := TRIM if shutters.a > 0.0 else DARK_WOOD
 	kit.box(at, Vector3(size.x + 0.18, size.y + 0.18, 0.1), frame)
 	kit.box(at + Vector3(0, 0, 0.03), Vector3(size.x, size.y, 0.08), MeshKit.glowing(Color("#ffd98a")))
 	for side: float in [-1.0, 1.0]:
@@ -172,7 +175,7 @@ static func _flower_box(kit: MeshKit, at: Vector3, width: float) -> void:
 static func _planter(kit: MeshKit, at: Vector3, size := 1.0) -> void:
 	kit.tube(at + Vector3(0, 0.17, 0) * size, 0.15 * size, 0.23 * size, 0.34 * size, Color("#b8603a"))
 	kit.tube(at + Vector3(0, 0.33, 0) * size, 0.26 * size, 0.26 * size, 0.07 * size, Color("#cf7448"))
-	kit.ball(at + Vector3(0, 0.52, 0) * size, Vector3(0.46, 0.42, 0.46) * size, Color("#4d8f35"), 8)
+	kit.ball(at + Vector3(0, 0.52, 0) * size, Vector3(0.46, 0.42, 0.46) * size, Color("#4d8f35", MeshKit.LEAFY), 8)
 	kit.leaves(at + Vector3(0, 0.52, 0) * size, Vector3(0.46, 0.42, 0.46) * size, 14, 0.16 * size, Color("#66ab45"), -0.2)
 	for i in 5:
 		var angle := i * 1.35 - 0.6
@@ -288,48 +291,124 @@ func _rail(kit: MeshKit, from: Vector2, to: Vector2, height: float) -> void:
 		kit.box(Vector3(middle.x, y, middle.y), Vector3(maxf(absf(direction.x) * length, 0.07), 0.1, maxf(absf(direction.y) * length, 0.07)), WOOD.lightened(0.1))
 
 
-func _tree(leaf: Color) -> ArrayMesh:
+## `rich` trees have branches and many small leaves. For the few that stand close to the player.
+func _tree(leaf: Color, rich := false) -> ArrayMesh:
 	var kit := MeshKit.new()
 	var bark := DARK_WOOD.lightened(0.08)
-	kit.tube(Vector3(0, 0.6, 0), 0.22, 0.14, 1.3, bark, Vector3.ZERO, 7)
+	bark.a = MeshKit.BARK
+	kit.tube(Vector3(0, 0.6, 0), 0.22, 0.14, 1.3, bark, Vector3.ZERO, 14 if rich else 7)
 	for i in 4:
 		var angle := TAU * i / 4.0 + 0.5
 		kit.tube(Vector3(cos(angle) * 0.2, 0.08, sin(angle) * 0.2), 0.1, 0.03, 0.34, bark.darkened(0.08), Vector3(sin(angle) * 0.9, 0, -cos(angle) * 0.9) * -1.0, 5)
-	kit.ball(Vector3(0, 1.75, 0), Vector3(1.8, 1.4, 1.8), leaf.darkened(0.25), 8)
-	for i in 5:
-		var angle := TAU * i / 5.0
-		var at := Vector3(cos(angle) * 0.66, 1.62 + 0.2 * (i % 2), sin(angle) * 0.66)
-		kit.ball(at, Vector3(1.0, 0.86, 1.0), leaf.darkened(0.12 * ((i + 1) % 2)), 7)
-		kit.leaves(at, Vector3(1.0, 0.86, 1.0), 17, 0.23, leaf.lightened(0.04), -0.3)
-	kit.ball(Vector3(0, 2.3, 0), Vector3(1.3, 0.95, 1.3), leaf.lightened(0.08), 8)
-	kit.leaves(Vector3(0, 2.3, 0), Vector3(1.3, 0.95, 1.3), 40, 0.24, leaf.lightened(0.1), -0.1)
+		if rich:
+			# Branches that reach into the crown.
+			var reach := Vector3(cos(angle + 0.6), 1.5, sin(angle + 0.6)).normalized()
+			var lean := Basis(Quaternion(Vector3.UP, reach)).get_euler()
+			kit.tube(Vector3(0, 0.95, 0) + reach * 0.3, 0.075, 0.045, 0.7, bark, lean, 7)
+	kit.crown(Vector3(0, 1.95, 0), Vector3(2.3, 1.9, 2.3), leaf, 7, 8, rich)
 	return kit.build()
 
 
 func _pine() -> ArrayMesh:
 	var pine := MeshKit.new()
 	pine.tube(Vector3(0, 0.4, 0), 0.2, 0.14, 0.8, DARK_WOOD, Vector3.ZERO, 6)
-	for i in 4:
-		var wide := 0.92 - i * 0.2
-		var green := Color("#2f7143").lightened(0.06 * i)
-		pine.tube(Vector3(0, 1.05 + i * 0.6, 0), wide, 0.08, 0.95, green, Vector3.ZERO, 9)
-		for k in 11 - i * 2:
-			var angle := TAU * k / (11.0 - i * 2.0) + i
+	for i in 6:
+		var wide := 1.0 - i * 0.155
+		var green := Color(Color("#2c7040").lerp(Color("#6fae4a"), i * 0.09), MeshKit.LEAFY)
+		pine.tube(Vector3(0, 0.95 + i * 0.44, 0), wide, wide * 0.25, 0.72, green, Vector3.ZERO, 10)
+		for k in 12 - i:
+			var angle := TAU * k / (12.0 - i) + i
 			var out := Vector3(cos(angle), 0, sin(angle))
-			pine.leaf(out * wide * 0.72 + Vector3(0, 0.76 + i * 0.6, 0), (out * 0.36 + Vector3(0, -0.24, 0)), 0.3, green.lightened(0.08))
+			pine.leaf(out * wide * 0.8 + Vector3(0, 0.72 + i * 0.44, 0), out * 0.3 + Vector3(0, -0.2, 0), 0.26, green)
 	return pine.build()
+
+
+## Slim, like the ones along a garden path.
+func _cypress() -> ArrayMesh:
+	var kit := MeshKit.new()
+	kit.tube(Vector3(0, 0.15, 0), 0.1, 0.1, 0.3, DARK_WOOD, Vector3.ZERO, 6)
+	var green := Color("#2f7a3c", MeshKit.LEAFY)
+	kit.ball(Vector3(0, 0.95, 0), Vector3(0.85, 1.6, 0.85), green, 10)
+	kit.ball(Vector3(0, 1.55, 0), Vector3(0.6, 1.3, 0.6), Color("#469447", MeshKit.LEAFY), 9)
+	kit.leaves(Vector3(0, 1.1, 0), Vector3(0.8, 1.7, 0.8), 30, 0.16, Color("#4c9a45"), -0.8)
+	return kit.build()
+
+
+## A bush covered in blossoms, like a hydrangea.
+func _flower_bush(color: Color) -> ArrayMesh:
+	var kit := MeshKit.new()
+	kit.ball(Vector3(0, 0.26, 0), Vector3(0.95, 0.6, 0.85), Color("#3f8a35", MeshKit.LEAFY), 9)
+	kit.leaves(Vector3(0, 0.26, 0), Vector3(0.95, 0.6, 0.85), 16, 0.18, Color("#5aa844"), -0.5)
+	for i in 11:
+		var turn := i * 2.39996
+		var out := sqrt(i / 11.0) * 0.4
+		var at := Vector3(cos(turn) * out, 0.58 - out * 0.62, sin(turn) * out * 0.9)
+		var tint := color.lightened(0.22 * (i % 3) / 2.0)
+		kit.ball(at, Vector3(0.27, 0.22, 0.27), Color(tint, MeshKit.LEAFY), 6)
+		for k in 4:
+			var angle := TAU * k / 4.0 + i
+			kit.leaf(at + Vector3(cos(angle) * 0.06, 0.09, sin(angle) * 0.06), Vector3(cos(angle) * 0.08, 0.02, sin(angle) * 0.08), 0.08, tint.lightened(0.25))
+	return kit.build()
 
 
 func _bush() -> ArrayMesh:
 	var bush := MeshKit.new()
-	for i in 4:
-		var at := Vector3(-0.35 + i * 0.24, 0.26, 0.12 * (i % 2))
-		var green := Color("#558f33").lightened(0.06 * (i % 3))
-		bush.ball(at, Vector3(0.56, 0.58, 0.56), green, 7)
-		bush.leaves(at, Vector3(0.56, 0.58, 0.56), 10, 0.17, green.lightened(0.08), 0.0)
-	for i in 5:
-		bush.ball(Vector3(-0.42 + i * 0.22, 0.42 + 0.1 * (i % 2), 0.26 - 0.06 * (i % 2)), Vector3.ONE * 0.07, Color("#e8504a"), 5)
+	bush.crown(Vector3(0, 0.36, 0), Vector3(1.15, 0.85, 1.0), Color("#5a9f38"), 5, 7)
 	return bush.build()
+
+
+## Shade under everything in _feet. Call once, when all of it stands.
+func _contact(height: float) -> void:
+	var sheet := PlaneMesh.new()
+	sheet.size = Vector2.ONE
+	var pads := MultiMeshInstance3D.new()
+	pads.multimesh = MultiMesh.new()
+	pads.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	pads.multimesh.mesh = sheet
+	pads.multimesh.instance_count = _feet.size()
+	for i in _feet.size():
+		var foot := _feet[i]
+		pads.multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(foot.size.x * 1.45, 1, foot.size.y * 1.45)), Vector3(foot.get_center().x, height, foot.get_center().y)))
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://scripts/contact.gdshader")
+	pads.material_override = material
+	pads.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(pads)
+
+
+func _stands_at(spots: Array[Vector3], size: float) -> void:
+	for spot in spots:
+		_feet.append(Rect2(spot.x - size / 2.0, spot.z - size / 2.0, size, size))
+
+
+## Water that follows these points in a smooth line. Where it drops it becomes a waterfall.
+func _river(points: Array[Vector3], width: float) -> void:
+	var line: Array[Vector3] = []
+	for i in points.size() - 1:
+		var steps := maxi(1, roundi(points[i].distance_to(points[i + 1]) / 1.1))
+		for k in steps:
+			var before := points[maxi(i - 1, 0)]
+			var after := points[mini(i + 2, points.size() - 1)]
+			line.append(points[i].cubic_interpolate(points[i + 1], before, after, k / float(steps)) if minf(points[i].y, before.y) < 1.0 and before.y < 1.0 else points[i].lerp(points[i + 1], k / float(steps)))
+	line.append(points[-1])
+	var verts := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	for i in line.size():
+		var along := (line[mini(i + 1, line.size() - 1)] - line[maxi(i - 1, 0)]) * Vector3(1, 0, 1)
+		var across := along.normalized().cross(Vector3.UP) * width * (0.5 + 0.05 * sin(i * 1.7))
+		var falls := line[i].y > 0.1 or line[maxi(i - 1, 0)].y > 0.1
+		if not falls:
+			var west := -across if across.x > 0.0 else across
+			_banks.append(line[i] + west)
+			_banks.append(line[i] - west)
+		for k in 5:
+			verts.append(line[i] + across * [-1.0, -0.82, 0.0, 0.82, 1.0][k])
+			colors.append(Color([0.9, 0.2, 0.0, 0.2, 0.9][k] if not falls else [1.0, 0.75, 0.9, 0.7, 1.0][k], 0, 0))
+			if i and k:
+				var n := i * 5 + k
+				indices.append_array([n - 6, n, n - 5, n - 6, n - 1, n])
+	_water(verts, colors, indices)
 
 
 func _flower_patch() -> ArrayMesh:
@@ -402,21 +481,27 @@ func _mushrooms() -> ArrayMesh:
 
 
 ## One group per part of the land, so the ones out of sight cost nothing.
-func _scatter(mesh: ArrayMesh, spots: Array[Vector3], smallest: float, biggest: float, wind: ShaderMaterial, shadows := true) -> void:
+func _scatter(mesh: ArrayMesh, spots: Array[Vector3], smallest: float, biggest: float, wind: ShaderMaterial, shadows := true, special: ArrayMesh = null, how_many := 0) -> void:
 	var groups := {}
-	for spot in spots:
-		var cell := Vector2i(floori(spot.x / PATCH), floori(spot.z / PATCH))
+	for i in spots.size():
+		var spot := spots[i]
+		# The first few may have a mesh of their own.
+		var cell := Vector3i(floori(spot.x / PATCH), floori(spot.z / PATCH), 1 if i < how_many else 0)
 		if not groups.has(cell):
 			groups[cell] = []
 		groups[cell].append(spot)
-	for group: Array in groups.values():
+	for cell: Vector3i in groups:
+		var group: Array = groups[cell]
 		var instance := MultiMeshInstance3D.new()
 		var multi := MultiMesh.new()
 		multi.transform_format = MultiMesh.TRANSFORM_3D
-		multi.mesh = mesh
+		multi.mesh = special if cell.z else mesh
 		multi.instance_count = group.size()
 		for i in group.size():
-			var basis := Basis(Vector3.UP, _random.randf() * TAU).scaled(Vector3.ONE * _random.randf_range(smallest, biggest))
+			# Its place decides, so a plant always looks the same.
+			var own := RandomNumberGenerator.new()
+			own.seed = hash(group[i])
+			var basis := Basis(Vector3.UP, own.randf() * TAU).scaled(Vector3.ONE * own.randf_range(smallest, biggest))
 			multi.set_instance_transform(i, Transform3D(basis, group[i]))
 		instance.multimesh = multi
 		instance.material_override = wind

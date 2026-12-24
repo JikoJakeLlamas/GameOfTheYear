@@ -98,6 +98,7 @@
     "kinds": {
       "sunny": { "name": "Sunny", "chance": 5, "growth": 1 },
       "cloudy": { "name": "Cloudy", "chance": 2, "growth": 1 },
+      "windy": { "name": "Windy", "chance": 2, "growth": 1 },
       "rain": { "name": "Rain", "chance": 3, "growth": 1.5 },
       "storm": { "name": "Storm", "chance": 1, "growth": 1.5 }
     }
@@ -200,8 +201,37 @@
     "bye": { "text": "Goodbye!", "move": "wave" }
   },
   "avatar": {
-    "skin": ["#f3cfae", "#d9a37a", "#b57a50", "#7c4d32"],
-    "hair": ["#2b1d17", "#6b3f22", "#c98a3c", "#8d8d96"],
-    "shirt": ["#e2574c", "#3f8fd2", "#4aa564", "#f0b63a"]
+    "body": ["man", "woman"],
+    "skin": ["#f3cfae", "#d9a37a", "#b57a50", "#7c4d32", "#fbe0c8", "#5a3524"],
+    "eyes": ["#5b3a22", "#2c1c14", "#3f7fb5", "#4c8a4a", "#8a8f98", "#8a5fb0"],
+    "freckles": ["no", "yes"],
+    "style": ["short", "ponytail", "bob", "swept", "curly", "long", "bun", "braids", "wavy", "none"],
+    "hair": ["#2b1d17", "#6b3f22", "#c98a3c", "#8d8d96", "#a8432a", "#ecd07a", "#d9688f", "#4a6fc4"],
+    "lips": ["none", "#c8324a", "#d9577f", "#e0795a", "#8c2b4a", "#a8563c"],
+    "shadow": ["none", "#b98ad0", "#e0a040", "#6fa8d8", "#d98aa0", "#7a5a48"],
+    "blush": ["none", "#f07a7a", "#e8895c", "#d9688f"],
+    "lashes": ["natural", "long"],
+    "outfit": ["overalls", "jeans", "shorts", "skirt", "hoodie", "dress"],
+    "print": ["plain", "stripes", "checks", "dots", "flowers"],
+    "shirt": ["#e2574c", "#3f8fd2", "#4aa564", "#f0b63a", "#8a63c8", "#e88ab0", "#f3ead8", "#3d4450"],
+    "pants": ["#3c5488", "#2c3440", "#7a5a3c", "#5f7a4a", "#8c3f3a", "#c9b48a"],
+    "shoes": ["boots", "sandals", "flats", "sneakers"],
+    "shoe_color": ["#8a5630", "#2e2a2a", "#c4402c", "#3f8fd2", "#e88ab0", "#f3ead8", "#4f7a52"],
+    "hat": ["none", "straw", "flower", "bow", "bandana", "cap"],
+    "extra": ["none", "mustache", "beard", "glasses", "scarf", "earrings"],
+    "accent": ["#c4402c", "#2f62ad", "#2f8f5b", "#f0c14b", "#7a4aa8", "#f3ead8"]
+  },
+  "dealDiscount": 0.3,
+  "wardrobePrices": {
+    "style": { "swept": 30, "curly": 40, "long": 50, "bun": 40, "braids": 60, "wavy": 70 },
+    "lips": { "#c8324a": 25, "#d9577f": 25, "#e0795a": 25, "#8c2b4a": 25, "#a8563c": 25 },
+    "shadow": { "#b98ad0": 25, "#e0a040": 25, "#6fa8d8": 25, "#d98aa0": 25, "#7a5a48": 25 },
+    "blush": { "#f07a7a": 20, "#e8895c": 20, "#d9688f": 20 },
+    "lashes": { "long": 45 },
+    "outfit": { "shorts": 60, "skirt": 90, "hoodie": 120, "dress": 150 },
+    "print": { "stripes": 30, "checks": 40, "dots": 50, "flowers": 70 },
+    "shoes": { "sandals": 30, "flats": 70, "sneakers": 90 },
+    "hat": { "flower": 35, "bow": 45, "bandana": 50, "cap": 60 },
+    "extra": { "glasses": 50, "scarf": 60, "earrings": 90 }
   }
 }

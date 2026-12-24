@@ -2,10 +2,10 @@ class_name CameraRig
 extends Camera3D
 ## Fixed high aerial view. Zoom only changes distance, never the angle.
 
-const PITCH := deg_to_rad(48.0)
-const BASE_DISTANCE := 21.0
+const PITCH := deg_to_rad(44.0)
+const BASE_DISTANCE := 39.0
 const MIN_ZOOM := 0.8
-const MAX_ZOOM := 1.3
+const MAX_ZOOM := 2.4  # close enough to enjoy new clothes
 
 var zoom := 1.0
 var target: Node3D
@@ -13,9 +13,9 @@ var _focus := Vector3.ZERO
 
 
 func _ready() -> void:
-	fov = 40.0
-	near = 1.0
-	far = 90.0
+	fov = 22.0  # a long lens from far away, so buildings stand straight up
+	near = 10.0
+	far = 95.0
 	rotation = Vector3(-PITCH, 0.0, 0.0)
 
 
@@ -35,4 +35,5 @@ func _process(delta: float) -> void:
 
 
 func _place() -> void:
-	position = _focus + Vector3(0.0, sin(PITCH), cos(PITCH)) * BASE_DISTANCE / zoom
+	near = 10.0 if zoom < 1.4 else 4.0
+	position = _focus + Vector3.UP * maxf(0.0, zoom - 1.3) * 0.7 + Vector3(0.0, sin(PITCH), cos(PITCH)) * BASE_DISTANCE / zoom

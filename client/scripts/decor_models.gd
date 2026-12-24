@@ -2,8 +2,8 @@ class_name DecorModels
 ## Meshes for the things players place on their farm. Each fits on one tile, centred on its origin.
 
 const PARTS: Array[String] = ["path", "fence", "rail", "flowers", "bush", "bench", "lamp", "scarecrow", "birdbath"]
-const WOOD := Color("#9a6637")
-const STONE := Color("#b3aca0")
+const WOOD := Color("#9a6637", MeshKit.WOODEN)
+const STONE := Color("#c2b9a8", MeshKit.STONY)
 const IRON := Color("#3c3a3d")
 
 
@@ -17,16 +17,16 @@ static func mesh(part: String) -> ArrayMesh:
 				var angle := i * 2.4
 				kit.leaf(Vector3(cos(angle) * 0.12 * sqrt(i), 0, sin(angle) * 0.13 * sqrt(i)), Vector3(0.03 * (i % 3 - 1), 0.08, 0.03), 0.04, Color("#6fae3a"))
 		"fence":
-			kit.box(Vector3(0, 0.42, 0), Vector3(0.15, 0.84, 0.15), Color("#f7efe2"))
-			kit.box(Vector3(0, 0.05, 0), Vector3(0.2, 0.1, 0.2), Color("#e2d6c2"))
-			kit.box(Vector3(0, 0.84, 0), Vector3(0.21, 0.05, 0.21), Color("#fffaf0"))
+			kit.box(Vector3(0, 0.42, 0), Vector3(0.15, 0.84, 0.15), Color("#f7efe2", MeshKit.WOODEN))
+			kit.box(Vector3(0, 0.05, 0), Vector3(0.2, 0.1, 0.2), Color("#e2d6c2", MeshKit.WOODEN))
+			kit.box(Vector3(0, 0.84, 0), Vector3(0.21, 0.05, 0.21), Color("#fffaf0", MeshKit.WOODEN))
 			kit.ball(Vector3(0, 0.92, 0), Vector3.ONE * 0.15, Color("#fffaf0"), 8)
 		"rail":
 			for y: float in [0.32, 0.62]:
-				kit.box(Vector3(0.25, y, 0), Vector3(0.5, 0.08, 0.05), Color("#efe4d2"))
+				kit.box(Vector3(0.25, y, 0), Vector3(0.5, 0.08, 0.05), Color("#efe4d2", MeshKit.WOODEN))
 			for x: float in [0.17, 0.34]:
-				kit.box(Vector3(x, 0.42, 0.03), Vector3(0.1, 0.66, 0.04), Color("#fbf5e9"))
-				kit.prism(Vector3(x, 0.79, 0.03), Vector3(0.1, 0.09, 0.04), Color("#fbf5e9"))
+				kit.box(Vector3(x, 0.42, 0.03), Vector3(0.1, 0.66, 0.04), Color("#fbf5e9", MeshKit.WOODEN))
+				kit.prism(Vector3(x, 0.79, 0.03), Vector3(0.1, 0.09, 0.04), Color("#fbf5e9", MeshKit.WOODEN))
 		"flowers":
 			for i in 9:
 				var angle := TAU * i / 9.0
@@ -39,7 +39,7 @@ static func mesh(part: String) -> ArrayMesh:
 		"bush":
 			for spot: Array in [[-0.2, 0.28, 0.05, 0.55], [0.2, 0.28, 0.08, 0.52], [0.0, 0.32, -0.16, 0.56], [0.0, 0.5, 0.02, 0.5]]:
 				var green := MeshKit.brighter(Color("#558f33"), spot[1] * 0.5)
-				kit.ball(Vector3(spot[0], spot[1], spot[2]), Vector3.ONE * spot[3], green.darkened(0.1), 8)
+				kit.ball(Vector3(spot[0], spot[1], spot[2]), Vector3.ONE * spot[3], Color(green, MeshKit.LEAFY), 8)
 				kit.leaves(Vector3(spot[0], spot[1], spot[2]), Vector3.ONE * spot[3], 18, 0.17, MeshKit.brighter(green, 0.12), -0.3)
 			for i in 9:
 				var angle := i * 2.4
@@ -61,12 +61,12 @@ static func mesh(part: String) -> ArrayMesh:
 		"scarecrow":
 			kit.box(Vector3(0, 0.6, 0), Vector3(0.09, 1.2, 0.09), WOOD)
 			kit.box(Vector3(0, 0.98, 0), Vector3(0.92, 0.08, 0.08), WOOD)
-			kit.box(Vector3(0, 0.84, 0), Vector3(0.42, 0.5, 0.24), Color("#3f7fc4"))
+			kit.box(Vector3(0, 0.84, 0), Vector3(0.42, 0.5, 0.24), Color("#3f7fc4", MeshKit.FUR))
 			for x: float in [-0.32, 0.32]:
-				kit.box(Vector3(x, 0.98, 0), Vector3(0.26, 0.18, 0.18), Color("#3f7fc4"))
+				kit.box(Vector3(x, 0.98, 0), Vector3(0.26, 0.18, 0.18), Color("#3f7fc4", MeshKit.FUR))
 				kit.ball(Vector3(x * 1.45, 0.98, 0), Vector3.ONE * 0.16, Color("#e8c46b"), 6)
 			kit.box(Vector3(0.08, 0.76, 0.13), Vector3(0.14, 0.14, 0.02), Color("#e2574c"))
-			kit.ball(Vector3(0, 1.3, 0), Vector3(0.36, 0.38, 0.34), Color("#ecd9a4"), 10)
+			kit.ball(Vector3(0, 1.3, 0), Vector3(0.36, 0.38, 0.34), Color("#ecd9a4", MeshKit.FUR), 10)
 			for x: float in [-0.07, 0.07]:
 				kit.ball(Vector3(x, 1.33, 0.16), Vector3.ONE * 0.05, Color("#222222"), 6)
 			for side: float in [-1.0, 1.0]:
@@ -80,9 +80,9 @@ static func mesh(part: String) -> ArrayMesh:
 				kit.leaf(Vector3(-0.16 + i * 0.04, 1.44, 0.1), Vector3((i - 4) * 0.018, -0.09, 0.08), 0.05, Color("#f0cd66"))
 			kit.ring(Vector3(0, 1.12, 0), 0.13, 0.035, Color("#e2574c"))
 			kit.tube(Vector3(0, 1.49, 0), 0.19, 0.18, 0.06, Color("#c4402c"))
-			kit.tube(Vector3(0, 1.45, 0), 0.36, 0.33, 0.03, Color("#b98a3c"))
-			kit.box(Vector3(0.1, 1.6, 0.13), Vector3(0.1, 0.1, 0.02), Color("#3f7fc4"), Vector3(-0.3, 0, 0.2))
-			kit.tube(Vector3(0, 1.57, 0), 0.18, 0.08, 0.22, Color("#b98a3c"))
+			kit.tube(Vector3(0, 1.45, 0), 0.36, 0.33, 0.03, Color("#b98a3c", MeshKit.FUR))
+			kit.box(Vector3(0.1, 1.6, 0.13), Vector3(0.1, 0.1, 0.02), Color("#3f7fc4", MeshKit.FUR), Vector3(-0.3, 0, 0.2))
+			kit.tube(Vector3(0, 1.57, 0), 0.18, 0.08, 0.22, Color("#b98a3c", MeshKit.FUR))
 		"birdbath":
 			kit.tube(Vector3(0, 0.08, 0), 0.32, 0.26, 0.16, STONE)
 			kit.tube(Vector3(0, 0.42, 0), 0.14, 0.11, 0.6, STONE.lightened(0.08))

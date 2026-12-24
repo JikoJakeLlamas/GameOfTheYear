@@ -40,5 +40,7 @@ func _patch(world: Rect2, color: Color, middle: Vector2, radius: float) -> void:
 	var circle := PackedVector2Array()
 	for i in 32:
 		circle.append(middle + Vector2.RIGHT.rotated(TAU * i / 32.0) * radius)
+	color.a = 1.0  # elsewhere it says what a thing is made of
 	for piece in Geometry2D.intersect_polygons(corners, circle):
-		draw_colored_polygon(piece, color)
+		if not Geometry2D.triangulate_polygon(piece).is_empty():  # a sliver at the rim cannot be drawn
+			draw_colored_polygon(piece, color)

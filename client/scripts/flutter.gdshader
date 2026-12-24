@@ -10,7 +10,7 @@ varying float glow;
 void vertex() {
 	float own = INSTANCE_CUSTOM.x * 40.0;
 	bool firefly = INSTANCE_CUSTOM.z > 0.5;
-	float awake = firefly ? night : (1.0 - night) * step(wind, 1.3); // butterflies hide from rain
+	float awake = firefly ? night : (1.0 - night) * step(wind, 0.12); // butterflies hide from rain and wind
 	float t = TIME * (firefly ? 0.35 : 0.6) + own;
 	vec3 at = vec3(sin(t) * 1.7 + sin(t * 2.3) * 0.5, 0.75 + 0.35 * sin(t * 1.7) + 0.08 * sin(t * 7.0), cos(t * 0.8) * 1.5 + cos(t * 1.9) * 0.4);
 	if (firefly) {

@@ -1,7 +1,7 @@
 extends RefCounted
 ## Things players make, eat or catch, and the weather. Only their icons are used, so these models are not part of the game.
 
-const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "leche_flan", "scarf", "sunny", "cloudy", "rain", "storm", "moon", "energy",
+const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "leche_flan", "scarf", "sunny", "cloudy", "windy", "rain", "storm", "moon", "energy",
 		"coffee", "pandesal", "halo_halo", "pancit", "adobo", "sinigang",
 		"grilled_fish", "okoy", "bait", "tilapia", "bangus", "hito", "hipon", "golden_fish", "fish",
 		"calamansi", "banana", "coconut", "mango", "calamansi_juice", "banana_cue", "buko_pie", "mango_shake"]
@@ -72,6 +72,15 @@ static func mesh(part: String) -> ArrayMesh:
 		"cloudy":
 			kit.ball(Vector3(0.24, 0.7, -0.4), Vector3.ONE * 0.5, Color("#ffd23c"), 16)
 			_cloud(kit, 0.42, Color("#f3f6fa"))
+		"windy":
+			for line: Array in [[0.72, 0.9, 0.0, 0.17], [0.46, 1.15, 0.12, 0.2], [0.2, 0.75, -0.1, 0.0]]:
+				var long: float = line[1]
+				kit.capsule(Vector3(line[2] - 0.08, line[0], 0), 0.075, long, Color("#6fc3ee"), Vector3(0, 0, PI / 2.0), 10)
+				if line[3] > 0.0:
+					for i in 9:
+						var angle := -PI / 2.0 + i * 0.5
+						kit.ball(Vector3(line[2] - 0.08 + long / 2.0 + cos(angle) * line[3], line[0] + line[3] + sin(angle) * line[3], 0), Vector3.ONE * 0.15, Color("#6fc3ee"), 8)
+			kit.leaf(Vector3(-0.35, 0.5, 0.2), Vector3(0.3, 0.16, 0), 0.2, Color("#79c043"))
 		"energy":
 			var lean := Vector3(0, 0, -0.5)
 			kit.box(Vector3(0.1, 0.72, 0), Vector3(0.26, 0.55, 0.12), Color("#ffd23c"), lean)

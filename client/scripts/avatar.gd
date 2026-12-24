@@ -1,15 +1,40 @@
 class_name Avatar
 extends Node3D
-## Placeholder adult character built from primitives.
+## A person: one skin over a small skeleton. The parts are sculpted by tools/art/make_people.gd.
 
 const WALK := 4.5
+## Parts of a person, each with its own color in the palette.
+enum {SKIN, FACE, HAIR, BROW, SHIRT, TRIM, PANTS, SEAM, THREAD, METAL, SHOE, SOLE, WHITE, DARK, STRAW, ACCENT, LEAF, PARTS}
+enum {HIPS, SPINE, HEAD, ARM_L, FOREARM_L, ARM_R, FOREARM_R, THIGH_L, SHIN_L, THIGH_R, SHIN_R}
+## Where each bone turns, and the bone it hangs from. Left is +x.
+const JOINTS: Array = [
+	[Vector3(0, 0.84, 0), -1], [Vector3(0, 0.95, 0), HIPS], [Vector3(0, 1.36, -0.005), SPINE],
+	[Vector3(0.152, 1.222, -0.005), SPINE], [Vector3(0.235, 1.0, -0.012), ARM_L], [Vector3(-0.152, 1.222, -0.005), SPINE], [Vector3(-0.235, 1.0, -0.012), ARM_R],
+	[Vector3(0.078, 0.8, 0), HIPS], [Vector3(0.087, 0.44, 0.008), THIGH_L], [Vector3(-0.078, 0.8, 0), HIPS], [Vector3(-0.087, 0.44, 0.008), THIGH_R],
+]
+const ARM_REST := 0.35  # how far from hanging straight down the arms were sculpted
+const FACE_AREA := Rect2(-0.17, 1.36, 0.34, 0.34)  # what the pictures in face_*.res cover
+## What a part looks like up close, for person.gdshader. The prints are for shirts.
+enum Stuff {PLAIN, SKIN, FACE, HAIR, CLOTH, STRIPES, CHECKS, DOTS, FLOWERS, DENIM, LEATHER, STRAW, METAL}
+## Used for whatever a look leaves out, as in farms made before there was a choice.
+const USUAL := {
+	"body": "man", "eyes": "#5b3a22", "style": "short", "outfit": "overalls", "print": "plain", "pants": "#3c5488", "shoes": "boots", "shoe_color": "#8a5630",
+	"lips": "none", "shadow": "none", "blush": "none", "lashes": "natural", "freckles": "no", "hat": "none", "extra": "none", "accent": "#c4402c",
+}
 
 var speed := WALK
-var _limbs: Array[Node3D] = []
+var chin_up := 0.34  # the camera looks down on everyone, so they look up a little
+var raise_l := 0.0  # emotes lift the arms: 0 hangs down, PI points up
+var raise_r := 0.0
+var _arms_out := 0.1  # how far the arms hang from the body
+var _bones: Skeleton3D
+var _face: ShaderMaterial
+var _blink := randf_range(1.0, 4.0)  # seconds until the eyes close
 var _path: PackedVector3Array = []
 var _phase := 0.0
+var _stride := 0.0  # 0 standing, 1 walking
+var _clock := randf() * 60.0
 var _steering := false
-var _lift: Node3D  # holds the model, so emotes never move the character itself
 var _speech: Label3D
 var _emote: Tween
 
@@ -17,78 +42,98 @@ signal arrived
 
 
 func dress(look: Dictionary) -> void:
-	for child in get_children():
-		child.queue_free()
-	_limbs.clear()
-	_lift = Node3D.new()
-	add_child(_lift)
+	if _emote:
+		_emote.kill()
+		raise_l = 0.0
+		raise_r = 0.0
+	if _bones:
+		_bones.free()
+	look = look.merged(USUAL)
+	_arms_out = 0.26 if look["outfit"] in ["dress", "skirt"] else 0.15
+	_bones = Skeleton3D.new()
+	for i in JOINTS.size():
+		var joint: Array = JOINTS[i]
+		_bones.add_bone(str(i))
+		_bones.set_bone_parent(i, joint[1])
+		_bones.set_bone_rest(i, Transform3D(Basis.IDENTITY, joint[0] - (JOINTS[joint[1]][0] if joint[1] >= 0 else Vector3.ZERO)))
+	_bones.reset_bone_poses()
+	add_child(_bones)
+	var material := _material(look)
+	_face = material
+	var skin := _bones.create_skin_from_rest_transforms()
+	for part in _parts(look):
+		var model := MeshInstance3D.new()
+		model.mesh = load("res://art/people/%s.res" % part)
+		model.material_override = material
+		model.skin = skin
+		if part in ["wear_straw", "wear_cap"]:
+			model.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # or the face is always dark
+		_bones.add_child(model)
+		model.skeleton = NodePath("..")
+	_pose()
+
+
+## The files this look is made of.
+static func _parts(look: Dictionary) -> PackedStringArray:
+	var parts := PackedStringArray(["%s_%s" % [look["body"], look["outfit"]], "head_" + look["body"], "shoes_" + look["shoes"]])
+	if look["style"] != "none":
+		parts.append("hair_%s%s" % [look["style"], "_hat" if look["hat"] in ["straw", "cap", "bandana"] else ""])
+	for item: String in [look["hat"], look["extra"]]:
+		if item != "none":
+			parts.append("wear_" + item)
+	return parts
+
+
+static var _faces := {}
+
+static func _masks(body: String) -> Texture2DArray:
+	if not _faces.has(body):
+		var all: Image = load("res://art/people/face_%s.res" % body)
+		var layers: Array[Image] = []
+		for i in 3:
+			layers.append(all.get_region(Rect2i(0, all.get_width() * i, all.get_width(), all.get_width())))
+			layers[i].generate_mipmaps()
+		_faces[body] = Texture2DArray.new()
+		_faces[body].create_from_images(layers)
+	return _faces[body]
+
+
+static func _material(look: Dictionary) -> ShaderMaterial:
 	var skin := Color(look["skin"])
 	var hair := Color(look["hair"])
 	var shirt := Color(look["shirt"])
-	var jeans := Color("#3c5488")
-	var boots := Color("#6b4226")
-	var body := MeshKit.new()
-	# Shirt with a collar, under dungarees with straps, a pocket and brass buttons.
-	body.ball(Vector3(0, 1.1, 0), Vector3(0.46, 0.5, 0.31), shirt, 12)
-	body.tube(Vector3(0, 0.97, 0), 0.2, 0.2, 0.26, shirt)
-	body.tube(Vector3(0, 0.82, 0), 0.19, 0.215, 0.26, jeans)
-	body.box(Vector3(0, 1.03, 0.115), Vector3(0.27, 0.26, 0.1), jeans)
-	body.box(Vector3(0, 1.04, 0.17), Vector3(0.14, 0.11, 0.02), jeans.lightened(0.14))
-	for side: float in [-1.0, 1.0]:
-		body.box(Vector3(side * 0.12, 1.24, 0.09), Vector3(0.055, 0.2, 0.05), jeans, Vector3(-0.5, 0, 0))
-		body.box(Vector3(side * 0.1, 1.14, -0.135), Vector3(0.055, 0.38, 0.05), jeans, Vector3(0.2, 0, side * 0.15))
-		body.ball(Vector3(side * 0.11, 1.14, 0.17), Vector3.ONE * 0.045, Color("#f0c14b"), 6)
-		body.box(Vector3(side * 0.06, 1.31, 0.09), Vector3(0.12, 0.05, 0.08), shirt.lightened(0.25), Vector3(0.3, 0, side * -0.5))
-	body.tube(Vector3(0, 1.35, 0), 0.075, 0.07, 0.12, skin.darkened(0.08))
-	# Head: ears, eyes that shine, brows, a nose, rosy cheeks and a smile.
-	body.ball(Vector3(0, 1.55, 0), Vector3(0.38, 0.39, 0.36), skin, 14)
-	for side: float in [-1.0, 1.0]:
-		body.ball(Vector3(side * 0.19, 1.53, 0), Vector3(0.07, 0.1, 0.07), skin.darkened(0.05), 7)
-		body.ball(Vector3(side * 0.075, 1.555, 0.162), Vector3(0.062, 0.085, 0.04), Color("#2a211d"), 8)
-		body.ball(Vector3(side * 0.075 + 0.012, 1.578, 0.18), Vector3.ONE * 0.022, Color.WHITE, 5)
-		body.box(Vector3(side * 0.08, 1.632, 0.165), Vector3(0.07, 0.016, 0.02), hair.darkened(0.2), Vector3(0, 0, side * 0.08))
-		body.ball(Vector3(side * 0.12, 1.49, 0.145), Vector3(0.075, 0.05, 0.03), skin.lerp(Color("#f0665a"), 0.4), 7)
-		body.box(Vector3(side * 0.022, 1.452, 0.165), Vector3(0.05, 0.016, 0.02), Color("#8f3b33"), Vector3(0, 0, side * 0.35))
-	body.ball(Vector3(0, 1.515, 0.185), Vector3(0.05, 0.045, 0.05), skin.darkened(0.07), 7)
-	body.ball(Vector3(0, 1.62, -0.045), Vector3(0.42, 0.34, 0.37), hair, 12)
-	body.ball(Vector3(0, 1.5, -0.11), Vector3(0.36, 0.3, 0.24), hair.darkened(0.08), 9)
-	for i in 5:
-		body.ball(Vector3(-0.13 + i * 0.065, 1.715 - 0.012 * absf(i - 2.0), 0.125 - 0.012 * absf(i - 2.0)), Vector3(0.11, 0.09, 0.09), hair.lightened(0.05 * (i % 2)), 6)
-	if look.get("hat", true):
-		var straw := Color("#ecc970")
-		body.tube(Vector3(0, 1.72, 0), 0.37, 0.34, 0.035, straw, Vector3.ZERO, 18)
-		body.ring(Vector3(0, 1.722, 0), 0.36, 0.022, straw.darkened(0.14), Vector3.ZERO, 18)
-		body.ring(Vector3(0, 1.74, 0), 0.27, 0.008, straw.darkened(0.12), Vector3.ZERO, 16)
-		body.tube(Vector3(0, 1.81, 0), 0.205, 0.17, 0.17, straw, Vector3.ZERO, 14)
-		body.ball(Vector3(0, 1.89, 0), Vector3(0.34, 0.09, 0.34), straw.lightened(0.06), 12)
-		body.tube(Vector3(0, 1.765, 0), 0.212, 0.207, 0.055, Color("#c4402c"), Vector3.ZERO, 14)
-		body.ball(Vector3(0.19, 1.785, 0.1), Vector3.ONE * 0.09, Color("#fff3f7"), 6)
-		body.ball(Vector3(0.215, 1.79, 0.115), Vector3.ONE * 0.045, Color("#ffc84a"), 5)
-	else:
-		body.ball(Vector3(0.05, 1.77, 0.01), Vector3(0.3, 0.12, 0.28), hair.lightened(0.07), 9)
-	_lift.add_child(body.node())
-	for side: float in [-1.0, 1.0]:
-		_add_limb(Vector3(side * 0.105, 0.74, 0), MeshKit.new()
-			.capsule(Vector3(0, -0.26, 0), 0.093, 0.56, jeans)
-			.tube(Vector3(0, -0.47, 0), 0.105, 0.105, 0.07, jeans.lightened(0.2))
-			.tube(Vector3(0, -0.57, 0), 0.085, 0.09, 0.18, boots)
-			.ball(Vector3(0, -0.655, 0.045), Vector3(0.18, 0.13, 0.29), boots, 9)
-			.box(Vector3(0, -0.715, 0.045), Vector3(0.175, 0.035, 0.285), boots.darkened(0.4)))
-	for side: float in [1.0, -1.0]:
-		_add_limb(Vector3(side * 0.25, 1.24, 0), MeshKit.new()
-			.ball(Vector3(0, -0.02, 0), Vector3(0.17, 0.17, 0.17), shirt, 8)
-			.capsule(Vector3(side * 0.015, -0.12, 0), 0.074, 0.28, shirt)
-			.tube(Vector3(side * 0.02, -0.235, 0), 0.082, 0.082, 0.045, shirt.lightened(0.2))
-			.capsule(Vector3(side * 0.02, -0.34, 0), 0.053, 0.24, skin)
-			.ball(Vector3(side * 0.02, -0.47, 0.01), Vector3(0.115, 0.13, 0.125), skin, 8)
-			.ball(Vector3(side * -0.035, -0.45, 0.045), Vector3(0.045, 0.08, 0.05), skin, 5))
-
-
-func _add_limb(at: Vector3, kit: MeshKit) -> void:
-	var limb := kit.node()
-	limb.position = at
-	_lift.add_child(limb)
-	_limbs.append(limb)
+	var pants := Color(look["pants"])
+	var shoe := Color(look["shoe_color"])
+	var bare_pants: bool = look["outfit"] in ["overalls", "jeans", "hoodie"]
+	var print: int = {"plain": Stuff.CLOTH, "stripes": Stuff.STRIPES, "checks": Stuff.CHECKS, "dots": Stuff.DOTS, "flowers": Stuff.FLOWERS}[look["print"]]
+	var colors := {
+		SKIN: [skin, Stuff.SKIN], FACE: [skin, Stuff.FACE], HAIR: [hair, Stuff.HAIR], BROW: [hair.darkened(0.2), Stuff.HAIR],
+		SHIRT: [shirt, print], TRIM: [shirt.lerp(Color.WHITE, 0.35) if shirt.get_luminance() < 0.6 else shirt.darkened(0.14), Stuff.CLOTH],
+		PANTS: [pants, Stuff.DENIM if bare_pants else Stuff.CLOTH], SEAM: [pants.lightened(0.13), Stuff.DENIM if bare_pants else Stuff.CLOTH],
+		THREAD: [Color("#e9bf78"), Stuff.PLAIN], METAL: [Color("#f3c64f"), Stuff.METAL],
+		SHOE: [shoe, Stuff.LEATHER], SOLE: [shoe.darkened(0.45), Stuff.LEATHER], WHITE: [Color("#fbf6ec"), Stuff.PLAIN], DARK: [Color("#2a2322"), Stuff.LEATHER],
+		STRAW: [Color("#f0d080"), Stuff.STRAW], ACCENT: [Color(look["accent"]), Stuff.CLOTH], LEAF: [Color("#4f9a4a"), Stuff.PLAIN],
+	}
+	var palette := PackedVector4Array()
+	for part in PARTS:
+		var color: Color = colors[part][0]
+		palette.append(Vector4(color.r, color.g, color.b, colors[part][1]))
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://scripts/person.gdshader")
+	material.set_shader_parameter("detail", preload("res://art/detail.png"))
+	material.set_shader_parameter("face", _masks(look["body"]))
+	material.set_shader_parameter("palette", palette)
+	material.set_shader_parameter("print_color", shirt.lerp(Color.WHITE, 0.72) if shirt.get_luminance() < 0.62 else shirt.lerp(Color(look["accent"]), 0.75))
+	material.set_shader_parameter("gown", look["outfit"] == "dress")
+	material.set_shader_parameter("iris", Color(look["eyes"]))
+	# Without make-up lips and cheeks only have a little more color than the skin.
+	var natural := skin.lerp(Color("#c2474a"), 0.34 if look["body"] == "woman" else 0.2)
+	material.set_shader_parameter("lips", natural if look["lips"] == "none" else Color(look["lips"]))
+	material.set_shader_parameter("blush", Color(skin.lerp(Color("#f0604f"), 0.5), 0.32) if look["blush"] == "none" else Color(Color(look["blush"]), 0.62))
+	material.set_shader_parameter("shadow", Color(skin, 0.0) if look["shadow"] == "none" else Color(Color(look["shadow"]), 0.8))
+	material.set_shader_parameter("glam", 1.0 if look["lashes"] == "long" else 0.0)
+	material.set_shader_parameter("freckles", 0.6 if look["freckles"] == "yes" else 0.0)
+	return material
 
 
 ## Replaces any current walk. `arrived` is emitted only when a walk reaches its end.
@@ -112,13 +157,24 @@ func steer(direction: Vector2, delta: float, can_stand: Callable) -> void:
 
 
 func _process(delta: float) -> void:
-	if _steering:
-		_steering = false
-		_swing(delta)
-		return
+	_clock += delta
+	var before := position
+	_walk(delta)
+	_stride = move_toward(_stride, 1.0 if _steering or position != before else 0.0, delta * 7.0)
+	_steering = false
+	if _stride > 0.0:
+		_phase += delta * 2.3 * clampf(speed, 1.2, 5.0)
+	if _bones:
+		_pose()
+		_blink -= delta
+		if _blink < 0.14:
+			_face.set_shader_parameter("open", clampf(absf(_blink - 0.07) / 0.07, 0.0, 1.0))
+			if _blink <= 0.0:
+				_blink = randf_range(2.0, 5.5)
+
+
+func _walk(delta: float) -> void:
 	if _path.is_empty():
-		for limb in _limbs:
-			limb.rotation.x = lerpf(limb.rotation.x, 0.0, minf(1.0, 12.0 * delta))
 		return
 	var step := speed * delta
 	while step > 0.0 and not _path.is_empty():
@@ -131,15 +187,31 @@ func _process(delta: float) -> void:
 			position += to.normalized() * step
 			rotation.y = lerp_angle(rotation.y, atan2(to.x, to.z), minf(1.0, 14.0 * delta))
 			step = 0.0
-	_swing(delta)
 	if _path.is_empty():
 		arrived.emit()
 
 
-func _swing(delta: float) -> void:
-	_phase += delta * 11.0
-	for i in _limbs.size():
-		_limbs[i].rotation.x = sin(_phase) * 0.6 * (1.0 if i % 2 == 0 else -1.0)
+func _pose() -> void:
+	var swing := sin(_phase) * _stride
+	var breath := sin(_clock * 1.9) * (1.0 - _stride)
+	var brisk := clampf(speed / WALK, 0.5, 1.0)
+	_bones.set_bone_pose_position(HIPS, JOINTS[HIPS][0] + Vector3(0, absf(cos(_phase)) * 0.035 * _stride * brisk - 0.022 * _stride, 0))
+	_turn(HIPS, Vector3(0, -swing * 0.12, sin(_clock * 0.6) * 0.012 * (1.0 - _stride)))
+	_turn(SPINE, Vector3(0.05 * _stride + breath * 0.012, swing * 0.22, 0))
+	_turn(HEAD, Vector3(-chin_up - 0.03 * _stride - breath * 0.012, -swing * 0.1 + sin(_clock * 0.45) * 0.16 * (1.0 - _stride), 0))
+	for left: bool in [true, false]:
+		var side := 1.0 if left else -1.0
+		var ahead := swing * side * brisk  # this leg back, this arm forward
+		_turn(THIGH_L if left else THIGH_R, Vector3(ahead * 0.62 - 0.06 * _stride, 0, 0))
+		_turn(SHIN_L if left else SHIN_R, Vector3((0.12 + 0.95 * maxf(0.0, -cos(_phase) * side)) * _stride * brisk, 0, 0))
+		var raised := raise_l if left else raise_r
+		var down := 1.0 - minf(raised, 1.0)
+		_turn(ARM_L if left else ARM_R, Vector3(-ahead * 0.6 * down, 0, side * (raised + (_arms_out + breath * 0.012) * down - ARM_REST)))
+		_turn(FOREARM_L if left else FOREARM_R, Vector3(-(0.16 + 0.42 * _stride) * down, 0, side * 0.3 * (1.0 - down) * (1.0 + sin(_clock * 9.0) * 0.8)))
+
+
+func _turn(bone: int, angles: Vector3) -> void:
+	_bones.set_bone_pose_rotation(bone, Quaternion.from_euler(angles))
 
 
 ## Player's name over the head.
@@ -162,38 +234,30 @@ func say(text: String) -> void:
 func emote(move: String) -> void:
 	if _emote:
 		_emote.kill()
-	var arms: Array[Node3D] = [_limbs[2], _limbs[3]]
-	for arm in arms:
-		arm.rotation.z = 0.0
-	_lift.position.y = 0.0
-	_lift.rotation.y = 0.0
+	raise_l = 0.0
+	raise_r = 0.0
+	_bones.position.y = 0.0
+	_bones.rotation.y = 0.0
 	_emote = create_tween()
 	match move:
 		"wave":
-			for i in 3:
-				_emote.tween_property(arms[0], "rotation:z", 2.9, 0.18)
-				_emote.tween_property(arms[0], "rotation:z", 2.2, 0.18)
+			_emote.tween_property(self, "raise_l", 2.5, 0.25).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+			_emote.tween_interval(1.3)
 		"jump":
 			for i in 3:
-				_emote.tween_property(_lift, "position:y", 0.55, 0.16).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
-				_emote.parallel().tween_property(arms[0], "rotation:z", 2.6, 0.16)
-				_emote.parallel().tween_property(arms[1], "rotation:z", -2.6, 0.16)
-				_emote.tween_property(_lift, "position:y", 0.0, 0.16).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+				_emote.tween_property(_bones, "position:y", 0.5, 0.16).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+				_emote.parallel().tween_property(self, "raise_l", 2.5, 0.16)
+				_emote.parallel().tween_property(self, "raise_r", 2.5, 0.16)
+				_emote.tween_property(_bones, "position:y", 0.0, 0.16).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 		"dance":
 			for i in 4:
-				var side := 1.0 if i % 2 == 0 else -1.0
-				_emote.tween_property(_lift, "rotation:y", (i + 1) * PI, 0.4)
-				_emote.parallel().tween_property(arms[0], "rotation:z", 1.6 + side * 0.9, 0.4)
-				_emote.parallel().tween_property(arms[1], "rotation:z", -1.6 + side * 0.9, 0.4)
-	_emote.tween_property(arms[0], "rotation:z", 0.0, 0.2)
-	_emote.parallel().tween_property(arms[1], "rotation:z", 0.0, 0.2)
-	_emote.tween_callback(func() -> void: _lift.rotation.y = 0.0)
-
-
-## Fewer shadows, for characters that can be there by the dozen.
-func lighten() -> void:
-	for limb: MeshInstance3D in _limbs:
-		limb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				var high := 2.4 if i % 2 == 0 else 1.0
+				_emote.tween_property(_bones, "rotation:y", (i + 1) * PI, 0.4)
+				_emote.parallel().tween_property(self, "raise_l", high, 0.4)
+				_emote.parallel().tween_property(self, "raise_r", 3.4 - high, 0.4)
+	_emote.tween_property(self, "raise_l", 0.0, 0.25)
+	_emote.parallel().tween_property(self, "raise_r", 0.0, 0.25)
+	_emote.tween_callback(func() -> void: _bones.rotation.y = 0.0)
 
 
 func _floating(text: String, height: float, font_size: int, color: Color) -> Label3D:

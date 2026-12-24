@@ -2,9 +2,22 @@ class_name MeshKit
 extends RefCounted
 ## Merges coloured primitives into one mesh, so each placeholder model costs one draw call.
 
+## What a color is made of, in its alpha. See surface.gdshaderinc.
+const LEAFY := 0.75
+const STONY := 0.5
+# With details for looking up close.
+const SMALL_LEAVES := 0.82
+const TILED := 0.92
+const PLASTERED := 0.2
+const BARK := 0.15
+const FUR := 0.62  # also cloth and hair
+const SCUFFED := 0.44
+const PLAID := 0.48
+const CLOTH := 0.54
+const WOODEN := 0.3  # box() turns the grain along the longest side
+
 static var _material: ShaderMaterial
 static var _pool: PlaneMesh
-static var _grain: ImageTexture
 static var _box_sides := PackedInt32Array()  # the triangles of every box with soft edges
 static var _box_signs: Array[Vector3] = []
 static var _shapes := {}  # what a shape is made of -> its arrays, so each one is worked out once
@@ -19,6 +32,8 @@ var _indices := PackedInt32Array()
 func box(center: Vector3, size: Vector3, color: Color, rotation := Vector3.ZERO) -> MeshKit:
 	if _box_signs.is_empty():
 		_plan_box()
+	if is_equal_approx(color.a, WOODEN):
+		color.a = [0.35, 0.3, 0.25][size.max_axis_index()]
 	var half := size / 2.0
 	var soft := minf(0.045, minf(size.x, minf(size.y, size.z)) * 0.28)
 	var inner := half - Vector3.ONE * soft
@@ -157,9 +172,46 @@ func leaves(middle: Vector3, size: Vector3, count: int, length: float, color: Co
 	return self
 
 
+## A crown of leaves: round clumps, dark and cool below, bright and warm on top.
+func crown(middle: Vector3, size: Vector3, leaf: Color, clumps := 6, detail := 8, small := false) -> MeshKit:
+	var made_of := SMALL_LEAVES if small else LEAFY
+	var more := 3 if small else 1
+	var length := size.x * (0.052 if small else 0.075)
+	var is_green := leaf.h > 0.15 and leaf.h < 0.45
+	var shade := Color(leaf.lerp(Color("#173f36") if is_green else Color("#a8326f"), 0.45), made_of)
+	var sun := Color(brighter(leaf, 0.3), made_of)
+	sun.h = lerpf(sun.h, 0.2, 0.18) if is_green else sun.h
+	ball(middle - Vector3(0, size.y * 0.08, 0), size * Vector3(0.84, 0.8, 0.84), shade, detail)
+	for i in clumps:
+		var angle := TAU * i / clumps + 0.4
+		var at := middle + Vector3(cos(angle) * size.x * 0.27, size.y * (-0.1 + 0.1 * (i % 2)), sin(angle) * size.z * 0.27)
+		ball(at, size * Vector3(0.52, 0.56, 0.52), Color(leaf.lerp(shade, 0.25 * (i % 2)), made_of), detail)
+		leaves(at, size * Vector3(0.52, 0.56, 0.52), 9 * more, length, leaf, -0.2)
+		if small:
+			# Light and dark leaves in between.
+			leaves(at, size * Vector3(0.53, 0.57, 0.53), 17, length * 1.1, brighter(leaf, 0.28), -0.1)
+			leaves(at, size * Vector3(0.52, 0.56, 0.52), 22, length, brighter(leaf, -0.25), -0.5)
+	for i in 3:
+		var angle := TAU * i / 3.0
+		ball(middle + Vector3(cos(angle) * size.x * 0.15, size.y * 0.25, sin(angle) * size.z * 0.15), size * Vector3(0.46, 0.44, 0.46), sun, detail)
+	if small:
+		leaves(middle + Vector3(0, size.y * 0.24, 0), size * Vector3(0.69, 0.51, 0.69), 47, length, leaf, 0.0)
+	return leaves(middle + Vector3(0, size.y * 0.24, 0), size * Vector3(0.68, 0.5, 0.68), 26 * more, length, brighter(leaf, 0.25), 0.0)
+
+
+## Makes everything added since `first` bigger, as seen from `from`.
+func swell(first: int, from: Vector3, by: float) -> void:
+	for i in range(first, _verts.size()):
+		_verts[i] = from + (_verts[i] - from) * by
+
+
+func size_now() -> int:
+	return _verts.size()
+
+
 ## Lighter without turning gray, or darker below zero.
 static func brighter(color: Color, amount: float) -> Color:
-	return Color.from_hsv(color.h, color.s, clampf(color.v * (1.0 + amount), 0.0, 1.0))
+	return Color.from_hsv(color.h, color.s, clampf(color.v * (1.0 + amount), 0.0, 1.0), color.a)
 
 func prism(center: Vector3, size: Vector3, color: Color, rotation := Vector3.ZERO) -> MeshKit:
 	return _put(_shape(["prism", size], func() -> PrimitiveMesh:
@@ -191,6 +243,7 @@ func wall(origin: Vector3, points: PackedVector2Array, color: Color, yaw := 0.0)
 func roof(origin: Vector3, width: float, height: float, depth: float, color: Color, gable: Color, yaw := 0.0) -> MeshKit:
 	var half := width / 2.0
 	var trim := gable.lightened(0.25)
+	color.a = TILED
 	wall(origin + Vector3(0, 0, depth / 2.0 - 0.25).rotated(Vector3.UP, yaw),
 			[Vector2(-half, 0), Vector2(half, 0), Vector2(0, height)], gable, yaw)
 	for side: float in [-1.0, 1.0]:
@@ -218,7 +271,12 @@ func _shingles(origin: Vector3, top: Vector2, low: Vector2, depth: float, color:
 	for row in rows:
 		for column in columns + (row % 2):
 			var z := -depth / 2.0 + 0.05 + (column + (0.0 if row % 2 else 0.5)) * wide
-			var tint := color.darkened(0.16 * fposmod(sin(row * 12.9 + column * 78.2) * 437.5, 1.0))
+			var own := fposmod(sin(row * 12.9 + column * 78.2) * 437.5, 1.0)
+			var tint := color.darkened(0.16 * own)
+			if is_equal_approx(color.a, TILED):
+				# No two old tiles have the same color.
+				tint = brighter(color, 0.08 - 0.32 * own)
+				tint.h = fposmod(tint.h + 0.02 * (fposmod(own * 7.3, 1.0) - 0.5), 1.0)
 			var first := _verts.size()
 			for p: Vector2 in [Vector2(-0.49, -0.1), Vector2(0.49, -0.1), Vector2(0.49, 0.8), Vector2(0.25, 1.12), Vector2(-0.25, 1.12), Vector2(-0.49, 0.8)]:
 				var at := top + down * long * (row + p.y) + out * (0.08 + 0.07 * p.y)
@@ -276,12 +334,23 @@ func build() -> ArrayMesh:
 	arrays[Mesh.ARRAY_INDEX] = _indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	if _material == null:
-		_material = ShaderMaterial.new()
-		_material.shader = preload("res://scripts/kit.gdshader")
-		_material.set_shader_parameter("grain", grain())
-	mesh.surface_set_material(0, _material)
+	mesh.surface_set_material(0, material())
 	return mesh
+
+
+## An animal, or a part of one, made by tools/art/make_animals.gd.
+static func sculpted(called: String) -> MeshInstance3D:
+	var model := MeshInstance3D.new()
+	model.mesh = load("res://art/animals/%s.res" % called)
+	model.material_override = material()
+	return model
+
+
+## What everything is drawn with.
+static func material() -> ShaderMaterial:
+	if _material == null:
+		_material = shaded(preload("res://scripts/kit.gdshader"))
+	return _material
 
 
 ## A part that turns around `pivot`. Shapes are still placed in the whole model's coordinates.
@@ -309,24 +378,11 @@ static func light_pool() -> PlaneMesh:
 	return _pool
 
 
-## Soft noise that repeats without seams. One small picture gives every surface its texture.
-static func grain() -> ImageTexture:
-	if _grain == null:
-		var noise := FastNoiseLite.new()
-		noise.seed = 4
-		noise.frequency = 0.05
-		noise.fractal_octaves = 4
-		var image := noise.get_seamless_image(128, 128)
-		image.convert(Image.FORMAT_L8)
-		image.generate_mipmaps()
-		_grain = ImageTexture.create_from_image(image)
-	return _grain
-
-
 static func shaded(shader: Shader) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = shader
-	material.set_shader_parameter("grain", grain())
+	material.set_shader_parameter("surface", preload("res://art/surface.png"))
+	material.set_shader_parameter("detail", preload("res://art/detail.png"))
 	return material
 
 
@@ -334,7 +390,8 @@ static func shaded(shader: Shader) -> ShaderMaterial:
 static func windy(strength: float, stiff_height: float) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://scripts/sway.gdshader")
-	material.set_shader_parameter("grain", grain())
+	material.set_shader_parameter("surface", preload("res://art/surface.png"))
+	material.set_shader_parameter("detail", preload("res://art/detail.png"))
 	material.set_shader_parameter("strength", strength)
 	material.set_shader_parameter("stiff_height", stiff_height)
 	return material

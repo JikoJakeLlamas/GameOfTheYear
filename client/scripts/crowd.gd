@@ -197,7 +197,6 @@ func _add(info: Dictionary) -> void:
 	_remove(id)
 	var person := Avatar.new()
 	person.dress(info["avatar"])
-	person.lighten()
 	person.tag(info["name"])
 	person.set_meta("player_name", info["name"])
 	person.position = Vector3(info["x"], 0, info["z"])

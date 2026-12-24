@@ -74,6 +74,7 @@ var _toast_tween: Tween
 var _redraw_modal := Callable()
 var _update_modal := Callable()  # runs every second while a panel shows a countdown
 var _state: Dictionary
+var _in_shop := false  # the look panel was opened at the Clothing Shop
 var _catalog: Dictionary
 
 
@@ -181,14 +182,14 @@ func _process(_delta: float) -> void:
 
 
 func show_state(state: Dictionary, catalog: Dictionary) -> void:
-	var first := _state.is_empty()
+	var new_look: bool = _state.is_empty() or _state["avatar"] != state["avatar"]
 	_state = state
 	_catalog = catalog
 	_play.visible = true
 	_name.text = state["name"]
 	_guest_note.visible = state["account"].is_empty()
 	_coins.text = _number(int(state["coins"]))
-	if first:
+	if new_look:
 		_draw_portrait(state["avatar"])
 	_draw_hotbar()
 	_draw_build_bar()
@@ -323,6 +324,7 @@ func open_account() -> void:
 		box.add_child(_label("Your farm is saved. To open it on another phone,\nsign in there the same way.", 19))
 		for provider: String in account:
 			box.add_child(_label("%s: %s" % [provider.capitalize(), account[provider]], 19))
+	box.add_child(_button("EditLook", "Edit look", func() -> void: open_look.call_deferred(), GREEN))
 	_sign_in_buttons(box, account, open_account)
 	var who: String = _state["visits"]
 	var next: String = {"everyone": "friends", "friends": "nobody", "nobody": "everyone"}[who]
@@ -376,31 +378,201 @@ func show_suspended(reason: String) -> void:
 
 
 func show_creator(catalog: Dictionary) -> void:
-	var box := _logo_row(_open_panel(""))
-	box.add_theme_constant_override("separation", 14)
-	box.add_child(_label("Create your farmer", 30))
+	_in_shop = false
+	var box := _open_panel("Create your farmer")
+	box.add_theme_constant_override("separation", 12)
 	var name_edit := LineEdit.new()
 	name_edit.name = "NameEdit"
 	name_edit.placeholder_text = "Your name (2 to 16 letters)"
 	name_edit.max_length = 16
-	name_edit.custom_minimum_size = Vector2(420, 58)
-	box.add_child(name_edit)
+	name_edit.custom_minimum_size.y = 52
+	# Only what is free. The rest can be bought in the game.
 	var look := {}
-	for part: String in ["skin", "hair", "shirt"]:
+	var free := {}
+	for part: String in catalog["avatar"]:
+		var prices: Dictionary = catalog["wardrobePrices"].get(part, {})
+		free[part] = catalog["avatar"][part].filter(func(choice: String) -> bool: return not prices.has(choice))
+		look[part] = free[part][0]
+	var start := _button("Start", "Start farming", func() -> void:
+		create_requested.emit({"name": name_edit.text.strip_edges(), "avatar": look}), GREEN)
+	_look_editor(box, look, free, [_button("Back", "Back", func() -> void: back_to_start.emit(), BROWN), start], Callable(), name_edit)
+
+
+## Coins still to pay for one choice of a look. In the Clothing Shop some cost less today.
+func _look_price(part: String, choice: String) -> int:
+	if _state.is_empty() or "%s:%s" % [part, choice] in _state["wardrobe"]:
+		return 0
+	var full: int = _catalog["wardrobePrices"].get(part, {}).get(choice, 0)
+	return int(_state["deals"].get("%s:%s" % [part, choice], full)) if _in_shop else full
+
+
+func open_look(shop := false) -> void:
+	stop_building()
+	_in_shop = shop
+	var box := _open_panel("Clothing Shop" if shop else "Edit look")
+	box.add_theme_constant_override("separation", 12)
+	var look: Dictionary = _state["avatar"].duplicate()
+	var to_pay := func() -> int:
+		var price := 0
+		for part: String in look:
+			price += _look_price(part, look[part])
+		return price
+	var save := _button("SaveLook", "Save", func() -> void:
+		var price: int = to_pay.call()
+		close_modal()
+		action_requested.emit("dress", {"avatar": look, "shop": shop, "price": price}), GREEN)
+	var refresh := func() -> void:
+		var price: int = to_pay.call()
+		save.disabled = look == _state["avatar"] or price > int(_state["coins"])
+		save.text = "Save" if price == 0 else "Buy for %d coins" % price
+	refresh.call()
+	_look_editor(box, look, _catalog["avatar"], [_button("Close", "Close", close_modal, BROWN), save], refresh)
+
+
+## What the shop sells cheaper today. A tap tries it on.
+func _deal_rows(page: VBoxContainer, look: Dictionary, on_change: Callable) -> void:
+	page.add_child(_label("Today's deals. Tap to try them on.", 19))
+	for deal: String in _state["deals"]:
+		var part := deal.get_slice(":", 0)
+		var choice := deal.get_slice(":", 1)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 14)
-		var title := _label(part.capitalize())
-		title.custom_minimum_size.x = 90
-		row.add_child(title)
-		var group := ButtonGroup.new()
-		for hex: String in catalog["avatar"][part]:
-			row.add_child(_swatch(hex, group, func() -> void: look[part] = hex))
-		look[part] = catalog["avatar"][part][0]
-		(group.get_buttons()[0] as Button).set_pressed_no_signal(true)
-		box.add_child(row)
-	box.add_child(_button("Start", "Start farming", func() -> void:
-		create_requested.emit({"name": name_edit.text.strip_edges(), "avatar": look}), GREEN))
-	box.add_child(_button("Back", "Back", func() -> void: back_to_start.emit(), BROWN))
+		var button := _choice("Deal_" + part, choice.capitalize() + {"print": " print", "style": " hair"}.get(part, ""), null, func() -> void:
+			look[part] = choice if look[part] != choice else (_state["avatar"][part] if _state["avatar"][part] != choice else _catalog["avatar"][part][0])
+			on_change.call())
+		button.custom_minimum_size = Vector2(190, 56)
+		button.set_pressed_no_signal(look[part] == choice)
+		row.add_child(button)
+		var full: int = _catalog["wardrobePrices"][part][choice]
+		row.add_child(_label("In your wardrobe" if deal in _state["wardrobe"] else "%d coins instead of %d" % [_state["deals"][deal], full], 19))
+		page.add_child(row)
+
+
+const LOOK_TABS := {
+	"Face": ["body", "skin", "eyes", "freckles"], "Hair": ["style", "hair"], "Make-up": ["lips", "shadow", "blush", "lashes"],
+	"Clothes": ["outfit", "print", "shirt", "pants"], "Shoes": ["shoes", "shoe_color"], "Extras": ["hat", "extra", "accent"],
+}
+const LOOK_NAMES := {"style": "Hair", "hair": "Color", "shadow": "Eyes", "blush": "Cheeks", "shirt": "Top", "pants": "Bottom", "shoe_color": "Color", "extra": "Extra", "accent": "Color"}
+
+## A farmer that turns under the finger, with everything about them that can be chosen. Choices go into `look`.
+func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, buttons: Array, changed := Callable(), above: Control = null) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 22)
+	box.add_child(row)
+	var scene := SubViewport.new()
+	scene.size = Vector2i(300, 480)
+	scene.own_world_3d = true
+	scene.msaa_3d = Viewport.MSAA_4X
+	_light_up(scene, Color("#8fc4dd"))
+	var lens := Camera3D.new()
+	lens.fov = 28.0
+	scene.add_child(lens)
+	lens.make_current()
+	var farmer := Avatar.new()
+	farmer.name = "Farmer"
+	farmer.chin_up = 0.0
+	farmer.dress(look)
+	farmer.rotation.y = 0.3
+	scene.add_child(farmer)
+	var picture := TextureRect.new()
+	picture.name = "Preview"
+	picture.texture = scene.get_texture()
+	picture.mouse_filter = Control.MOUSE_FILTER_STOP
+	picture.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	picture.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			farmer.rotation.y += event.relative.x * 0.012)
+	picture.add_child(scene)
+	row.add_child(picture)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 12)
+	column.custom_minimum_size.x = 612
+	row.add_child(column)
+	if above:
+		column.add_child(above)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 6)
+	column.add_child(tabs)
+	var page := VBoxContainer.new()
+	page.add_theme_constant_override("separation", 10)
+	page.custom_minimum_size.y = 322  # the same for every tab, so nothing jumps
+	column.add_child(page)
+	if not _in_shop and not above:
+		column.add_child(_label("Some things cost less today at the Clothing Shop in town.", 17))
+	var open := {"tab": "Today" if _in_shop else "Face"}
+	var draw := func(again: Callable) -> void:
+		var full_length := [Vector3(0, 0.95, 4.2), 0.0]
+		var view: Array = {"Today": full_length, "Clothes": full_length, "Shoes": [Vector3(0, 0.95, 1.9), -0.4], "Extras": [Vector3(0, 1.5, 2.2), 0.0]}.get(open["tab"], [Vector3(0, 1.45, 1.75), 0.0])
+		lens.position = view[0]
+		lens.rotation.x = view[1]
+		_clear(page)
+		if open["tab"] == "Today":
+			_deal_rows(page, look, func() -> void:
+				farmer.dress(look)
+				changed.call())
+			return
+		for part: String in LOOK_TABS[open["tab"]]:
+			if options[part].size() < 2 or part == "pants" and look["outfit"] == "dress":
+				continue
+			var line := HBoxContainer.new()
+			line.add_theme_constant_override("separation", 8)
+			var title := _label(LOOK_NAMES.get(part, part.capitalize()), 19)
+			title.custom_minimum_size.x = 82
+			line.add_child(title)
+			var choices := GridContainer.new()
+			choices.columns = 5 if not options[part].back().begins_with("#") else 8
+			choices.add_theme_constant_override("h_separation", 6)
+			choices.add_theme_constant_override("v_separation", 6)
+			line.add_child(choices)
+			var group := ButtonGroup.new()
+			for i in options[part].size():
+				var value: String = options[part][i]
+				var choose := func() -> void:
+					look[part] = value
+					farmer.dress(look)
+					if part == "outfit":
+						again.call_deferred(again)
+					if changed.is_valid():
+						changed.call()
+				var button := _swatch(value, group, choose) if value.begins_with("#") else _choice("Choice", value.capitalize(), group, choose)
+				button.name = "%s_%d" % [part, i]
+				button.set_pressed_no_signal(value == look[part])
+				var price := _look_price(part, value)
+				if price > 0:
+					button.text = (button.text + "\n%d coins" % price).strip_edges() if not value.begins_with("#") else str(price)
+					button.add_theme_font_size_override("font_size", 15 if not value.begins_with("#") else 18)
+					button.add_theme_constant_override("outline_size", 5)
+					button.add_theme_color_override("font_outline_color", Color(0.08, 0.05, 0.02, 0.8))
+				choices.add_child(button)
+			page.add_child(line)
+	var tab_group := ButtonGroup.new()
+	for id: String in (["Today"] if _in_shop else []) + LOOK_TABS.keys():
+		if id != "Today" and LOOK_TABS[id].all(func(part: String) -> bool: return options[part].size() < 2):
+			continue
+		var tab := _choice("Look_" + id, id, tab_group, func() -> void:
+			open["tab"] = id
+			draw.call(draw))
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.custom_minimum_size.x = 0
+		tab.add_theme_font_size_override("font_size", 17 if _in_shop else 18)
+		tab.set_pressed_no_signal(id == open["tab"])
+		tabs.add_child(tab)
+	draw.call(draw)
+	var last := HBoxContainer.new()
+	last.add_theme_constant_override("separation", 12)
+	column.add_child(last)
+	buttons.insert(1, _button("Surprise", "Surprise me", func() -> void:
+		for part: String in options:
+			look[part] = options[part].filter(func(choice: String) -> bool: return _look_price(part, choice) == 0).pick_random()
+		if look["body"] == "woman" and look["extra"] in ["mustache", "beard"]:
+			look["extra"] = "none"
+		farmer.dress(look)
+		draw.call(draw)
+		if changed.is_valid():
+			changed.call(), BLUE))
+	for button: Button in buttons:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		last.add_child(button)
 
 
 func open_market(tab := "crops") -> void:
@@ -1283,14 +1455,16 @@ func _build_profile() -> void:
 
 
 func _draw_portrait(look: Dictionary) -> void:
+	_clear(_portrait)
 	var model := Avatar.new()
+	model.chin_up = 0.0
 	model.dress(look)
 	model.rotation.y = 0.35
 	_portrait.add_child(model)
 	_light_up(_portrait, Color("#8fc4dd"))
 	var lens := Camera3D.new()
 	lens.fov = 26.0
-	lens.position = Vector3(0, 1.5, 2.2)
+	lens.position = Vector3(0, 1.56, 1.5)
 	_portrait.add_child(lens)
 	lens.make_current()
 	_portrait.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -1689,12 +1863,24 @@ func _swatch(hex: String, group: ButtonGroup, on_press: Callable) -> Button:
 	button.toggle_mode = true
 	button.button_group = group
 	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(64, 52)
+	button.custom_minimum_size = Vector2(59, 50)
 	for style: String in ["normal", "hover"]:
 		button.add_theme_stylebox_override(style, _box(Color(hex), 14, 4, Color(0, 0, 0, 0.35), 2))
 	for style: String in ["pressed", "hover_pressed"]:
 		button.add_theme_stylebox_override(style, _box(Color(hex), 14, 4, Color("#ffd873"), 5))
 	button.pressed.connect(on_press)
+	return button
+
+
+## A button that stays down while its choice is the one in use.
+func _choice(id: String, text: String, group: ButtonGroup, on_press: Callable) -> Button:
+	var button := _button(id, text, on_press, BROWN)
+	button.toggle_mode = true
+	button.button_group = group
+	button.custom_minimum_size = Vector2(98, 50)
+	button.add_theme_font_size_override("font_size", 18)
+	for style: String in ["pressed", "hover_pressed"]:
+		button.add_theme_stylebox_override(style, _box(GREEN, 14, 4, Color("#ffd873"), 4))
 	return button
 
 

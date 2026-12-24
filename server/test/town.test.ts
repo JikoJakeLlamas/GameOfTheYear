@@ -40,6 +40,21 @@ async function setup() {
   return { game, app, url, visit };
 }
 
+test('others in town see new clothes at once', async () => {
+  const { visit, url } = await setup();
+  const a = await visit(1);
+  const b = await visit(2);
+  await a.next('join');
+  const res = await fetch(`${url.replace(/^ws/, 'http').replace(/\/v1\/town$/, '')}/v1/actions/dress`, {
+    method: 'POST', headers: { authorization: `Bearer ${token(2)}`, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: 'new-clothes', avatar: { ...avatar, body: 'woman', outfit: 'jeans' } }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal((await a.next('leave')).id, b.welcome.you);
+  const { person } = await a.next('join');
+  assert.equal(person.name, 'Player 2');
+  assert.equal(person.avatar.outfit, 'jeans');
+});
+
 test('players see each other arrive, walk, greet and leave', async () => {
   const { visit, app } = await setup();
   const a = await visit(1);

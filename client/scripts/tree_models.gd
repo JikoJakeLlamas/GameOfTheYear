@@ -2,7 +2,7 @@ class_name TreeModels
 extends RefCounted
 ## Fruit trees that players plant. One mesh per stage: sapling, young, grown, and grown with fruit.
 
-const BARK := Color("#7a5230")
+const BARK := Color("#7a5230", MeshKit.BARK)
 
 
 static func stages(kind: String) -> Array[ArrayMesh]:
@@ -12,7 +12,7 @@ static func stages(kind: String) -> Array[ArrayMesh]:
 		for i in 7:
 			var angle := TAU * i / 7.0
 			kit.ball(Vector3(cos(angle) * 0.36, 0.03, sin(angle) * 0.36), Vector3(0.24, 0.12, 0.2), Color("#9b8f80").darkened(0.08 * (i % 2)), 6)
-		kit.tube(Vector3(0, 0.03, 0), 0.34, 0.3, 0.07, Color("#6b4226"))
+		kit.tube(Vector3(0, 0.03, 0), 0.34, 0.3, 0.07, Color("#6b4226", MeshKit.SCUFFED))
 		for i in 6:
 			var angle := i * 2.4 + 0.5
 			kit.leaf(Vector3(cos(angle) * 0.25, 0.05, sin(angle) * 0.25), Vector3(cos(angle) * 0.07, 0.13, sin(angle) * 0.07), 0.05, Color("#6fae3a").lightened(0.06 * (i % 3)))
@@ -46,7 +46,7 @@ static func _tree(kit: MeshKit, kind: String, big: float, fruit: bool) -> void:
 			if fruit:
 				_hang(kit, Vector3(0, 0.98, 0), 1.05, 0.85, 13, Vector3.ONE * 0.17, Color("#a6d32f"), Color("#f4c22c"))
 		"banana":
-			kit.tube(Vector3(0, 0.6 * big, 0), 0.15 * big, 0.09 * big, 1.2 * big, Color("#9db35a"))
+			kit.tube(Vector3(0, 0.6 * big, 0), 0.15 * big, 0.09 * big, 1.2 * big, Color("#9db35a", MeshKit.BARK))
 			for i in 8:
 				var turn := TAU * i / 8.0 + 0.2
 				_leaf(kit, Vector3(0, 1.2, 0) * big, turn, 1.0 * big, 0.3 * big, 0.5 if i % 2 else 0.85, Color("#6fb53c") if i % 2 else Color("#559c31"))
@@ -59,7 +59,7 @@ static func _tree(kit: MeshKit, kind: String, big: float, fruit: bool) -> void:
 		"coconut":
 			for i in 6:
 				var up := i / 5.0
-				kit.tube(Vector3(0.22 * up * up, 0.2 + up * 1.75, 0) * big, (0.14 - 0.05 * up) * big, (0.12 - 0.05 * up) * big, 0.4 * big, Color("#a58560").darkened(0.1 * (i % 2)))
+				kit.tube(Vector3(0.22 * up * up, 0.2 + up * 1.75, 0) * big, (0.14 - 0.05 * up) * big, (0.12 - 0.05 * up) * big, 0.4 * big, Color("#a58560", MeshKit.BARK).darkened(0.1 * (i % 2)))
 			var top := Vector3(0.22, 2.15, 0) * big
 			for i in 9:
 				_leaf(kit, top, TAU * i / 9.0, 1.15 * big, 0.2 * big, 0.35 if i % 2 else 0.8, Color("#5da63a") if i % 2 else Color("#458a30"))
@@ -70,15 +70,7 @@ static func _tree(kit: MeshKit, kind: String, big: float, fruit: bool) -> void:
 
 
 static func _crown(kit: MeshKit, middle: Vector3, wide: float, tall: float, leaf: Color) -> void:
-	kit.ball(middle, Vector3(wide, tall, wide), leaf.darkened(0.2), 9)
-	for i in 5:
-		var angle := TAU * i / 5.0 + 0.3
-		var at := middle + Vector3(cos(angle) * wide * 0.3, tall * (0.02 + 0.1 * (i % 2)), sin(angle) * wide * 0.3)
-		kit.ball(at, Vector3(wide * 0.56, tall * 0.62, wide * 0.56), MeshKit.brighter(leaf, 0.08 * (i % 3)), 7)
-		kit.leaves(at, Vector3(wide * 0.56, tall * 0.62, wide * 0.56), 16, wide * 0.15, MeshKit.brighter(leaf, 0.2), -0.5)
-	var top := middle + Vector3(0, tall * 0.32, 0)
-	kit.ball(top, Vector3(wide * 0.62, tall * 0.52, wide * 0.62), MeshKit.brighter(leaf, 0.22), 8)
-	kit.leaves(top, Vector3(wide * 0.62, tall * 0.52, wide * 0.62), 30, wide * 0.15, MeshKit.brighter(leaf, 0.35), 0.0)
+	kit.crown(middle, Vector3(wide, tall, wide) * 1.08, leaf, 6, 8, true)
 
 
 ## Fruit on the outside of the crown, on the side of the camera: in front and above.
