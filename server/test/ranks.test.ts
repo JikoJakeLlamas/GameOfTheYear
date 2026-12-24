@@ -26,7 +26,7 @@ function setup(start = Date.UTC(2026, 11, 23, 4)) {
   const act = (id: number, action: string, body: object = {}) => game.act(id, action, { ...body, requestId: `rank-test-${++n}` });
   /** Harvests a tomato field at once. */
   const harvest = (id: number, x = 5, requestId?: string) => {
-    game.db.prepare("INSERT OR REPLACE INTO plantings VALUES (?, ?, 10, 'tomato', 0, 1)").run(id, x);
+    game.db.prepare("INSERT OR REPLACE INTO plantings (player_id, x, y, crop, planted_at, ready_at) VALUES (?, ?, 10, 'tomato', 0, 1)").run(id, x);
     return act(id, 'harvest', { x, y: 10, ...(requestId ? { requestId } : {}) });
   };
   const heart = (giver: number, owner: number) => {

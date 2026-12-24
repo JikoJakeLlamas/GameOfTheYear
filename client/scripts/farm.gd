@@ -23,6 +23,7 @@ var _land_tiers: Array
 var house: Rect2i
 var market: Rect2i
 var plantings: Array = []
+var _pellets: MultiMesh  # around crops that got fertilizer
 var decor := {}  # tile -> kind
 var trees := {}  # tile -> what the server says about the tree
 var _tree_layers := {}  # kind -> one MultiMesh per stage
@@ -58,6 +59,18 @@ func build(catalog: Dictionary, first_land := 1) -> void:
 		_decor_layers[part] = holder.multimesh
 	for crop: String in catalog["crops"]:
 		_crop_meshes[crop] = CropModels.stages(crop)
+	var pellets := MeshKit.new()
+	for i in 16:
+		var turn := i * 2.4
+		var at := Vector3(cos(turn), 0, sin(turn)) * (0.2 + 0.013 * i)
+		pellets.ball(at + Vector3(0, 0.2, 0), Vector3.ONE * (0.045 + 0.012 * (i % 3)), [Color("#f4f1e4"), Color("#8fd0ea"), Color("#f0c14b")][i % 3], 7)
+	var ground := MultiMeshInstance3D.new()
+	ground.multimesh = MultiMesh.new()
+	ground.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	ground.multimesh.mesh = pellets.build()
+	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ground)
+	_pellets = ground.multimesh
 	_solid_kinds["tree"] = true
 	for kind: String in catalog["trees"]:
 		_tree_layers[kind] = []
@@ -358,10 +371,14 @@ func refresh(now_ms: float) -> void:
 			if not places.has(key):
 				places[key] = []
 			places[key].append(center(Vector2i(int(p["x"]), int(p["y"]))))
-	var signature := str(places)
+	var fed := plantings.filter(func(p: Dictionary) -> bool: return p["fertilized"])
+	var signature := str(places, fed.size())
 	if signature == _drawn:
 		return
 	_drawn = signature
+	_pellets.instance_count = fed.size()
+	for i in fed.size():
+		_pellets.set_instance_transform(i, Transform3D(Basis.IDENTITY, center(Vector2i(int(fed[i]["x"]), int(fed[i]["y"])))))
 	for key: Array in places:
 		if not _layers.has(key):
 			var layer := MultiMeshInstance3D.new()

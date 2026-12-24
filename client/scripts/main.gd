@@ -6,7 +6,7 @@ const PING_SECONDS := 60.0
 const DRAG_LIMIT := 18.0
 const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
-	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "buy_vehicle": "coin", "paint_vehicle": "craft", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
+	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "fertilize": "plant", "buy_vehicle": "coin", "paint_vehicle": "craft", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
 	"paint_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
@@ -62,6 +62,8 @@ const MESSAGES := {
 	"still_strong": "Your vitamins still work. One at a time!",
 	"already_owned": "You have one already.",
 	"not_owned": "You do not have this one yet.",
+	"already_fertilized": "This one got fertilizer already.",
+	"already_ripe": "This one is ripe. Harvest it!",
 	"blocks_door": "Leave the door free, please.",
 	"not_sleepy": "You are not sleepy yet.",
 	"no_bed": "You need a bed to sleep in.",
@@ -195,7 +197,7 @@ func _ready() -> void:
 	crowd.quests_changed.connect(func(finished: Array) -> void:
 		_celebrate("", finished)
 		_connect_again())
-	hud.seed_changed.connect(func() -> void: farm.show_grid(hud.is_building() or not (hud.seed_crop + hud.sapling).is_empty()))
+	hud.seed_changed.connect(func() -> void: farm.show_grid(hud.is_building() or not (hud.seed_crop + hud.sapling).is_empty() or hud.fertilizing))
 	avatar.arrived.connect(func() -> void:
 		place.unmark()
 		if _goal.is_valid():
@@ -774,6 +776,8 @@ func perform(action: String, params: Dictionary) -> bool:
 		"sleep":
 			news = "Good morning! +%d energy" % result["energy"]
 			avatar.emote("jump")
+		"fertilize":
+			news = "%s will be ready %s sooner!" % [catalog["crops"][result["crop"]]["name"], hud.duration(result["savedMs"])]
 		"buy_vehicle":
 			news = "Your new %s is ready to go!" % catalog["vehicles"]["kinds"][params["kind"]]["name"].to_lower()
 			avatar.emote("wave")
@@ -1070,6 +1074,8 @@ func _enter_building(id: String) -> void:
 		hud.open_vet()
 	elif id == "home":
 		hud.open_home_shop()
+	elif id == "store":
+		hud.open_store()
 	elif id == "vehicle":
 		hud.open_vehicles()
 	elif id == "hospital":
@@ -1149,6 +1155,9 @@ func _plant_nearest() -> void:
 	if not hud.sapling.is_empty():
 		hud.toast("Tap your field where the tree should stand.")
 		return
+	if hud.fertilizing:
+		hud.toast("Tap a growing crop to give it fertilizer.")
+		return
 	if hud.seed_crop.is_empty():
 		hud.toast("Pick a seed from the bar first.")
 		return
@@ -1208,7 +1217,9 @@ func _use_tile(tile: Vector2i) -> void:
 	var planting := farm.planting_at(tile)
 	if not planting.is_empty():
 		var left := ceili((planting["readyAt"] - now_ms()) / 1000.0)
-		if left > 0:
+		if left > 0 and hud.fertilizing:
+			perform("fertilize", where)
+		elif left > 0:
 			hud.toast("%s ready in %d:%02d" % [catalog["crops"][planting["crop"]]["name"], left / 60, left % 60])
 		else:
 			perform("harvest", where)

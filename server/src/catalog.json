@@ -56,6 +56,9 @@
     "mango": { "name": "Mango", "sellPrice": 14 },
     "medicine": { "name": "Animal medicine", "buyPrice": 15 },
     "vitamins": { "name": "Vitamins", "buyPrice": 40 },
+    "fertilizer": { "name": "Fertilizer", "buyPrice": 10 },
+    "sprinkler": { "name": "Sprinkler", "buyPrice": 75 },
+    "basket": { "name": "Big basket", "buyPrice": 300, "once": true },
     "bait": { "name": "Bait", "buyPrice": 2 },
     "tilapia": { "name": "Tilapia", "sellPrice": 5 },
     "bangus": { "name": "Bangus", "sellPrice": 9 },
@@ -207,7 +210,8 @@
     "bench": { "price": 25, "solid": true },
     "lamp": { "price": 30, "solid": true },
     "scarecrow": { "price": 40, "solid": true },
-    "birdbath": { "price": 80, "solid": true }
+    "birdbath": { "price": 80, "solid": true },
+    "sprinkler": { "price": 75, "solid": true }
   },
   "house": {
     "paintPrice": 30,
@@ -254,6 +258,11 @@
       { "id": "truffle", "text": "Collect 2 truffles", "event": "collect", "of": "truffle", "qty": 2, "reward": { "coins": 40 }, "needs": "pig" },
       { "id": "gift", "text": "Send a gift to a friend", "event": "send_gift", "qty": 1, "reward": { "coins": 15 }, "needs": "friend" }
     ]
+  },
+  "supplies": {
+    "fertilizer": { "item": "fertilizer", "left": 0.5 },
+    "sprinkler": { "decor": "sprinkler", "growth": 1.25 },
+    "basket": { "item": "basket" }
   },
   "vehicles": {
     "paintPrice": 20,

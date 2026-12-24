@@ -83,6 +83,8 @@ func _initialize() -> void:
 				model.rotation.y = piece[1]
 				holder.add_child(model)
 				bounds = bounds.merge(model.mesh.get_aabb())
+		if kind == "sprinkler":
+			bounds = AABB(Vector3(-0.42, 0, -0.42), Vector3(0.84, 0.95, 0.84))  # the water may leave the picture
 		lens.size = bounds.size.length() * 0.86
 		lens.position = bounds.get_center() + lens.basis.z * 5.0
 		view.size = Vector2i(384, 384) if kind in crafts.FULL + furniture.KINDS + painted else Vector2i(128, 128)

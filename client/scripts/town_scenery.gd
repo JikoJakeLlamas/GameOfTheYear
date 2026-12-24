@@ -48,6 +48,8 @@ const SCALE := Vector2i(3, 6)
 ## The mechanic stands by the door of the Vehicle Shop, next to a bicycle for sale.
 const MECHANIC := Vector2i(8, 27)
 const FOR_SALE := Vector2i(4, 27)
+## The keeper of the General Store, by its door.
+const KEEPER := Vector2i(33, 17)
 const FOUNTAIN := Rect2i(25, 22, 4, 4)
 const LAKE := Rect2i(48, 20, 6, 10)
 const DOCK := Rect2i(47, 26, 5, 2)
@@ -71,7 +73,7 @@ static func solid() -> Array:
 	var rects: Array = [FOUNTAIN] + BEDS + BENCHES + STALLS + CARS.keys()
 	for id: String in BUILDINGS:
 		rects.append(BUILDINGS[id]["rect"])
-	for tile in TABLES + MODELS + [VET, VET_TABLE, POSTMAN, CART, MAYOR, PODIUM, TELLER, PIGGY, DOCTOR, SCALE, MECHANIC, FOR_SALE]:
+	for tile in TABLES + MODELS + [VET, VET_TABLE, POSTMAN, CART, MAYOR, PODIUM, TELLER, PIGGY, DOCTOR, SCALE, MECHANIC, FOR_SALE, KEEPER]:
 		rects.append(Rect2i(tile, Vector2i.ONE))
 	# The dock leads over the water, so the lake is cut around it.
 	rects.append(Rect2i(LAKE.position, Vector2i(LAKE.size.x, DOCK.position.y - LAKE.position.y)))

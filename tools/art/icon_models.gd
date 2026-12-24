@@ -7,7 +7,7 @@ const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "l
 		"calamansi", "banana", "coconut", "mango", "calamansi_juice", "banana_cue", "buko_pie", "mango_shake"] + FULL
 ## These fill their picture from edge to edge.
 const FULL: Array[String] = ["eggplant", "strawberry", "chili", "rice", "watermelon", "duck_egg", "goat_milk", "truffle",
-		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy", "vitamins", "stethoscope",
+		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy", "vitamins", "stethoscope", "fertilizer", "basket",
 		"trophy_farming_1", "trophy_farming_2", "trophy_farming_3", "trophy_pretty_1", "trophy_pretty_2", "trophy_pretty_3"]
 const Sculpt := preload("sculpt.gd")
 const LEAF := Color("#4c9a35")
@@ -264,6 +264,35 @@ static func mesh(part: String) -> ArrayMesh:
 			kit.box(Vector3(0, 0.0, 0.1), Vector3(1.2, 0.1, 0.5), Color("#c2b9a8", MeshKit.STONY))
 			kit.box(Vector3(-0.3, 0.64, 0.33), Vector3(0.09, 1.16, 0.72), Color("#c4483a", MeshKit.WOODEN), Vector3(0, 0.55, 0))
 			kit.ball(Vector3(-0.05, 0.62, 0.55), Vector3.ONE * 0.12, Color("#f0c14b"), 12)
+		"fertilizer":
+			# A full sack with a green leaf on it, open at the top.
+			var sack := Color("#d9bd8b", MeshKit.CLOTH)
+			kit.ball(Vector3(0, 0.4, 0), Vector3(0.9, 0.86, 0.66), sack, 24)
+			kit.box(Vector3(0, 0.22, 0), Vector3(0.74, 0.4, 0.5), sack)
+			kit.ball(Vector3(0, 0.78, 0), Vector3(0.68, 0.24, 0.52), Color("#6d4a2f", MeshKit.SCUFFED), 20)
+			for i in 12:
+				var turn := TAU * i / 12.0
+				kit.ball(Vector3(cos(turn) * 0.33, 0.8, sin(turn) * 0.25), Vector3(0.2, 0.15, 0.17), sack.lightened(0.1 * (i % 2)), 12)
+			for i in 14:
+				kit.ball(Vector3(cos(i * 2.4) * 0.05 * sqrt(i) * 1.2, 0.9 - 0.006 * i, sin(i * 2.4) * 0.05 * sqrt(i)), Vector3.ONE * 0.075, [Color("#f4f1e4"), Color("#8fd0ea"), Color("#f0c14b")][i % 3], 9)
+			kit.ball(Vector3(0, 0.4, 0.31), Vector3(0.44, 0.44, 0.07), Color("#fffaf0"), 22)
+			for side: float in [-1.0, 1.0]:
+				kit.leaf(Vector3(0, 0.36, 0.36), Vector3(side * 0.16, 0.13, 0.01), 0.13, Color("#4f9a3c"))
+			kit.pipe(Vector3(0, 0.26, 0.355), Vector3(0, 0.4, 0.36), 0.014, Color("#4f9a3c"))
+		"basket":
+			var cane := Color("#c98f4a", MeshKit.PLAID)
+			kit.tube(Vector3(0, 0.26, 0), 0.4, 0.54, 0.5, cane, Vector3.ZERO, 32)
+			for y: float in [0.03, 0.27, 0.51]:
+				kit.ring(Vector3(0, y, 0), 0.4 + (y - 0.01) * 0.28, 0.035, Color("#a8703c"), Vector3.ZERO, 32)
+			for i in 14:
+				var from := PI * i / 14.0
+				var to := PI * (i + 1) / 14.0
+				kit.pipe(Vector3(cos(from) * 0.52, 0.5 + sin(from) * 0.55, 0), Vector3(cos(to) * 0.52, 0.5 + sin(to) * 0.55, 0), 0.036, Color("#a8703c"))
+			for fruit: Array in [[-0.24, 0.14, "#e2382c"], [0.08, 0.24, "#e2382c"], [0.3, 0.0, "#f2a23a"], [-0.05, -0.12, "#f4cf3e"], [-0.32, -0.1, "#8cc33e"], [0.2, -0.2, "#7a4aa8"]]:
+				kit.ball(Vector3(fruit[0], 0.58, fruit[1]), Vector3.ONE * 0.27, Color(fruit[2] as String), 16)
+			for i in 3:
+				kit.leaf(Vector3(0.08, 0.7, 0.24), Vector3(cos(i * 2.1) * 0.1, 0.06, sin(i * 2.1) * 0.1), 0.06, Color("#4f9a3c"))
+				kit.leaf(Vector3(-0.24, 0.7, 0.14), Vector3(cos(i * 2.1) * 0.1, 0.06, sin(i * 2.1) * 0.1), 0.06, Color("#4f9a3c"))
 		"vitamins":
 			# An orange jar with a white lid, and a few round vitamins in front.
 			kit.tube(Vector3(0, 0.36, 0), 0.34, 0.34, 0.66, Color("#ff9a2e"), Vector3.ZERO, 30)

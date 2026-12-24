@@ -6,10 +6,11 @@ import { RANK_SCHEMA, Ranks } from './ranks.ts';
 import { Bank, BANK_SCHEMA, type BankCatalog } from './bank.ts';
 import { Garage, GARAGE_SCHEMA, type VehicleCatalog } from './garage.ts';
 import { Health, HEALTH_SCHEMA, type HealthCatalog } from './health.ts';
+import { Supplies, type SuppliesCatalog } from './supplies.ts';
 import { Room, ROOM_SCHEMA, type RoomCatalog } from './room.ts';
 import { Weather, type WeatherCatalog } from './weather.ts';
 
-type Item = { name: string; buyPrice?: number; sellPrice?: number };
+type Item = { name: string; buyPrice?: number; sellPrice?: number; once?: boolean };
 type Crop = { name: string; seed: string; produce: string; yield: number; growSeconds: number };
 /** Trees stay: after each picking the next fruit takes regrowSeconds. */
 /** Animals hatch or are born as babies. Once grown, each feeding gives one product after produceSeconds. */
@@ -69,6 +70,7 @@ export type Catalog = {
   bank: BankCatalog;
   health: HealthCatalog;
   vehicles: VehicleCatalog;
+  supplies: SuppliesCatalog;
   room: RoomCatalog; // the inside of every house
   heartsPerDay: number; // for farms a player likes
   /** Gifts between friends. Anything that can be sold can be given. */
@@ -306,6 +308,7 @@ export class Game {
   private bank: Bank;
   private health: Health;
   readonly garage: Garage;
+  private supplies: Supplies;
 
   constructor(dbPath: string, now: () => number = Date.now) {
     this.db = new DatabaseSync(dbPath);
@@ -322,6 +325,7 @@ export class Game {
     this.bank = new Bank(this);
     this.health = new Health(this);
     this.garage = new Garage(this);
+    this.supplies = new Supplies(this);
     this.beforeDelete.push((id) => this.ranks.forget(id));
     this.moreActions.give_heart = (id) => this.ranks.giveHeart(id);
     this.moreActions.see_trophies = (id) => this.ranks.seen(id);
@@ -354,6 +358,7 @@ export class Game {
     if (Number(user_version) < 6)
       this.db.exec(`ALTER TABLE players ADD COLUMN wardrobe TEXT NOT NULL DEFAULT '[]'; -- bought choices, such as "shoes:sneakers"
         PRAGMA user_version = 6;`);
+    if (Number(user_version) < 7) this.db.exec('ALTER TABLE plantings ADD COLUMN fertilized INTEGER NOT NULL DEFAULT 0; PRAGMA user_version = 7;');
   }
 
   /** The client makes the secret token, so repeating a lost registration returns the same player. */
@@ -435,9 +440,9 @@ export class Game {
     for (const r of this.db.prepare('SELECT item, qty FROM inventory WHERE player_id = ? AND qty > 0').all(playerId))
       inventory[String(r.item)] = Number(r.qty);
     const plantings = this.db
-      .prepare('SELECT x, y, crop, planted_at AS plantedAt, ready_at AS readyAt FROM plantings WHERE player_id = ? ORDER BY y, x')
+      .prepare('SELECT x, y, crop, planted_at AS plantedAt, ready_at AS readyAt, fertilized FROM plantings WHERE player_id = ? ORDER BY y, x')
       .all(playerId)
-      .map((r) => ({ ...r }));
+      .map((r) => Object.assign({ ...r }, { fertilized: Boolean(r.fertilized) }));
     const animals = this.db
       .prepare(
         `SELECT id, kind, name, born_at AS bornAt, grown_at AS grownAt, ready_at AS readyAt, until AS sickUntil
@@ -545,7 +550,7 @@ export class Game {
       const at = this.now();
       this.db
         .prepare('INSERT INTO plantings (player_id, x, y, crop, planted_at, ready_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(id, x, y, String(p.crop), at, this.weather.ripeAt(at, crop.growSeconds));
+        .run(id, x, y, String(p.crop), at, this.weather.ripeAt(at, crop.growSeconds / this.supplies.growthAt(id, x, y)));
       return { planted: p.crop };
     },
 
@@ -555,9 +560,18 @@ export class Game {
       if (!row) throw new GameError(409, 'nothing_planted');
       if (this.now() < Number(row.ready_at)) throw new GameError(409, 'not_ready');
       const crop = catalog.crops[String(row.crop)];
-      this.db.prepare('DELETE FROM plantings WHERE player_id = ? AND x = ? AND y = ?').run(id, x, y);
-      this.addItem(id, crop.produce, crop.yield);
-      return { item: crop.produce, qty: crop.yield };
+      const reach = this.supplies.hasBasket(id) ? 1 : 0;
+      const { changes } = this.db
+        .prepare('DELETE FROM plantings WHERE player_id = ? AND crop = ? AND ready_at <= ? AND abs(x - ?) <= ? AND abs(y - ?) <= ?')
+        .run(id, String(row.crop), this.now(), x, reach, y, reach);
+      const qty = crop.yield * Number(changes);
+      this.addItem(id, crop.produce, qty);
+      return { item: crop.produce, qty };
+    },
+
+    fertilize: (id, p) => {
+      const { x, y } = this.tile(id, p);
+      return this.supplies.fertilize(id, x, y);
     },
 
     sell: (id, p) => {
@@ -569,6 +583,8 @@ export class Game {
 
     buy: (id, p) => {
       const { item, qty, price } = this.trade(p, 'buyPrice');
+      const mine = this.db.prepare('SELECT 1 FROM inventory WHERE player_id = ? AND item = ? AND qty > 0').get(id, item);
+      if (catalog.items[item].once && (qty > 1 || mine)) throw new GameError(409, 'already_owned');
       const cost = price * qty;
       this.pay(id, cost);
       this.addItem(id, item, qty);

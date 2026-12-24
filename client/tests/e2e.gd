@@ -69,6 +69,7 @@ func _ready() -> void:
 		await run_friends()
 	else:
 		await run_farming()
+		await run_store()
 	DirAccess.remove_absolute(token_file)
 	print("%s took %d s" % [scenario, Time.get_ticks_msec() / 1000])
 	print("%s: %s" % [scenario, "FAILED" if failed else "PASSED"])
@@ -672,12 +673,12 @@ func run_town() -> void:
 	await until(func() -> bool: return find("VetVisit") != null)
 	check((find("VetVisit") as Button).disabled and panel_fits(), "the vet has nobody to heal")
 	await press(find("Close"))
-	var closed: Vector2i = game.town.door("store")
+	var closed: Vector2i = game.town.door("craft")
 	game.avatar.position = game.town.center(closed + Vector2i(0, 1))
 	game.camera.snap()
 	await wait(0.2)
 	await click(game.camera.unproject_position(Vector3(closed.x, 1.0, closed.y - 0.1)))
-	await until(func() -> bool: return game.hud._toast.text.begins_with("The General Store"))
+	await until(func() -> bool: return game.hud._toast.text.begins_with("The Craft Shop"))
 	check(true, "a closed shop says so at its door")
 
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
@@ -1392,6 +1393,62 @@ func click_room(at: Vector3) -> void:
 	await wait(0.2)
 	await click(game.camera.unproject_position(at))
 	await wait(0.2)
+
+
+func run_store() -> void:
+	if game.hud.is_modal_open():
+		game.hud.close_modal()
+	await call_test("rich")
+	await game._connect_again()
+	if game.place != game.town:
+		await press(find("Town"))
+		await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
+	game.avatar.position = game.town.center(Vector2i(32, 18))
+	game.camera.snap()
+	await wait(0.4)
+	await shot("120-general-store")
+	await click(game.camera.unproject_position(game.town.center(TownScenery.KEEPER) + Vector3(0, 1.0, 0)))
+	await until(func() -> bool: return find("buy_10_fertilizer") != null)
+	check(panel_fits(), "the General Store fits the screen")
+	await press(find("buy_1_fertilizer"))
+	await until(func() -> bool: return coins() == 490)
+	await press(find("buy_1_sprinkler"))
+	await until(func() -> bool: return coins() == 415)
+	await press(find("buy_1_basket"))
+	await until(func() -> bool: return coins() == 115)
+	check((find("buy_1_basket") as Button).disabled, "one basket is enough")
+	await shot("121-store")
+	await press(find("Close"))
+	game.avatar.position = game.town.center(Vector2i(27, 40))
+	await press(find("Farm"))
+	await until(func() -> bool: return game.place == game.farm and not game.hud._cover.visible)
+
+	await game.perform("place_decor", {"kind": "sprinkler", "x": 13, "y": 14})
+	await game.perform("buy", {"item": "carrot_seed", "qty": 5})
+	for tile: Vector2i in [Vector2i(12, 13), Vector2i(12, 14), Vector2i(12, 15), Vector2i(13, 15), Vector2i(16, 14)]:
+		await game.perform("plant", {"x": tile.x, "y": tile.y, "crop": "carrot"})
+	var wait_for := func(tile: Vector2i) -> float: return game.farm.planting_at(tile)["readyAt"] - game.now_ms()
+	check(wait_for.call(Vector2i(12, 14)) < 485000.0 and wait_for.call(Vector2i(16, 14)) > 590000.0, "crops next to the sprinkler grow faster")
+	game.avatar.position = game.farm.center(Vector2i(14, 16))
+	game.camera.snap()
+	await wait(0.4)
+	await press(find("Fertilizer"))
+	check(game.hud.fertilizing, "the fertilizer is next to the seeds")
+	await tap_tile(Vector2i(16, 14))
+	await until(func() -> bool: return game.farm.planting_at(Vector2i(16, 14))["fertilized"])
+	check(wait_for.call(Vector2i(16, 14)) < 305000.0 and find("Fertilizer") == null, "fertilizer halves the wait")
+	game.camera.zoom = 1.7
+	await skip(290000)
+	await game._connect_again()
+	await wait(2.0)
+	await shot("122-sprinkler")
+	game.camera.zoom = 1.0
+	await skip(200000)
+	await game._connect_again()
+	var had: int = game.hud.owned("carrot")
+	await tap_tile(Vector2i(12, 14))
+	await until(func() -> bool: return game.hud.owned("carrot") == had + 12)
+	check(game.farm.planting_at(Vector2i(12, 13)).is_empty() and not game.farm.planting_at(Vector2i(16, 14)).is_empty(), "the big basket harvests the tiles around")
 
 
 func run_vehicles() -> void:

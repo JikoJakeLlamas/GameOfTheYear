@@ -1,7 +1,7 @@
 class_name DecorModels
 ## Meshes for the things players place on their farm. Each fits on one tile, centred on its origin.
 
-const PARTS: Array[String] = ["path", "fence", "rail", "flowers", "bush", "bench", "lamp", "scarecrow", "birdbath"]
+const PARTS: Array[String] = ["path", "fence", "rail", "flowers", "bush", "bench", "lamp", "scarecrow", "birdbath", "sprinkler"]
 const WOOD := Color("#9a6637", MeshKit.WOODEN)
 const STONE := Color("#c2b9a8", MeshKit.STONY)
 const IRON := Color("#3c3a3d")
@@ -83,6 +83,29 @@ static func mesh(part: String) -> ArrayMesh:
 			kit.tube(Vector3(0, 1.45, 0), 0.36, 0.33, 0.03, Color("#b98a3c", MeshKit.FUR))
 			kit.box(Vector3(0.1, 1.6, 0.13), Vector3(0.1, 0.1, 0.02), Color("#3f7fc4", MeshKit.FUR), Vector3(-0.3, 0, 0.2))
 			kit.tube(Vector3(0, 1.57, 0), 0.18, 0.08, 0.22, Color("#b98a3c", MeshKit.FUR))
+		"sprinkler":
+			var brass := Color("#d9a441")
+			var hose := Color("#3f9a4c")
+			for i in 3:
+				var turn := i * TAU / 3.0 + 0.5
+				kit.pipe(Vector3(0, 0.42, 0), Vector3(cos(turn) * 0.26, 0.03, sin(turn) * 0.26), 0.022, Color("#6b7078"))
+				kit.ball(Vector3(cos(turn) * 0.26, 0.03, sin(turn) * 0.26), Vector3(0.1, 0.06, 0.1), IRON, 10)
+			kit.tube(Vector3(0, 0.46, 0), 0.06, 0.05, 0.16, brass, Vector3.ZERO, 14)
+			kit.ring(Vector3(0, 0.42, 0), 0.06, 0.018, brass.darkened(0.15), Vector3.ZERO, 14)
+			kit.ball(Vector3(0, 0.57, 0), Vector3(0.13, 0.1, 0.13), Color("#d63f31"), 14)
+			for side: float in [-1.0, 1.0]:
+				kit.pipe(Vector3(0, 0.57, 0), Vector3(side * 0.2, 0.63, 0.03 * side), 0.02, brass)
+				kit.ball(Vector3(side * 0.21, 0.635, 0.03 * side), Vector3.ONE * 0.065, Color("#d63f31"), 10)
+			for i in 10:  # the hose lies in a loop
+				var from := i * 0.5
+				kit.pipe(Vector3(cos(from) * 0.36, 0.03, sin(from) * 0.33), Vector3(cos(from + 0.5) * 0.36, 0.03, sin(from + 0.5) * 0.33), 0.024, hose)
+			# Water flies in arcs over the tiles around it.
+			for arc in 8:
+				var turn := arc * TAU / 8.0 + 0.2
+				for i in 9:
+					var far := i / 8.0
+					var drop := Vector3(cos(turn + far * 0.5) * (0.24 + far * 0.95), 0.64 + far * 1.1 - far * far * 1.68, sin(turn + far * 0.5) * (0.24 + far * 0.95))
+					kit.ball(drop, Vector3(0.045, 0.06, 0.045) * (1.1 - 0.3 * far), Color("#a8e2f7") if (i + arc) % 3 else Color("#eafaff"), 6)
 		"birdbath":
 			kit.tube(Vector3(0, 0.08, 0), 0.32, 0.26, 0.16, STONE)
 			kit.tube(Vector3(0, 0.42, 0), 0.14, 0.11, 0.6, STONE.lightened(0.08))

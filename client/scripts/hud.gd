@@ -51,6 +51,7 @@ const HOTBAR_ROOM := 830.0  # between the joystick and the round buttons
 var clock := Callable()  # returns server time in ms
 var build_tool := ""  # what a tap builds, "remove", or empty when not building
 var seed_crop := ""  # selected in the hotbar, or empty
+var fertilizing := false  # the fertilizer is selected in the hotbar
 var sapling := ""  # the kind of tree selected in the hotbar, or empty
 var _scrolled_to := {}  # panel title -> how far down it is
 var joystick := Joystick.new()
@@ -887,6 +888,7 @@ func _start_building() -> void:
 	build_tool = _catalog["decor"].keys()[0]
 	seed_crop = ""
 	sapling = ""
+	fertilizing = false
 	_show_building(true)
 	toast("Pick something below, then tap your field.")
 
@@ -924,6 +926,7 @@ func _draw_build_bar() -> void:
 	done.add_child(_centered("Done"))
 	done.pressed.connect(func() -> void: stop_building.call_deferred())
 	_build_bar.add_child(done)
+	_fit_bar(_build_bar)
 
 
 func _centered(text: String) -> Label:
@@ -1695,6 +1698,33 @@ func open_vet() -> void:
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
+func open_store() -> void:
+	var box := _open_panel("General Store")
+	_redraw_modal = open_store
+	var rules: Dictionary = _catalog["supplies"]
+	var goods := [
+		[rules["fertilizer"]["item"], "A growing crop needs only half\nof the time that is left", [["1", 1], ["10", 10]]],
+		[rules["sprinkler"]["decor"], "Crops you plant around it\ngrow %d%% faster" % roundi((rules["sprinkler"]["growth"] - 1.0) * 100.0), [["1", 1], ["2", 2]]],
+		[rules["basket"]["item"], "One tap also harvests the same\nripe crop on the tiles around", [["1", 1]]],
+	]
+	for good: Array in goods:
+		var item: String = good[0]
+		var price := int(_catalog["items"][item]["buyPrice"])
+		var card := _card(box)
+		card.add_child(_picture(item, 96))
+		var words := VBoxContainer.new()
+		words.custom_minimum_size.x = 330
+		words.alignment = BoxContainer.ALIGNMENT_CENTER
+		words.add_child(_label(_catalog["items"][item]["name"], 21))
+		words.add_child(_label(good[1], 16))
+		card.add_child(words)
+		var once: bool = _catalog["items"][item].get("once", false)
+		var mine := once and owned(item) > 0
+		_trade_buttons(card, "Yours" if mine else "%d coins\nYou have %d" % [price, owned(item)], "buy", item, good[2], 0 if mine else int(_state["coins"]) / price, 120)
+	box.add_child(_centered_line("Aling Nita: Place the sprinkler with Build. The fertilizer is next to your seeds."))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
 ## The button shows the vehicle, or a way to get off it.
 func _draw_ride() -> void:
 	_show_buttons()
@@ -2422,19 +2452,44 @@ func _draw_hotbar() -> void:
 		tile.pressed.connect(func() -> void:
 			seed_crop = "" if picked else crop
 			sapling = ""
+			fertilizing = false
 			seed_changed.emit()
 			toast("Tap a tile to plant %s." % crop if not picked else "Seed put away.")
 			_draw_hotbar.call_deferred())
 		_hotbar.add_child(tile)
 	_draw_saplings()
-	# Between the joystick and the buttons. A bag full of kinds gets smaller tiles.
-	var count := _hotbar.get_child_count()
-	var most := (HOTBAR_ROOM + 8.0) / count - 8.0
-	if most < 84.0:
-		for tile: Button in _hotbar.get_children():
-			tile.custom_minimum_size = Vector2(most, 84)
+	_draw_fertilizer()
+	_fit_bar(_hotbar)
+
+
+## Between the joystick and the buttons. A bar full of kinds gets smaller tiles.
+func _fit_bar(bar: HBoxContainer) -> void:
+	var most := (HOTBAR_ROOM + 8.0) / bar.get_child_count() - 8.0
+	if most >= 84.0:
+		return
+	for tile: Button in bar.get_children():
+		tile.custom_minimum_size = Vector2(most, 84)
+		if tile.name != "Build_done":
 			(tile.get_child(0) as Control).position.x = (most - 60.0) / 2.0
 			(tile.get_child(1) as Control).offset_right = -5
+
+
+func _draw_fertilizer() -> void:
+	var item: String = _catalog["supplies"]["fertilizer"]["item"]
+	if owned(item) == 0:
+		if fertilizing:
+			fertilizing = false
+			seed_changed.emit()
+		return
+	var tile := _bar_tile("Fertilizer", item, fertilizing, str(owned(item)))
+	tile.pressed.connect(func() -> void:
+		fertilizing = not fertilizing
+		seed_crop = ""
+		sapling = ""
+		seed_changed.emit()
+		toast("Tap a growing crop to give it fertilizer." if fertilizing else "Fertilizer put away.")
+		_draw_hotbar.call_deferred())
+	_hotbar.add_child(tile)
 
 
 ## Saplings join the seeds while the player has any.
@@ -2451,6 +2506,7 @@ func _draw_saplings() -> void:
 		tile.pressed.connect(func() -> void:
 			sapling = "" if picked else kind
 			seed_crop = ""
+			fertilizing = false
 			seed_changed.emit()
 			toast("Tap your field where the tree should stand." if not picked else "Sapling put away.")
 			_draw_hotbar.call_deferred())
