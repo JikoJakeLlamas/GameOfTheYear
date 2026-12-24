@@ -6,7 +6,7 @@ const PING_SECONDS := 60.0
 const DRAG_LIMIT := 18.0
 const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
-	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
+	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
 	"paint_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
@@ -33,7 +33,7 @@ const MESSAGES := {
 	"closes_off": "Leave a way in, or you cannot get there any more.",
 	"you_are_here": "You are standing there. Move away first.",
 	"nothing_here": "Nothing to remove here.",
-	"tile_occupied": "Something is already growing here.",
+	"tile_occupied": "There is already something here.",
 	"bad_name": "Use 2 to 16 letters or numbers for the name.",
 	"bad_email": "That email does not look right.",
 	"code_just_sent": "A code was just sent. Check your email or wait a minute.",
@@ -57,6 +57,14 @@ const MESSAGES := {
 	"already_given": "This friend got a gift from you today. Try again tomorrow.",
 	"no_gifts_left": "You sent all your gifts for today.",
 	"mailbox_full": "Their mailbox is full. They need to open some gifts first.",
+	"not_enough_saved": "There is not that much in the bank.",
+	"blocks_door": "Leave the door free, please.",
+	"not_sleepy": "You are not sleepy yet.",
+	"no_bed": "You need a bed to sleep in.",
+	"visit_again": "Please visit this farm again first.",
+	"finish_guide_first": "Finish your First steps quests, then you can give hearts.",
+	"heart_given": "You gave this farm a heart this week. Come back next week!",
+	"no_hearts_left": "You gave all your hearts for today.",
 	"gift_gone": "That gift is gone.",
 	"not_in_town": "Still connecting to the other players. Try again in a moment.",
 	"cannot_save": "Your phone could not save the login. Check free storage.",
@@ -69,8 +77,12 @@ var town: Town  # built on the first visit
 var angler := Angler.new()  # the fishing line, inside the town
 var crowd := Crowd.new()  # other players, inside the town
 var place: Place = farm
+var room: HouseRoom  # the inside of a house, while the player is there
+var _room_of: Farm  # the farm it stands on
+var _outside_zoom := 1.0
 var visited: Farm  # someone else's farm, while looking around there
 var _visited_herd: Herd
+var _visited_room := {}
 var avatar := Avatar.new()
 var herd := Herd.new()
 var camera := CameraRig.new()
@@ -147,6 +159,20 @@ func _ready() -> void:
 		hud.toast("Someone wants to be your friend! Look under Social."))
 	crowd.gift_arrived.connect(_show_gifts)
 	hud.post_pressed.connect(_open_post)
+	hud.ranks_pressed.connect(_open_ranks)
+	hud.inside_pressed.connect(_go_inside)
+	hud.outside_pressed.connect(_go_outside)
+	hud.furniture_picked.connect(func(kind: String) -> void: _hold(room.spot_for(kind, room.tile_at(avatar.position))))
+	hud.arrange_pressed.connect(_arrange)
+	hud.heart_pressed.connect(func() -> void:
+		if await perform("give_heart", {}):
+			hud.show_heart(true))
+	hud.ranked_visit.connect(func(key: String) -> void:
+		var reply := await api.ranked_farm(key)
+		if reply["ok"]:
+			_visit(reply["data"]["farm"])
+		else:
+			_explain(reply["error"]))
 	hud.social_pressed.connect(_open_friends)
 	hud.friend_action.connect(_friend_action)
 	hud.fish_pressed.connect(_fish)
@@ -312,6 +338,14 @@ func _show_gifts(waiting: int) -> void:
 	hud.show_gifts(waiting)
 
 
+func _open_ranks(board := "farming", who := "everyone") -> void:
+	var reply := await api.ranks(board, who)
+	if reply["ok"]:
+		hud.open_ranks(reply["data"])
+	else:
+		_explain(reply["error"])
+
+
 ## page is "mail" or "send".
 func _open_post(page: String, again := false) -> void:
 	var reply := await api.post_office()
@@ -441,6 +475,7 @@ func _travel(their_farm := {}) -> void:
 		town.add_child(angler)
 		add_child(town)
 	place = farm if place == town else town
+	_leave_room()
 	if visited:
 		visited.queue_free()
 		_visited_herd.queue_free()
@@ -448,9 +483,7 @@ func _travel(their_farm := {}) -> void:
 		_visited_herd = null
 	if visiting:
 		place = _build_visited(their_farm)
-	for each: Place in [farm, town] + ([visited] if visited else []):
-		each.visible = each == place
-		each.process_mode = PROCESS_MODE_INHERIT if each == place else PROCESS_MODE_DISABLED
+	_show_only_here()
 	avatar.position = place.center(place.arrival)
 	if place == town:
 		avatar.position.x += randi_range(-1, 1)  # so arrivals do not stand inside each other
@@ -468,6 +501,152 @@ func _travel(their_farm := {}) -> void:
 	hud.uncover()
 
 
+func _show_only_here() -> void:
+	for each: Place in [farm, town, visited, room]:
+		if each:
+			each.visible = each == place
+			each.process_mode = PROCESS_MODE_INHERIT if each == place else PROCESS_MODE_DISABLED
+
+
+## Into the house of the farm where the player is.
+func _go_inside() -> void:
+	if _travelling or not place is Farm:
+		return
+	var mine := place == farm
+	_travelling = true
+	_goal = Callable()
+	avatar.walk(PackedVector3Array())
+	place.unmark()
+	await hud.cover("Going inside...")
+	_room_of = place as Farm
+	room = HouseRoom.new()
+	room.title = "My house" if mine else _room_of.title.replace("farm", "house")
+	room.build(catalog)
+	room.furnish(state["room"] if mine else _visited_room, _room_of.trophies)
+	add_child(room)
+	place = room
+	_outside_zoom = camera.zoom
+	camera.zoom = maxf(camera.zoom, 1.75)
+	camera.room_middle = Vector3(5.0, 0.0, 2.9)
+	_arrive(place.center(place.arrival) + Vector3(0.5, 0, 0), PI, "room" if mine else "guest")
+
+
+func _go_outside() -> void:
+	if _travelling or not room:
+		return
+	_travelling = true
+	_goal = Callable()
+	avatar.walk(PackedVector3Array())
+	await hud.cover("Going outside...")
+	place = _room_of
+	_leave_room()
+	_arrive(place.center(_doorstep(place as Farm)), 0.0, "farm" if place == farm else "visit")
+
+
+func _doorstep(of: Farm) -> Vector2i:
+	return Vector2i(of.house.position.x + of.house.size.x / 2, of.house.end.y)
+
+
+func _leave_room() -> void:
+	if room:
+		hud.show_arranging(false)
+		room.queue_free()
+		room = null
+		camera.room_middle = null
+		_room_of = null
+		camera.zoom = _outside_zoom
+
+
+## The last steps of going in or out.
+func _arrive(at: Vector3, facing: float, where: String) -> void:
+	_show_only_here()
+	avatar.position = at
+	avatar.rotation.y = facing
+	herd.move_to(place)
+	if _visited_herd:
+		_visited_herd.move_to(place)
+	camera.snap()
+	hud.minimap.place = place
+	hud.show_place(place.title, where)
+	_look_up()
+	daylight.snap()
+	_travelling = false
+	hud.uncover()
+
+
+func _hold(piece: Dictionary) -> void:
+	if not room or _room_of != farm:
+		return
+	room.hold(piece, room.tile_at(avatar.position))
+	hud.show_arranging(true, not piece.is_empty())
+	if not piece.is_empty():
+		hud.toast("Tap the floor to move it. Then press Place here.")
+
+
+## what is turn, place, away or done.
+func _arrange(what: String) -> void:
+	if not room or _busy:
+		return
+	var piece := room.held.duplicate()
+	if what == "done":
+		_hold({})
+		hud.show_arranging(false)
+	elif piece.is_empty():
+		return
+	elif what == "away":
+		_hold({})
+		hud.toast("It is in your bag.")
+	elif what == "turn":
+		piece["turn"] = (int(piece["turn"]) + 1) % 4
+		room.hold(piece, room.tile_at(avatar.position))
+	else:
+		var problem := room.why_not(piece, room.tile_at(avatar.position))
+		if not problem.is_empty():
+			_explain(problem)
+		elif await perform("place_furniture", piece) and room:
+			_hold({})
+
+
+func _tap_room(from: Vector3, direction: Vector3) -> void:
+	var ground: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
+	var piece := room.piece_at(from, direction)
+	if hud.arranging:
+		if not room.held.is_empty():
+			if ground != null:
+				room.move_held(room.tile_at(ground), room.tile_at(avatar.position))
+		elif not piece.is_empty() and not _busy:
+			var where := room.area(piece).position
+			if await perform("remove_furniture", {"x": where.x, "y": where.y}) and room:
+				_hold({"kind": _last_result["kind"], "x": int(_last_result["x"]), "y": int(_last_result["y"]), "turn": int(_last_result["turn"])})
+		return
+	var kind: String = piece.get("kind", "")
+	if kind == "trophy_case" and _room_of == farm:
+		hud.open_trophies()
+	elif kind == "bed" and _room_of == farm:
+		var tile := room.beside(piece, avatar.position)
+		if tile.x >= 0:
+			_go(tile, _sleep)
+	elif kind == "piano":
+		Sounds.play("chime", -6.0, 0.3)
+	elif ground != null and room.is_open(room.tile_at(ground)):
+		_go(room.tile_at(ground), Callable())
+
+
+func _sleep() -> void:
+	var wait: float = state["room"]["sleepAt"] - now_ms()
+	if hud.energy() >= int(catalog["energy"]["max"]):
+		_explain("not_hungry")
+	elif wait > 0.0:
+		hud.toast("You are not sleepy yet. You can sleep again in %s." % hud.duration(wait))
+	elif not _travelling:
+		_travelling = true
+		await hud.cover("Good night...")
+		await perform("sleep", {})
+		await get_tree().create_timer(0.9).timeout
+		_travelling = false
+		hud.uncover()
+
+
 func _build_visited(their_farm: Dictionary) -> Farm:
 	visited = Farm.new()
 	visited.build(catalog, int(their_farm["land"]))
@@ -476,6 +655,9 @@ func _build_visited(their_farm: Dictionary) -> Farm:
 	visited.set_decor(their_farm["decor"])
 	visited.set_trees(their_farm["trees"])
 	visited.paint_house(their_farm["house"])
+	visited.trophies = their_farm["trophies"]
+	_visited_room = their_farm["room"]
+	hud.show_heart(their_farm["hearted"])
 	add_child(visited)
 	_visited_herd = Herd.new()
 	_visited_herd.setup(catalog, visited, avatar, true)
@@ -490,6 +672,16 @@ func _build_visited(their_farm: Dictionary) -> Farm:
 func _look_up() -> void:
 	daylight.hour = Daylight.hour_at(now_ms(), catalog)
 	daylight.weather = Daylight.weather_at(now_ms(), state["weather"])
+	if place == room:
+		# Lamps are on, and the weather is only heard.
+		sounds.outside = true
+		sounds.rain = 0.25 if daylight.weather in ["rain", "storm"] else 0.0
+		sounds.wind = 0.0
+		sounds.water = 0.0
+		sounds.night = 0.0
+		daylight.hour = 10.0
+		daylight.weather = "sunny"
+		return
 	var nearest := 99.0
 	for spot in place.waters:
 		nearest = minf(nearest, avatar.position.distance_to(spot))
@@ -521,6 +713,9 @@ func _apply(new_state: Dictionary) -> void:
 	farm.set_trees(state["trees"])
 	farm.paint_house(state["house"])
 	farm.mail = int(state["gifts"]) > 0
+	farm.trophies = state["trophies"]
+	if room and _room_of == farm:
+		room.furnish(state["room"], state["trophies"])
 	farm.refresh(now_ms())
 	herd.set_animals(state["animals"])
 	herd.refresh(now_ms())
@@ -567,6 +762,18 @@ func perform(action: String, params: Dictionary) -> bool:
 			news = ("+%d %s" % [result["qty"], catalog["items"][result["item"]]["name"]])
 			if result.get("sick", false):
 				news += "\nOh no, your %s does not feel well." % catalog["animals"][params["kind"]]["name"].to_lower()
+		"sleep":
+			news = "Good morning! +%d energy" % result["energy"]
+			avatar.emote("jump")
+		"save_coins":
+			news = "%d coins are safe in the bank." % params["amount"]
+		"take_coins":
+			news = "Here are your %d coins." % params["amount"]
+		"paint_room":
+			news = "Your room looks new!"
+		"give_heart":
+			news = "You gave this farm a heart!"
+			avatar.emote("jump")
 		"send_gift":
 			news = "Your gift is on its way to %s!" % result["to"]
 			avatar.emote("wave")
@@ -657,6 +864,9 @@ func _process(delta: float) -> void:
 	if is_playing() and _refresh_left <= 0.0:
 		_refresh_left = 0.5
 		_look_up()
+		if not hud.is_modal_open() and not _travelling and not _busy and not angler.active and not hud.is_building() and not hud.arranging and state["trophies"].any(func(t: Dictionary) -> bool: return t["isNew"]):
+			Sounds.play("fanfare", -5.0, 0.0)
+			hud.open_won()
 		avatar.speed = _pace()
 		if visited:
 			visited.refresh(now_ms())
@@ -675,7 +885,10 @@ func _process(delta: float) -> void:
 			place.unmark()
 			avatar.steer(direction, delta, place.can_stand)
 		if place.exit.has_point(place.tile_at(avatar.position)):
-			_travel()
+			if place == room:
+				_go_outside()
+			else:
+				_travel()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -727,6 +940,9 @@ func tap(screen: Vector2) -> void:
 		if spot != null:
 			_build_on(farm.tile_at(spot))
 		return
+	if place == room:
+		_tap_room(from, direction)
+		return
 	var pet := herd.pet_at(from, direction)
 	if pet:
 		hud.open_animals(pet.kind)
@@ -735,6 +951,9 @@ func tap(screen: Vector2) -> void:
 		_tap_town(from, direction)
 		return
 	if place == visited:
+		if visited.hits_building(visited.house, from, direction):
+			_go(_doorstep(visited), _go_inside)
+			return
 		var ground: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
 		if ground != null and place.is_open(place.tile_at(ground)):
 			_go(place.tile_at(ground), Callable())
@@ -742,11 +961,14 @@ func tap(screen: Vector2) -> void:
 	if farm.hits_building(farm.market, from, direction):
 		_visit_market()
 		return
+	if farm.hits_building(Scenery.SOLID["trophies"], from, direction):
+		hud.open_trophies()
+		return
 	if farm.hits_mailbox(from, direction):
 		_go_beside(Scenery.MAILBOX, _open_post.bind("mail"))
 		return
 	if farm.hits_building(farm.house, from, direction):
-		hud.open_paint()
+		_go(_doorstep(farm), _go_inside)
 		return
 	if farm.hits_sale_sign(from, direction):
 		hud.open_land()
@@ -812,6 +1034,12 @@ func _enter_building(id: String) -> void:
 		hud.open_look(true)
 	elif id == "vet":
 		hud.open_vet()
+	elif id == "home":
+		hud.open_home_shop()
+	elif id == "bank":
+		hud.open_bank()
+	elif id == "hall":
+		_open_ranks()
 	elif id == "post":
 		_open_post("mail" if int(state["gifts"]) > 0 else "send")
 	elif catalog["energy"]["menus"].has(id):
@@ -858,6 +1086,9 @@ func _stop_fishing() -> void:
 
 
 func _visit_market() -> void:
+	if place == room:
+		hud.open_home_shop()
+		return
 	if place == town:
 		_go(town.door("market"), hud.open_market)
 		return

@@ -12,6 +12,7 @@ const SOLID := {
 	"shed": Rect2i(-8, 0, 5, 4), "windmill": Rect2i(-7, -6, 3, 3), "well": Rect2i(-5, 5, 2, 2),
 	"pond": Rect2i(-8, 13, 6, 6), "hay": Rect2i(23, 5, 3, 1),
 	"gazebo": Rect2i(-8, 8, 3, 3), "hives": Rect2i(-8, 20, 4, 1), "pergola": Rect2i(33, 8, 4, 3),
+	"trophies": Rect2i(-2, 1, 2, 1),
 	"sunflowers": Rect2i(34, 12, 3, 2), "lavender": Rect2i(34, 15, 3, 2), "tulips": Rect2i(34, 18, 3, 2),
 }
 ## Homes of penned animals. Players tend them from the gate on the west side.
@@ -25,6 +26,7 @@ const BLOSSOMS: Array[Vector2i] = [Vector2i(44, 23), Vector2i(9, -4), Vector2i(-
 
 var _rotor: Node3D
 var _wheel: Node3D
+var _trophies: Node3D
 var _flag: Node3D  # on the mailbox, up when a gift waits
 var _letter: Node3D
 var _house_node: MeshInstance3D
@@ -44,6 +46,7 @@ func build(house: Rect2i, market: Rect2i, rows := FIRST_ROWS, for_sale := false)
 	_greenhouse()
 	_small_buildings()
 	_mailbox()
+	_trophy_stand()
 	_pond()
 	_garden()
 	_countryside()
@@ -452,6 +455,37 @@ func _small_buildings() -> void:
 	_rotor = blades.node()
 	_rotor.position = mill + Vector3(0, 4.3, 0.55)
 	add_child(_rotor)
+
+
+## Two steps with a red runner, for the cups this farm has won.
+func _trophy_stand() -> void:
+	var kit := MeshKit.new()
+	var at := _middle(SOLID["trophies"])
+	for step: Array in [[0.4, 0.24, 0.46], [0.8, -0.2, 0.42]]:
+		var top: float = step[0]
+		kit.box(at + Vector3(0, top / 2.0, step[1]), Vector3(1.92, top, step[2]), WOOD)
+		kit.box(at + Vector3(0, top + 0.02, step[1]), Vector3(2.0, 0.06, step[2] + 0.05), WOOD.lightened(0.18))
+		kit.box(at + Vector3(0, top + 0.052, step[1]), Vector3(1.8, 0.015, step[2] - 0.08), Color("#b8322a", MeshKit.CLOTH))
+	for side: float in [-1.0, 1.0]:
+		kit.box(at + Vector3(side * 0.97, 0.52, -0.38), Vector3(0.1, 1.04, 0.1), DARK_WOOD)
+		kit.ball(at + Vector3(side * 0.97, 1.1, -0.38), Vector3.ONE * 0.15, Color("#f0c14b"), 10)
+		_planter(kit, at + Vector3(side * 1.2, 0, 0.3), 0.7)
+	# A plaque with a star on the front.
+	kit.box(at + Vector3(0, 0.2, 0.48), Vector3(0.7, 0.22, 0.03), Color("#f0c14b"))
+	kit.box(at + Vector3(0, 0.2, 0.495), Vector3(0.62, 0.15, 0.02), DARK_WOOD.lightened(0.05))
+	for i in 3:
+		kit.ball(at + Vector3(-0.18 + i * 0.18, 0.2, 0.51), Vector3(0.09, 0.09, 0.03), Color("#ffd873"), 8)
+	add_child(kit.node())
+
+
+func show_trophies(list: Array) -> void:
+	if _trophies:
+		_trophies.free()
+		_trophies = null
+	if not list.is_empty():
+		_trophies = TrophyModels.on_stand(list)
+		_trophies.position = _middle(SOLID["trophies"])
+		add_child(_trophies)
 
 
 ## A round-topped box on a post, with a small flower bed at its foot.

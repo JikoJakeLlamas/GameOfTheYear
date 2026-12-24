@@ -97,7 +97,7 @@ async function load() {
 async function detail(id) { showPlayer(await api('players/' + id)); }
 function showPlayer(p) {
   const d = $('detail'), info = make('dl');
-  for (const [k, v] of [['Player ID', p.id], ['Email', p.account.email ?? 'Not linked'], ['Facebook', p.account.facebook ?? 'Not linked'], ['Status', p.suspended !== null ? 'Suspended' : 'OK'], ['Joined', date(p.createdAt)], ['Coins', p.coins.toLocaleString()], ['Growing crops', p.crops]]) info.append(make('dt', k), make('dd', v));
+  for (const [k, v] of [['Player ID', p.id], ['Email', p.account.email ?? 'Not linked'], ['Facebook', p.account.facebook ?? 'Not linked'], ['Status', p.suspended !== null ? 'Suspended' : 'OK'], ['Joined', date(p.createdAt)], ['Coins', p.coins.toLocaleString()], ['In the bank', p.savings.toLocaleString()], ['Growing crops', p.crops]]) info.append(make('dt', k), make('dd', v));
   const list = (title, rows) => { const ul = make('ul'); ul.append(...rows.map((r) => make('li', r))); return [make('h3', title), rows.length ? ul : make('p', 'None', 'soft')]; };
   const status = make('form', undefined, 'bar'), problem = make('p', '', 'error'); problem.setAttribute('role', 'alert');
   const suspended = p.suspended !== null, change = make('button', suspended ? 'Restore player' : 'Suspend player'), why = make('input');

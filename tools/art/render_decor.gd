@@ -29,12 +29,13 @@ func _initialize() -> void:
 	var models: GDScript = load("res://scripts/decor_models.gd")
 	var crafts: GDScript = load(OS.get_cmdline_user_args()[0] + "/tools/art/icon_models.gd")
 	var trees: GDScript = load("res://scripts/tree_models.gd")
+	var furniture: GDScript = load("res://scripts/furniture_models.gd")
 	var orchard: Array[String] = []
 	for kind: String in ["calamansi", "banana", "coconut", "mango"]:
 		orchard.append_array([kind + "_tree", kind + "_sapling"])
 	var args := OS.get_cmdline_user_args()
 	var only := args[1].split(",") if args.size() > 1 else PackedStringArray()
-	for kind: String in models.PARTS + crafts.PARTS + orchard + ["remove"] + PORTRAITS.keys():
+	for kind: String in models.PARTS + crafts.PARTS + furniture.KINDS + orchard + ["remove"] + PORTRAITS.keys():
 		if kind == "rail" or not (only.is_empty() or kind in only):
 			continue
 		if PORTRAITS.has(kind):
@@ -53,6 +54,12 @@ func _initialize() -> void:
 				bar.rotation = Vector3(-0.6, 0, turn)
 				bar.position.y = 0.45
 				holder.add_child(bar)
+		elif kind in furniture.KINDS:
+			var piece := MeshInstance3D.new()
+			piece.mesh = furniture.mesh(kind)
+			piece.rotation.y = 0.5
+			holder.add_child(piece)
+			bounds = piece.mesh.get_aabb().grow(0.1)
 		elif kind in orchard:
 			var model := MeshInstance3D.new()
 			model.mesh = trees.stages(kind.get_slice("_", 0))[3] if kind.ends_with("_tree") else crafts.mesh(kind)
@@ -67,12 +74,12 @@ func _initialize() -> void:
 				bounds = bounds.merge(model.mesh.get_aabb())
 		lens.size = bounds.size.length() * 0.86
 		lens.position = bounds.get_center() + lens.basis.z * 5.0
-		view.size = Vector2i(384, 384) if kind in crafts.FULL else Vector2i(128, 128)
+		view.size = Vector2i(384, 384) if kind in crafts.FULL + furniture.KINDS else Vector2i(128, 128)
 		for i in 3:
 			await process_frame
 		await RenderingServer.frame_post_draw
 		var picture := view.get_texture().get_image()
-		if kind in crafts.FULL:
+		if kind in crafts.FULL + furniture.KINDS:
 			picture = _fill(picture)
 		picture.save_png("%s/client/art/%s.png" % [OS.get_cmdline_user_args()[0], kind])
 		view.size = Vector2i(128, 128)

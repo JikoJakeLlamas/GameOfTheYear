@@ -36,6 +36,12 @@ const VET_TABLE := Vector2i(16, 6)
 ## The postman stands by the door of the Post Office, next to his cart with parcels.
 const POSTMAN := Vector2i(45, 6)
 const CART := Vector2i(44, 6)
+## The mayor waits in front of the Town Hall, next to the cups of this week.
+const MAYOR := Vector2i(25, 6)
+const PODIUM := Vector2i(29, 6)
+## The teller waits by the door of the Bank, across from a big piggy bank.
+const TELLER := Vector2i(39, 6)
+const PIGGY := Vector2i(36, 6)
 const FOUNTAIN := Rect2i(25, 22, 4, 4)
 const LAKE := Rect2i(48, 20, 6, 10)
 const DOCK := Rect2i(47, 26, 5, 2)
@@ -59,13 +65,40 @@ static func solid() -> Array:
 	var rects: Array = [FOUNTAIN] + BEDS + BENCHES + STALLS + CARS.keys()
 	for id: String in BUILDINGS:
 		rects.append(BUILDINGS[id]["rect"])
-	for tile in TABLES + MODELS + [VET, VET_TABLE, POSTMAN, CART]:
+	for tile in TABLES + MODELS + [VET, VET_TABLE, POSTMAN, CART, MAYOR, PODIUM, TELLER, PIGGY]:
 		rects.append(Rect2i(tile, Vector2i.ONE))
 	# The dock leads over the water, so the lake is cut around it.
 	rects.append(Rect2i(LAKE.position, Vector2i(LAKE.size.x, DOCK.position.y - LAKE.position.y)))
 	rects.append(Rect2i(LAKE.position.x, DOCK.end.y, LAKE.size.x, LAKE.end.y - DOCK.end.y))
 	rects.append(Rect2i(DOCK.end.x, DOCK.position.y, LAKE.end.x - DOCK.end.x, DOCK.size.y))
 	return rects
+
+
+## A pink piggy bank that looks to the right, about as wide as `size`.
+static func piggy(kit: MeshKit, at: Vector3, size: float) -> void:
+	var pink := Color("#f29bb0")
+	var s := size
+	for x: float in [-0.2, 0.2]:
+		for z: float in [-0.13, 0.13]:
+			kit.tube(at + Vector3(x, 0.08, z) * s, 0.065 * s, 0.085 * s, 0.17 * s, pink.darkened(0.08), Vector3.ZERO, 14)
+	kit.ball(at + Vector3(0, 0.37, 0) * s, Vector3(0.8, 0.58, 0.56) * s, pink, 26)
+	kit.ball(at + Vector3(0.3, 0.45, 0.04) * s, Vector3(0.42, 0.42, 0.42) * s, pink.lightened(0.06), 22)
+	kit.tube(at + Vector3(0.49, 0.41, 0.1) * s, 0.11 * s, 0.1 * s, 0.12 * s, pink.darkened(0.08), Vector3(PI / 2.0, 0.9, 0), 18)
+	for side: float in [-1.0, 1.0]:
+		kit.ball(at + Vector3(0.535 - side * 0.025, 0.42, 0.14 + side * 0.035) * s, Vector3(0.03, 0.05, 0.03) * s, Color("#9c4a60"), 8)
+		kit.prism(at + Vector3(0.27, 0.66, side * 0.13) * s, Vector3(0.14, 0.17, 0.05) * s, pink.darkened(0.12), Vector3(0.0, 0.5, -0.2))
+	for eye: Array in [[0.33, 0.235], [0.47, 0.1]]:
+		kit.ball(at + Vector3(eye[0], 0.52, eye[1]) * s, Vector3(0.055, 0.075, 0.045) * s, Color("#2b1d17"), 12)
+		kit.ball(at + Vector3(eye[0] + 0.012, 0.54, eye[1] + 0.02) * s, Vector3(0.018, 0.024, 0.014) * s, Color.WHITE, 8)
+	kit.ball(at + Vector3(0.25, 0.42, 0.25) * s, Vector3(0.09, 0.06, 0.04) * s, Color("#ee6f8f"), 12)
+	# A flower painted on the side, a curly tail, and a coin on its way in.
+	for i in 5:
+		kit.ball(at + Vector3(-0.13 + cos(i * TAU / 5.0) * 0.07, 0.38 + sin(i * TAU / 5.0) * 0.07, 0.268) * s, Vector3(0.085, 0.085, 0.03) * s, Color("#fff3f5"), 12)
+	kit.ball(at + Vector3(-0.13, 0.38, 0.28) * s, Vector3(0.06, 0.06, 0.03) * s, Color("#ffd65c"), 12)
+	kit.ring(at + Vector3(-0.43, 0.43, 0) * s, 0.05 * s, 0.018 * s, pink.darkened(0.1), Vector3(PI / 2.0, 0, 0), 14)
+	kit.box(at + Vector3(-0.06, 0.655, 0) * s, Vector3(0.24, 0.02, 0.06) * s, Color("#7a3a4c"))
+	kit.tube(at + Vector3(-0.06, 0.74, 0) * s, 0.14 * s, 0.14 * s, 0.035 * s, Color("#d9a92e"), Vector3(PI / 2.0, 0, 0), 22)
+	kit.tube(at + Vector3(-0.06, 0.74, 0) * s, 0.11 * s, 0.11 * s, 0.046 * s, Color("#ffd65c"), Vector3(PI / 2.0, 0, 0), 22)
 
 
 func build() -> void:
@@ -446,6 +479,10 @@ func _public_buildings() -> void:
 		if id == "bank":
 			kit.tube(c + Vector3(0, 3.55, 1.52), 0.34, 0.34, 0.08, Color("#d9a92e"), Vector3(PI / 2.0, 0, 0), 18)
 			kit.tube(c + Vector3(0, 3.55, 1.57), 0.26, 0.26, 0.05, Color("#ffd65c"), Vector3(PI / 2.0, 0, 0), 18)
+			var stand := Vector3(PIGGY.x + 0.5, 0, PIGGY.y + 0.45)
+			kit.box(stand + Vector3(0, 0.2, 0), Vector3(1.0, 0.4, 0.8), STONE)
+			kit.box(stand + Vector3(0, 0.42, 0), Vector3(1.1, 0.08, 0.9), STONE.lightened(0.15))
+			piggy(kit, stand + Vector3(0, 0.46, 0), 0.95)
 		else:
 			kit.box(c + Vector3(0, 3.5, 1.52), Vector3(0.7, 0.46, 0.06), Color.WHITE)
 			for side: float in [-1.0, 1.0]:
@@ -493,6 +530,14 @@ func _public_buildings() -> void:
 	kit.box(c + Vector3(0, 5.13, 0.36), Vector3(0.05, 0.28, 0.03), Color("#222222"))
 	kit.box(c + Vector3(0.1, 5.0, 0.36), Vector3(0.22, 0.05, 0.03), Color("#222222"))
 	_sign(kit, c + Vector3(0, 3.0, 2.4), "Town Hall")
+	# A podium with the three cups.
+	var stage := Vector3(PODIUM.x + 0.5, 0, PODIUM.y + 0.4)
+	for step: Array in [[1, 0.0, 0.52], [2, -0.62, 0.36], [3, 0.62, 0.24]]:
+		var tall: float = step[2]
+		kit.box(stage + Vector3(step[1], tall / 2.0, 0), Vector3(0.6, tall, 0.62), Color("#f3ead8", MeshKit.PLASTERED))
+		kit.box(stage + Vector3(step[1], tall + 0.015, 0), Vector3(0.62, 0.04, 0.64), Color("#b8322a", MeshKit.CLOTH))
+		kit.box(stage + Vector3(step[1], tall - 0.13, 0.315), Vector3(0.24, 0.16, 0.02), TrophyModels.METALS[step[0] - 1])
+		TrophyModels.cup(kit, stage + Vector3(step[1], tall + 0.03, 0), 0.66, step[0], "pretty" if step[0] == 2 else "farming")
 	add_child(kit.node())
 
 

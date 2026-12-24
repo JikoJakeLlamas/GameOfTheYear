@@ -187,6 +187,7 @@ export class Admin {
       reports: this.game.db.prepare('SELECT name, at FROM reports WHERE player_id = ? ORDER BY at DESC LIMIT 50').all(id),
       name: s.name,
       coins: s.coins,
+      savings: s.bank.saved,
       account: s.account,
       devices: this.game.db.prepare('SELECT created_at AS since, seen_at AS seenAt FROM sessions WHERE player_id = ? ORDER BY seen_at DESC').all(id),
       crops: s.plantings.length,

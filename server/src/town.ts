@@ -181,7 +181,7 @@ export class Town {
       if (person.visitedAt && now - person.visitedAt < VISIT_EVERY_MS) return;
       person.visitedAt = now;
       const owner = this.others(person).find((p) => p.id === m.id);
-      this.send(person, { t: 'farm', farm: owner ? this.game.publicFarm(owner.player, this.friends.areFriends(person.player, owner.player)) : null });
+      this.send(person, { t: 'farm', farm: owner ? this.game.ranks.visit(person.player, owner.player, this.friends.areFriends(person.player, owner.player)) : null });
     } else if (m.t === 'friend') {
       const other = this.others(person).find((p) => p.id === m.id);
       if (!other) return;

@@ -1,0 +1,275 @@
+class_name HouseRoom
+extends Place
+## The inside of a house, open at the top and the front like a doll's house. The owner can arrange the furniture.
+
+const TALL := 2.7  # the walls
+const HEIGHTS := {"bookshelf": 1.8, "wardrobe": 2.0, "fridge": 2.0, "trophy_case": 2.0, "fireplace": 2.1, "piano": 1.4, "floor_lamp": 1.7, "television": 1.5, "aquarium": 1.4, "bed": 1.0, "house_plant": 1.2, "stove": 1.2}
+
+var held := {}  # the piece being placed: kind, x, y, turn
+var _rules: Dictionary
+var _size: Vector2i
+var _door: Rect2i  # free tiles in front of the way out
+var _furniture: Array = []
+var _drawn := ""
+var _look := ""
+var _walls: Node3D
+var _pieces: Node3D
+var _ghost: MeshInstance3D
+var _ghost_area: MeshInstance3D
+
+
+func build(catalog: Dictionary) -> void:
+	_rules = catalog["room"]
+	_size = Vector2i(int(_rules["w"]), int(_rules["h"]))
+	_door = Rect2i(int(_rules["door"]["x"]), _size.y - 1, int(_rules["door"]["w"]), 1)
+	exit = Rect2i(_door.position.x, _size.y, _door.size.x, 1)
+	arrival = Vector2i(_door.position.x, _size.y - 2)
+	_lay_out(Rect2i(0, 0, _size.x, _size.y + 1), [], [])
+	_ghost_area = _sheet(Vector2.ONE, Color.WHITE)
+
+
+## room: what the server says about it. trophies: for the trophy case.
+func furnish(room: Dictionary, trophies: Array) -> void:
+	var look := "%s %s" % [room["walls"], room["floor"]]
+	if look != _look:
+		_look = look
+		if _walls:
+			_walls.free()
+		_walls = _shell(Color(room["walls"]), Color(room["floor"]))
+		add_child(_walls)
+	_furniture = room["furniture"]
+	if str(_furniture, trophies) == _drawn:
+		return
+	_drawn = str(_furniture, trophies)
+	if _pieces:
+		_pieces.free()
+	_pieces = Node3D.new()
+	add_child(_pieces)
+	_grid.fill_solid_region(Rect2i(Vector2i.ZERO, _size), false)
+	_grid.fill_solid_region(Rect2i(0, _size.y, _size.x, 1), true)
+	_grid.fill_solid_region(exit, false)
+	for piece: Dictionary in _furniture:
+		var model := MeshInstance3D.new()
+		model.mesh = FurnitureModels.mesh(piece["kind"])
+		_stand(model, piece)
+		_pieces.add_child(model)
+		if not _is_flat(piece["kind"]):
+			_grid.fill_solid_region(area(piece))
+		if piece["kind"] == "trophy_case" and not trophies.is_empty():
+			var cups := MeshKit.new()
+			for i in mini(trophies.size(), 12):
+				TrophyModels.cup(cups, Vector3(-0.63 + 0.42 * (i % 4), FurnitureModels.CASE_SHELVES[2 - i / 4], 0.04), 0.42, int(trophies[i]["place"]), trophies[i]["board"])
+			model.add_child(cups.node())
+
+
+func _is_flat(kind: String) -> bool:
+	return _rules["furniture"][kind].get("flat", false)
+
+
+## The tiles a piece covers.
+func area(piece: Dictionary) -> Rect2i:
+	var tiles: Dictionary = _rules["furniture"][piece["kind"]]
+	var covers := Vector2i(int(tiles["w"]), int(tiles["h"]))
+	return Rect2i(Vector2i(int(piece["x"]), int(piece["y"])), covers if int(piece["turn"]) % 2 == 0 else Vector2i(covers.y, covers.x))
+
+
+func _stand(model: Node3D, piece: Dictionary) -> void:
+	var tiles := Rect2(area(piece))
+	model.position = Vector3(tiles.get_center().x, 0.0, tiles.get_center().y)
+	model.rotation.y = -PI / 2.0 * int(piece["turn"])
+
+
+## The piece under a tap, or an empty dictionary. Rugs come last.
+func piece_at(from: Vector3, direction: Vector3) -> Dictionary:
+	var best := {}
+	var nearest := INF
+	for piece: Dictionary in _furniture:
+		var tiles := area(piece)
+		var flat := _is_flat(piece["kind"])
+		var bounds := AABB(Vector3(tiles.position.x, 0, tiles.position.y), Vector3(tiles.size.x, 0.05 if flat else HEIGHTS.get(piece["kind"], 0.9), tiles.size.y))
+		var hit: Variant = bounds.intersects_ray(from, direction)
+		if hit != null and from.distance_to(hit) + (50.0 if flat else 0.0) < nearest:
+			nearest = from.distance_to(hit) + (50.0 if flat else 0.0)
+			best = piece
+	return best
+
+
+## A free tile next to a piece that the player can walk to, or (-1, -1).
+func beside(piece: Dictionary, from: Vector3) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	var shortest := 999
+	var tiles := area(piece)
+	for x in range(tiles.position.x - 1, tiles.end.x + 1):
+		for y in range(tiles.position.y - 1, tiles.end.y + 1):
+			var tile := Vector2i(x, y)
+			var steps := path(from, tile).size() if is_open(tile) else 0
+			if steps > 0 and steps < shortest:
+				shortest = steps
+				best = tile
+	return best
+
+
+## Why the piece cannot stand here, as an error name, or empty when it can.
+func why_not(piece: Dictionary, player: Vector2i) -> String:
+	var tiles := area(piece)
+	var flat := _is_flat(piece["kind"])
+	if not Rect2i(Vector2i.ZERO, _size).encloses(tiles):
+		return "tile_occupied"
+	if not flat and tiles.intersects(_door):
+		return "blocks_door"
+	for other: Dictionary in _furniture:
+		if _is_flat(other["kind"]) == flat and area(other).intersects(tiles):
+			return "tile_occupied"
+	if flat:
+		return ""
+	if tiles.has_point(player):
+		return "you_are_here"
+	var before: Array[Vector2i] = []
+	for x in range(tiles.position.x, tiles.end.x):
+		for y in range(tiles.position.y, tiles.end.y):
+			before.append(Vector2i(x, y))
+	_grid.fill_solid_region(tiles, true)
+	var way_out := _grid.get_id_path(player, exit.position).size()
+	for tile in before:
+		_grid.set_point_solid(tile, false)
+	return "" if way_out > 0 else "closes_off"
+
+
+## Shows a see-through copy that can still be moved. An empty kind ends it.
+func hold(piece: Dictionary, player: Vector2i) -> void:
+	if _ghost:
+		_ghost.free()
+		_ghost = null
+	held = piece
+	_ghost_area.visible = not held.is_empty()
+	if held.is_empty():
+		return
+	var tiles := area(held)
+	held["x"] = clampi(int(held["x"]), 0, _size.x - tiles.size.x)
+	held["y"] = clampi(int(held["y"]), 0, _size.y - tiles.size.y)
+	tiles = area(held)
+	_ghost = MeshInstance3D.new()
+	_ghost.mesh = FurnitureModels.mesh(held["kind"])
+	_stand(_ghost, held)
+	_ghost.position.y = 0.12
+	add_child(_ghost)
+	(_ghost_area.mesh as PlaneMesh).size = Vector2(tiles.size) + Vector2(0.5, 0.5)  # shows around the piece
+	((_ghost_area.mesh as PlaneMesh).material as StandardMaterial3D).albedo_color = Color(0.3, 1.0, 0.35, 0.55) if why_not(held, player).is_empty() else Color(1.0, 0.25, 0.2, 0.6)
+	_ghost_area.position = Vector3(tiles.position.x + tiles.size.x / 2.0, 0.09, tiles.position.y + tiles.size.y / 2.0)
+
+
+## Puts the middle of the held piece on this tile.
+func move_held(tile: Vector2i, player: Vector2i) -> void:
+	var piece := held.duplicate()
+	var covers := area(piece).size
+	piece["x"] = tile.x - (covers.x - 1) / 2
+	piece["y"] = tile.y - (covers.y - 1) / 2
+	hold(piece, player)
+
+
+## The first spot where a new piece fits, starting near the middle.
+func spot_for(kind: String, player: Vector2i) -> Dictionary:
+	var spots := []
+	for x in _size.x:
+		for y in _size.y:
+			spots.append(Vector2i(x, y))
+	spots.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.distance_squared_to(_size / 2) < b.distance_squared_to(_size / 2))
+	for turn in 2:
+		for spot: Vector2i in spots:
+			var piece := {"kind": kind, "x": spot.x, "y": spot.y, "turn": turn}
+			if why_not(piece, player).is_empty():
+				return piece
+	return {"kind": kind, "x": _size.x / 2, "y": _size.y / 2, "turn": 0}
+
+
+func map_patches() -> Array:
+	var patches := [[Rect2(-30, -30, 70, 70), Color("#33261c")], [Rect2(Vector2.ZERO, _size), Color(_look.get_slice(" ", 1))], [Rect2(exit), Color("#d3ab70")]]
+	for piece: Dictionary in _furniture:
+		patches.append([Rect2(area(piece)), Color("#b8483c") if _is_flat(piece["kind"]) else Color("#7b4b2a")])
+	return patches
+
+
+func _shell(walls: Color, planks: Color) -> Node3D:
+	var kit := MeshKit.new()
+	var w := float(_size.x)
+	var h := float(_size.y)
+	var paper := Color(walls, MeshKit.PLASTERED)
+	var trim := Color("#fbf3e2", MeshKit.WOODEN)
+	var wood := Color(planks, MeshKit.WOODEN)
+	# Dark all around, so only the room is seen.
+	kit.box(Vector3(w / 2.0, -0.7, h / 2.0), Vector3(90, 0.2, 90), Color("#33261c"))
+	kit.box(Vector3(w / 2.0, -0.32, h / 2.0), Vector3(w + 0.5, 0.5, h + 0.5), Color("#6d4526", MeshKit.WOODEN))
+	# Floor boards of different lengths.
+	for row in _size.y * 2:
+		var x := 0.0
+		var i := 0
+		while x < w - 0.01:
+			var length := minf([2.6, 1.8, 3.1, 2.2][(row * 3 + i) % 4], w - x)
+			kit.box(Vector3(x + length / 2.0, -0.05, row * 0.5 + 0.25), Vector3(length - 0.015, 0.1, 0.485), wood.darkened(0.035 * ((row * 5 + i * 3) % 4)))
+			x += length
+			i += 1
+	kit.box(Vector3(w / 2.0, TALL / 2.0, -0.1), Vector3(w + 0.4, TALL, 0.2), paper)
+	for side: float in [-0.1, w + 0.1]:
+		kit.box(Vector3(side, TALL / 2.0, h / 2.0), Vector3(0.2, TALL, h), paper.darkened(0.04))
+	# Boards on the lower part of the back wall, with a rail.
+	for i in _size.x * 2:
+		kit.box(Vector3(i * 0.5 + 0.25, 0.45, 0.02), Vector3(0.47, 0.8, 0.05), trim.darkened(0.03 * (i % 2)))
+	kit.box(Vector3(w / 2.0, 0.88, 0.04), Vector3(w, 0.08, 0.09), trim)
+	kit.box(Vector3(w / 2.0, 0.07, 0.05), Vector3(w, 0.14, 0.07), trim.darkened(0.06))
+	for side: float in [0.03, w - 0.03]:
+		kit.box(Vector3(side, 0.07, h / 2.0), Vector3(0.07, 0.14, h), trim.darkened(0.06))
+		kit.box(Vector3(side, 0.88, h / 2.0), Vector3(0.06, 0.08, h), trim)
+	# Beams on top of the walls.
+	kit.box(Vector3(w / 2.0, TALL + 0.05, -0.1), Vector3(w + 0.6, 0.12, 0.34), Landscape.DARK_WOOD)
+	for side: float in [-0.1, w + 0.1]:
+		kit.box(Vector3(side, TALL + 0.05, h / 2.0), Vector3(0.34, 0.12, h + 0.3), Landscape.DARK_WOOD)
+	# The front is a low wall with a gap for the door.
+	var gap := Vector2(_door.position.x, _door.end.x)
+	for part: Array in [[0.0, gap.x], [gap.y, w]]:
+		var length: float = part[1] - part[0]
+		kit.box(Vector3((part[0] + part[1]) / 2.0, 0.14, h + 0.1), Vector3(length + 0.2, 0.36, 0.2), paper.darkened(0.06))
+		kit.box(Vector3((part[0] + part[1]) / 2.0, 0.35, h + 0.1), Vector3(length + 0.3, 0.08, 0.3), Landscape.DARK_WOOD)
+	for x: float in [gap.x, gap.y]:
+		kit.box(Vector3(x, 0.38, h + 0.1), Vector3(0.24, 0.8, 0.3), Landscape.WOOD)
+		kit.ball(Vector3(x, 0.86, h + 0.1), Vector3.ONE * 0.22, Color("#e8b83c"), 14)
+	kit.box(Vector3((gap.x + gap.y) / 2.0, -0.04, h + 0.5), Vector3(gap.y - gap.x + 0.3, 0.12, 1.0), Landscape.STONE)
+	kit.box(Vector3((gap.x + gap.y) / 2.0, 0.015, h - 0.42), Vector3(1.5, 0.03, 0.62), Color("#a5713f", MeshKit.CLOTH))
+	kit.box(Vector3((gap.x + gap.y) / 2.0, 0.022, h - 0.42), Vector3(1.3, 0.03, 0.44), Color("#c9975c", MeshKit.CLOTH))
+	for x: float in [2.4, w - 2.4]:
+		_window(kit, Vector3(x, 1.72, 0.03))
+	# A picture of the farm, and one of the family llama.
+	var middle := w / 2.0
+	kit.box(Vector3(middle - 0.45, 1.75, 0.03), Vector3(0.94, 0.72, 0.06), Color("#e8b83c"))
+	kit.box(Vector3(middle - 0.45, 1.82, 0.065), Vector3(0.8, 0.44, 0.02), Color("#a9dcf0"))
+	kit.box(Vector3(middle - 0.45, 1.53, 0.067), Vector3(0.8, 0.16, 0.022), Color("#6fb84a"))
+	kit.box(Vector3(middle - 0.6, 1.68, 0.08), Vector3(0.22, 0.18, 0.02), Color("#fff3da"))
+	kit.prism(Vector3(middle - 0.6, 1.83, 0.08), Vector3(0.32, 0.14, 0.02), Color("#c4402c"))
+	kit.ball(Vector3(middle - 0.2, 1.74, 0.08), Vector3(0.22, 0.26, 0.02), Color("#3f8a35"), 14)
+	kit.box(Vector3(middle + 0.45, 1.75, 0.03), Vector3(0.6, 0.72, 0.06), Landscape.DARK_WOOD)
+	kit.box(Vector3(middle + 0.45, 1.75, 0.065), Vector3(0.48, 0.6, 0.02), Color("#f4c98a"))
+	kit.ball(Vector3(middle + 0.45, 1.56, 0.08), Vector3(0.3, 0.26, 0.025), Color("#fffaf0"), 16)
+	kit.ball(Vector3(middle + 0.45, 1.75, 0.082), Vector3(0.14, 0.34, 0.025), Color("#fffaf0"), 14)
+	kit.ball(Vector3(middle + 0.45, 1.9, 0.086), Vector3(0.2, 0.17, 0.025), Color("#fffaf0"), 14)
+	for side: float in [-1.0, 1.0]:
+		kit.ball(Vector3(middle + 0.45 + side * 0.07, 2.0, 0.085), Vector3(0.05, 0.12, 0.02), Color("#f0e2cc"), 8)
+		kit.ball(Vector3(middle + 0.45 + side * 0.045, 1.92, 0.1), Vector3.ONE * 0.026, Color("#222222"), 6)
+	return kit.node()
+
+
+func _window(kit: MeshKit, at: Vector3) -> void:
+	var white := Color("#fffaf0", MeshKit.WOODEN)
+	kit.box(at, Vector3(1.5, 1.14, 0.08), white)
+	kit.box(at + Vector3(0, 0.02, 0.03), Vector3(1.32, 0.96, 0.05), Color("#9fdcf4"))
+	kit.box(at + Vector3(0, -0.34, 0.036), Vector3(1.32, 0.24, 0.05), Color("#7cc456"))
+	for hill: float in [-0.4, 0.3]:
+		kit.ball(at + Vector3(hill, -0.24, 0.05), Vector3(0.62, 0.3, 0.03), Color("#8fd164"), 16)
+	kit.box(at + Vector3(0, 0, 0.07), Vector3(0.06, 1.0, 0.05), white)
+	kit.box(at + Vector3(0, 0.02, 0.07), Vector3(1.34, 0.06, 0.05), white)
+	kit.box(at + Vector3(0, -0.6, 0.11), Vector3(1.7, 0.08, 0.24), white)
+	kit.capsule(at + Vector3(0, 0.68, 0.14), 0.03, 1.9, Color("#e8b83c"), Vector3(0, 0, PI / 2.0), 10)
+	for side: float in [-1.0, 1.0]:
+		for i in 4:
+			kit.capsule(at + Vector3(side * (0.58 + i * 0.09), 0.08, 0.13), 0.06, 1.2, Color("#d9574a", MeshKit.CLOTH).darkened(0.08 * (i % 2)), Vector3.ZERO, 10)
+		kit.box(at + Vector3(side * 0.72, -0.16, 0.18), Vector3(0.4, 0.06, 0.06), Color("#e8b83c"))
+	kit.tube(at + Vector3(0.1, -0.47, 0.13), 0.06, 0.08, 0.14, Color("#cf7448"), Vector3.ZERO, 12)
+	kit.crown(at + Vector3(0.1, -0.33, 0.13), Vector3(0.24, 0.18, 0.2), Color("#4f9a3c"), 4, 7, true)

@@ -2,6 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import catalogJson from './catalog.json' with { type: 'json' };
 import { QUEST_SCHEMA, type QuestCatalog, Quests } from './quests.ts';
+import { RANK_SCHEMA, Ranks } from './ranks.ts';
+import { Bank, BANK_SCHEMA, type BankCatalog } from './bank.ts';
+import { Room, ROOM_SCHEMA, type RoomCatalog } from './room.ts';
 import { Weather, type WeatherCatalog } from './weather.ts';
 
 type Item = { name: string; buyPrice?: number; sellPrice?: number };
@@ -61,6 +64,9 @@ export type Catalog = {
   quests: QuestCatalog;
   greetings: Record<string, { text: string; move: string }>;
   avatar: Record<string, string[]>; // what a player can choose for each part. The first one is used when none was chosen.
+  bank: BankCatalog;
+  room: RoomCatalog; // the inside of every house
+  heartsPerDay: number; // for farms a player likes
   /** Gifts between friends. Anything that can be sold can be given. */
   post: { perDay: number; most: number; mailbox: number; notes: Record<string, string> };
   dealDiscount: number; // at the Clothing Shop, on a few things each day
@@ -263,6 +269,8 @@ CREATE INDEX IF NOT EXISTS gifts_by_receiver ON gifts (receiver, opened_at);
 CREATE INDEX IF NOT EXISTS gifts_by_sender ON gifts (sender, at);`;
 
 const FEED = 'feed';
+/** Actions that bring in something new, which counts for the farming ranks. Buying, gifts and rewards do not. */
+const HARVESTS = new Set(['harvest', 'collect', 'pick', 'reel', 'take_crafts']);
 /** Who may visit a farm, as stored in players.visits_open. */
 const VISITS = ['nobody', 'everyone', 'friends'];
 const validName = (value: unknown) => {
@@ -289,17 +297,26 @@ export class Game {
   /** Tests replace this. */
   random: () => number = Math.random;
   private quests: Quests;
+  readonly ranks: Ranks;
+  private room: Room;
+  private bank: Bank;
 
   constructor(dbPath: string, now: () => number = Date.now) {
     this.db = new DatabaseSync(dbPath);
     this.now = now;
     this.weather = new Weather(now);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    this.db.exec(SCHEMA + QUEST_SCHEMA);
+    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA);
     this.quests = new Quests(this.db, now, (id, { coins, items }) => {
       if (coins) this.db.prepare('UPDATE players SET coins = coins + ? WHERE id = ?').run(coins, id);
       for (const [item, qty] of Object.entries(items ?? {})) if (qty) this.addItem(id, item, qty);
     });
+    this.ranks = new Ranks(this);
+    this.room = new Room(this);
+    this.bank = new Bank(this);
+    this.beforeDelete.push((id) => this.ranks.forget(id));
+    this.moreActions.give_heart = (id) => this.ranks.giveHeart(id);
+    this.moreActions.see_trophies = (id) => this.ranks.seen(id);
     this.db.prepare('DELETE FROM requests WHERE at < ?').run(now() - REQUEST_KEEP_MS);
     this.transaction(() => {
       this.migrate();
@@ -366,7 +383,7 @@ export class Game {
   deletePlayer(id: number) {
     this.transaction(() => {
       for (const erase of this.beforeDelete) erase(id);
-      for (const table of ['trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'animals', 'inventory'])
+      for (const table of ['savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
       this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
@@ -398,6 +415,7 @@ export class Game {
     const id = this.sessionPlayer(hash(token));
     if (id === null) throw new GameError(401, 'unauthorized');
     this.checkSuspended(id);
+    this.ranks.settle();
     const now = this.now();
     this.db.prepare('UPDATE sessions SET seen_at = ? WHERE token_hash = ? AND seen_at < ?').run(now, hash(token), now - SEEN_EVERY_MS);
     return id;
@@ -444,14 +462,21 @@ export class Game {
         .map((r) => ({ ...r })),
       crafts: this.db.prepare('SELECT item, qty, ready_at AS readyAt FROM crafts WHERE player_id = ? ORDER BY id').all(playerId).map((r) => ({ ...r })),
       house: this.paint(playerId),
+      room: this.room.view(playerId),
+      bank: this.bank.view(playerId),
       visits: VISITS[Number(p.visits_open)]!,
       land: Number(p.land),
       gifts: this.giftsWaiting(playerId),
+      trophies: this.ranks.trophies(playerId),
     };
   }
 
   giftsWaiting(playerId: number) {
     return Number(this.db.prepare('SELECT count(*) AS n FROM gifts WHERE receiver = ? AND opened_at IS NULL').get(playerId)!.n);
+  }
+
+  guideDone(playerId: number) {
+    return this.quests.guideDone(playerId);
   }
 
   /** When today began, for everyone. */
@@ -476,7 +501,8 @@ export class Game {
         if (done.fingerprint !== fingerprint) throw new GameError(409, 'request_id_reused');
         return { result: JSON.parse(String(done.result)), state: this.state(playerId) };
       }
-      const outcome = handler(playerId, params) as { item?: string; kind?: string; planted?: string; qty?: number; fed?: number };
+      const outcome = handler(playerId, params) as { item?: string; kind?: string; planted?: string; qty?: number; fed?: number; items?: Record<string, number> };
+      if (HARVESTS.has(action)) this.ranks.earn(playerId, outcome.items ?? { [outcome.item!]: outcome.qty! });
       const effort = catalog.energy.costs[action];
       if (effort) this.addEnergy(playerId, -effort);
       const { finished } = this.quests.record(playerId, action, outcome.item ?? outcome.kind ?? outcome.planted, outcome.qty ?? outcome.fed ?? 1);
@@ -613,8 +639,8 @@ export class Game {
 
   /** What visitors may see. No coins, bag, account or quests. Null when the owner does not want this visitor. */
   publicFarm(playerId: number, toFriend: boolean) {
-    const { name, plantings, trees, animals, decor, house, land, visits } = this.state(playerId);
-    return visits === 'everyone' || (visits === 'friends' && toFriend) ? { name, plantings, trees, animals, decor, house, land } : null;
+    const { name, plantings, trees, animals, decor, house, room, land, visits, trophies } = this.state(playerId);
+    return visits === 'everyone' || (visits === 'friends' && toFriend) ? { name, plantings, trees, animals, decor, house, room: { walls: room.walls, floor: room.floor, furniture: room.furniture }, land, trophies: trophies.map(({ board, place }) => ({ board, place })) } : null;
   }
 
   private buildActions: Record<string, (playerId: number, p: Params) => object> = {
@@ -808,7 +834,7 @@ export class Game {
     return fish[0]![0];
   }
 
-  private eat(id: number, gives: number) {
+  eat(id: number, gives: number) {
     const before = this.energy(id).amount;
     if (before >= catalog.energy.max) throw new GameError(409, 'not_hungry');
     this.addEnergy(id, gives);
@@ -882,6 +908,7 @@ export class Game {
 
   /** Safe to repeat. Runs for new players, and at start-up for players from before a gift existed. */
   private giveGifts(id: number) {
+    this.room.moveIn(id);
     for (const [kind, animal] of Object.entries(catalog.animals))
       if (animal.gift && this.countAnimals(id, kind) === 0) this.addAnimal(id, kind);
   }
@@ -893,6 +920,7 @@ export class Game {
     const canEarn =
       plantings.length > 0 ||
       crafts.length > 0 ||
+      this.bank.saved(id) > 0 ||
       coins >= Math.min(...seeds.map((s) => catalog.items[s].buyPrice ?? Infinity)) ||
       Object.keys(inventory).some((item) => seeds.includes(item) || catalog.items[item].sellPrice !== undefined);
     if (canEarn) return 0;
@@ -901,7 +929,7 @@ export class Game {
     return qty;
   }
 
-  private pay(id: number, cost: number) {
+  pay(id: number, cost: number) {
     const paid = this.db.prepare('UPDATE players SET coins = coins - ? WHERE id = ? AND coins >= ?').run(cost, id, cost);
     if (paid.changes !== 1) throw new GameError(409, 'not_enough_coins');
   }

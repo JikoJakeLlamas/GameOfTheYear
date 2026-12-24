@@ -13,6 +13,11 @@ var mail := false:  # a gift waits in the mailbox
 	set(value):
 		mail = value
 		_scenery.show_mail(value)
+var trophies := []:
+	set(value):
+		if value != trophies:
+			trophies = value
+			_scenery.show_trophies(value)
 var for_sale := false  # a sign offers more land
 var _land_tiers: Array
 var house: Rect2i
@@ -92,6 +97,7 @@ func set_land(tier: int) -> void:
 	_scenery.build(house, market, rows, selling)
 	add_child(_scenery)
 	_scenery.show_mail(mail)
+	_scenery.show_trophies(trophies)
 	if _overlay == null:
 		_overlay = _sheet(Vector2(size, rows), Color(1, 1, 1, 0.35))
 	var sheet: PlaneMesh = _overlay.mesh

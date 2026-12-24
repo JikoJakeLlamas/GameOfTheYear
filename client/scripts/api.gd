@@ -40,6 +40,15 @@ func friends(path := "", body := {}) -> Dictionary:
 	return await _send(HTTPClient.METHOD_GET if path.is_empty() else HTTPClient.METHOD_POST, "/v1/friends" + path, body)
 
 
+## board is "farming" or "pretty", who is "friends" or "everyone".
+func ranks(board: String, who: String) -> Dictionary:
+	return await _send(HTTPClient.METHOD_GET, "/v1/ranks?board=%s&who=%s" % [board, who])
+
+
+func ranked_farm(key: String) -> Dictionary:
+	return await _send(HTTPClient.METHOD_POST, "/v1/ranks/farm", {"key": key})
+
+
 ## The mailbox, the latest gifts sent, and which friends can get one today.
 func post_office() -> Dictionary:
 	return await _send(HTTPClient.METHOD_GET, "/v1/post")

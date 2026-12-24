@@ -65,7 +65,7 @@ func move_to(place: Place) -> void:
 
 
 func _show(critter: Critter) -> void:
-	var here := critter.follow != null or _place == _farm
+	var here := (critter.follow != null and not _place is HouseRoom) or _place == _farm  # hooves stay off the floor
 	critter.visible = here
 	critter.process_mode = PROCESS_MODE_INHERIT if here else PROCESS_MODE_DISABLED
 

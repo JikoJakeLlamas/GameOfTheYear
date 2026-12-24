@@ -13,8 +13,8 @@ const only = process.argv[3];
 const batches = [
   { farming: 8799, animals: 8801, crowd: 8804 },
   { account: 8802, build: 8805, friends: 8806 },
-  { trees: 8807 },
-  { pasture: 8808 },
+  { trees: 8807, ranks: 8809 },
+  { pasture: 8808, house: 8810 },
   { camera: 8800, town: 8803 },
 ]
   .map((batch) => Object.fromEntries(Object.entries(batch).filter(([scenario]) => !only || scenario === only)))
@@ -24,15 +24,19 @@ const play = ([scenario, port]) =>
   new Promise((done) => {
     const args = ['--audio-driver', 'Dummy', '--path', client, 'res://tests/e2e.tscn', '--', `--server=http://127.0.0.1:${port}`, `--session=e2e-${scenario}`, `--scenario=${scenario}`];
     if (shots) args.push(`--shots=${shots}`);
-    const run = spawn(godot, args, { stdio: ['ignore', 'pipe', 'inherit'], timeout: 90_000 });
+    const run = spawn(godot, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: 90_000 });
     let output = '';
     run.stdout.on('data', (chunk) => {
       output += chunk;
       process.stdout.write(chunk);
     });
-    // A window closed early also exits with 0, so the final line must be there too.
+    run.stderr.on('data', (chunk) => {
+      output += chunk;
+      process.stderr.write(chunk);
+    });
+    // A script error ends a scenario half-way without a failed check. A window closed early also exits with 0, so the final line must be there too.
     run.once('close', (code, signal) => {
-      const passed = code === 0 && output.includes(`${scenario}: PASSED`);
+      const passed = code === 0 && output.includes(`${scenario}: PASSED`) && !output.includes('SCRIPT ERROR');
       if (!passed) console.log(`${scenario}: did not pass (exit ${code}, signal ${signal})`);
       done(passed ? 0 : 1);
     });

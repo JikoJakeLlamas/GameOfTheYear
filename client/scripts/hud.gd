@@ -25,6 +25,13 @@ signal unhide_chosen
 signal visit_chosen(id: int)
 signal friend_chosen(id: int)
 signal social_pressed
+signal outside_pressed
+signal inside_pressed
+signal furniture_picked(kind: String)
+signal arrange_pressed(what: String)  # turn, place, away or done
+signal ranks_pressed(board: String, who: String)
+signal ranked_visit(key: String)
+signal heart_pressed
 signal post_pressed(page: String)
 signal friend_action(path: String, body: Dictionary)
 signal seed_changed
@@ -80,6 +87,9 @@ var _state: Dictionary
 var _waiting := {"requests": 0, "gifts": 0}  # what the Social button counts
 var _post_page := ""  # of the Post Office, or empty while it is closed
 var _gift := {}  # what the player is about to send
+var _heart_button: Button
+var arranging := false  # furniture, inside the house
+var _arrange_bar: HBoxContainer
 var _in_shop := false  # the look panel was opened at the Clothing Shop
 var _catalog: Dictionary
 
@@ -156,7 +166,7 @@ func show_place(title: String, where: String) -> void:
 
 func _show_buttons() -> void:
 	for control: Control in _shown_in:
-		control.visible = _where in _shown_in[control] and not is_building()
+		control.visible = _where in _shown_in[control] and not is_building() and not arranging
 
 
 ## Keeps controls clear of camera notches and rounded corners.
@@ -815,6 +825,9 @@ func is_building() -> bool:
 
 
 func open_build() -> void:
+	if _where == "room":
+		open_furniture()
+		return
 	if _where != "farm":
 		toast("Go home to your farm to build.")
 		return
@@ -823,6 +836,9 @@ func open_build() -> void:
 	box.add_child(_button("Decorate", "Decorate the farm", func() -> void:
 		close_modal()
 		_start_building(), GREEN))
+	box.add_child(_button("GoInside", "Go inside the house", func() -> void:
+		close_modal()
+		inside_pressed.emit(), GREEN))
 	box.add_child(_button("PaintHouse", "Paint the house", open_paint, BLUE))
 	box.add_child(_button("MoreLand", "Get more land", open_land, BLUE))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
@@ -1163,6 +1179,278 @@ func open_friends(list: Dictionary) -> void:
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
+## While arranging, taps pick up furniture and move it. `holding` tells whether a piece is in hand.
+func show_arranging(on: bool, holding := false) -> void:
+	arranging = on
+	_arrange_bar.visible = on
+	for button: Button in _arrange_bar.get_children():
+		if str(button.name) in ["ArrangeTurn", "ArrangePlace", "ArrangeAway"]:
+			button.disabled = not holding
+	_show_buttons()
+
+
+func open_furniture() -> void:
+	var box := _open_panel("My furniture")
+	_redraw_modal = open_furniture
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	for kind: String in _catalog["room"]["furniture"]:
+		if owned(kind) == 0:
+			continue
+		var button := _button("Hold_" + kind, "", func() -> void:
+			close_modal()
+			furniture_picked.emit(kind), BROWN)
+		button.custom_minimum_size = Vector2(130, 124)
+		var picture := _picture(kind, 74)
+		picture.position = Vector2(28, 6)
+		button.add_child(picture)
+		var text := _label("%s x%d" % [_catalog["items"][kind]["name"], owned(kind)], 15)
+		text.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		text.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		text.offset_bottom = -8
+		text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		button.add_child(text)
+		grid.add_child(button)
+	if grid.get_child_count() == 0:
+		grid.free()
+		box.add_child(_label("Nothing is in your bag. Buy something nice in the shop,\nor press Move things to pick up what is in the room.", 19))
+	else:
+		_scrolled(box, grid, "Furniture", 270)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	row.add_child(_button("MoveThings", "Move things", func() -> void:
+		close_modal()
+		show_arranging(true)
+		toast("Tap something to pick it up."), GREEN))
+	row.add_child(_button("FurnitureShop", "Shop", func() -> void: open_home_shop(), BLUE))
+	row.add_child(_button("RoomLook", "Walls and floor", func() -> void: open_room_look(), BLUE))
+	row.add_child(_button("Close", "Close", close_modal, BROWN))
+	box.add_child(row)
+
+
+func open_home_shop() -> void:
+	var box := _open_panel("Home Improvement")
+	_redraw_modal = open_home_shop
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	for kind: String in _catalog["room"]["furniture"]:
+		var price := int(_catalog["items"][kind]["buyPrice"])
+		var card := _card(grid)
+		card.add_child(_picture(kind, 88))
+		var side := VBoxContainer.new()
+		side.custom_minimum_size.x = 144
+		side.add_theme_constant_override("separation", 4)
+		side.add_child(_label(_catalog["items"][kind]["name"], 18))
+		var stock := _label("In your bag: %d" % owned(kind), 14)
+		stock.modulate.a = 1.0 if owned(kind) > 0 else 0.0
+		side.add_child(stock)
+		var buy := _button("buy_1_" + kind, "%d coins" % price, func() -> void: action_requested.emit("buy", {"item": kind, "qty": 1}), BLUE)
+		buy.custom_minimum_size = Vector2(130, 44)
+		buy.disabled = int(_state["coins"]) < price
+		side.add_child(buy)
+		card.add_child(side)
+	_scrolled(box, grid, "HomeShop", 400)
+	box.add_child(_centered_line("Things go into your bag. Press Arrange inside your house to place them."))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	row.add_child(_button("RoomLook", "Walls and floor", func() -> void: open_room_look(), BLUE))
+	row.add_child(_button("Close", "Close", close_modal, BROWN))
+	box.add_child(row)
+
+
+func open_room_look() -> void:
+	var box := _open_panel("Walls and floor")
+	var look := {"walls": _state["room"]["walls"], "floor": _state["room"]["floor"]}
+	var price := int(_catalog["room"]["paintPrice"])
+	var paint := _button("PaintRoom", "", func() -> void:
+		close_modal()
+		action_requested.emit("paint_room", look), GREEN)
+	# A corner of the room in the chosen colors.
+	var sample := Control.new()
+	sample.custom_minimum_size = Vector2(520, 170)
+	sample.draw.connect(func() -> void:
+		sample.draw_rect(Rect2(0, 0, 520, 104), Color(look["walls"]))
+		sample.draw_rect(Rect2(0, 88, 520, 16), Color("#fbf3e2"))
+		for i in 4:
+			for k in 5:
+				sample.draw_rect(Rect2(k * 130 - 65 * (i % 2), 104 + i * 17, 128, 15), Color(look["floor"]).darkened(0.05 * ((i * 2 + k) % 3))))
+	sample.clip_contents = true
+	box.add_child(sample)
+	var refresh := func() -> void:
+		var same: bool = look["walls"] == _state["room"]["walls"] and look["floor"] == _state["room"]["floor"]
+		paint.disabled = same or int(_state["coins"]) < price
+		paint.text = "Pick a new color" if same else "Change for %d coins" % price
+		sample.queue_redraw()
+	for part: Array in [["walls", "walls", "Walls"], ["floor", "floors", "Floor"]]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		var title := _label(part[2])
+		title.custom_minimum_size.x = 80
+		row.add_child(title)
+		var group := ButtonGroup.new()
+		for hex: String in _catalog["room"][part[1]]:
+			var swatch := _swatch(hex, group, func() -> void:
+				look[part[0]] = hex
+				refresh.call())
+			swatch.name = "room_%s_%d" % [part[0], group.get_buttons().size() - 1]
+			swatch.set_pressed_no_signal(hex == look[part[0]])
+			row.add_child(swatch)
+		box.add_child(row)
+	refresh.call()
+	box.add_child(paint)
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+## The button fades once this farm has a heart from the player.
+func show_heart(given: bool) -> void:
+	_heart_button.modulate.a = 0.45 if given else 1.0
+
+
+const BOARDS := {
+	"farming": {"title": "Best farmers", "one": "point", "many": "points", "how": "Harvest, collect, fish and cook to earn points."},
+	"pretty": {"title": "Prettiest farms", "one": "heart", "many": "hearts", "how": "Visitors give hearts. Decorate your farm and invite friends!"},
+}
+const PLACES: Array[String] = ["1st", "2nd", "3rd"]
+
+
+func open_ranks(view: Dictionary) -> void:
+	var box := _open_panel("Town Hall")
+	box.add_theme_constant_override("separation", 10)
+	var board: String = view["board"]
+	var who: String = view["who"]
+	for choice: Array in [
+		["Board_", [["farming", BOARDS["farming"]["title"]], ["pretty", BOARDS["pretty"]["title"]]], board, func(id: String) -> void: ranks_pressed.emit(id, who)],
+		["Who_", [["everyone", "Everyone"], ["friends", "Friends"]], who, func(id: String) -> void: ranks_pressed.emit(board, id)],
+	]:
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 12)
+		var group := ButtonGroup.new()
+		for option: Array in choice[1]:
+			var button := _choice(choice[0] + option[0], option[1], group, func() -> void: choice[3].call(option[0]))
+			button.custom_minimum_size = Vector2(210 if choice[0] == "Board_" else 140, 46)
+			button.set_pressed_no_signal(option[0] == choice[2])
+			row.add_child(button)
+		box.add_child(row)
+	var words: Dictionary = BOARDS[board]
+	var rows := VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rows.add_theme_constant_override("separation", 6)
+	var here := false
+	for entry: Dictionary in view["rows"]:
+		here = here or entry["me"]
+		_rank_row(rows, entry, board, words)
+	if view["rows"].is_empty():
+		rows.add_child(_label("Nobody is here yet this week. Be the first!", 20))
+	_scrolled(box, rows, "Ranks_" + board + who, 290).custom_minimum_size = Vector2(640, 290)
+	if not here:
+		box.add_child(_centered_line("You are not on this list yet. " + words["how"]))
+	box.add_child(_centered_line("The 3 best of all players win a trophy. New week in %s." % duration(view["endsAt"] - clock.call())))
+	var last := HBoxContainer.new()
+	last.alignment = BoxContainer.ALIGNMENT_CENTER
+	last.add_theme_constant_override("separation", 12)
+	last.add_child(_button("MyTrophies", "My trophies (%d)" % _state["trophies"].size(), open_trophies, BLUE))
+	last.add_child(_button("Close", "Close", close_modal, BROWN))
+	box.add_child(last)
+
+
+func _centered_line(text: String) -> Label:
+	var line := _label(text, 17)
+	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return line
+
+
+func _rank_row(rows: VBoxContainer, entry: Dictionary, board: String, words: Dictionary) -> void:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", _box(Color(0.3, 0.36, 0.16) if entry["me"] else Color(0.24, 0.18, 0.12), 12, 4, Color("#ffd873") if entry["me"] else GOLD.darkened(0.3), 2))
+	var row := HBoxContainer.new()
+	row.custom_minimum_size.y = 50
+	row.add_theme_constant_override("separation", 12)
+	card.add_child(row)
+	var place := int(entry["place"])
+	if place <= 3:
+		row.add_child(_picture("trophy_%s_%d" % [board, place], 48))
+	else:
+		var number := _label(str(place), 21)
+		number.custom_minimum_size.x = 48
+		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		row.add_child(number)
+	var title := _label("%s (you)" % entry["name"] if entry["me"] else entry["name"], 21)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(title)
+	var points := int(entry["points"])
+	var score := _label("%s %s" % [_number(points), words["one" if points == 1 else "many"]], 19)
+	score.add_theme_color_override("font_color", Color("#ffd873"))
+	row.add_child(score)
+	if entry["key"] != null:
+		var visit := _button("VisitRank_%d" % place, "Visit", func() -> void: ranked_visit.emit(entry["key"]), BLUE)
+		visit.custom_minimum_size = Vector2(90, 44)
+		row.add_child(visit)
+	else:
+		var gap := Control.new()
+		gap.custom_minimum_size.x = 90
+		row.add_child(gap)
+	rows.add_child(card)
+
+
+func open_trophies() -> void:
+	var box := _open_panel("My trophies")
+	var won: Array = _state["trophies"]
+	if won.is_empty():
+		var row := _card(box)
+		row.add_child(_picture("trophy_farming_1", 90))
+		row.add_child(_label("No trophies yet.\nEvery Monday the best 3 farmers and the 3 prettiest\nfarms win one. See the lists at the Town Hall in town.", 19))
+	else:
+		var grid := GridContainer.new()
+		grid.columns = 5
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 12)
+		for kind: String in BOARDS:
+			for place in [1, 2, 3]:
+				var count := won.filter(func(t: Dictionary) -> bool: return t["board"] == kind and int(t["place"]) == place).size()
+				if count > 0:
+					_trophy_card(grid, kind, place, "x%d" % count)
+		grid.columns = mini(3, grid.get_child_count())
+		box.add_child(grid)
+		box.add_child(_centered_line("Your best cups stand next to your house, where visitors can see them."))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+## Shown once, when a week ended well.
+func open_won() -> void:
+	var box := _open_panel("You won a trophy!")
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	for trophy: Dictionary in _state["trophies"].filter(func(t: Dictionary) -> bool: return t["isNew"]).slice(0, 4):
+		_trophy_card(row, trophy["board"], int(trophy["place"]), PLACES[int(trophy["place"]) - 1] + " place")
+	box.add_child(row)
+	box.add_child(_centered_line("Well done! It is on the stand next to your house."))
+	box.add_child(_button("Hooray", "Hooray!", func() -> void:
+		close_modal()
+		action_requested.emit("see_trophies", {}), GREEN))
+
+
+func _trophy_card(parent: Container, board: String, place: int, note: String) -> void:
+	var cell := PanelContainer.new()
+	cell.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 14, 10, GOLD.darkened(0.3), 2))
+	var stack := VBoxContainer.new()
+	stack.custom_minimum_size.x = 170
+	var picture := _picture("trophy_%s_%d" % [board, place], 104)
+	picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	stack.add_child(picture)
+	for line: String in [BOARDS[board]["title"], note]:
+		stack.add_child(_centered_line(line))
+	cell.add_child(stack)
+	parent.add_child(cell)
+
+
 func is_post_open() -> bool:
 	return not _post_page.is_empty()
 
@@ -1399,6 +1687,54 @@ func open_vet() -> void:
 	_trade_buttons(_row(box, medicine, "Animal medicine\nHeals one animal at home", 230), "%d coins\nYou have %d" % [price, owned(medicine)], "buy", medicine, [["1", 1], ["5", 5]], int(_state["coins"]) / price, 120)
 	box.add_child(_label("An animal that feels ill gives nothing until it is well.\nIt also gets better by itself after %d hours." % _catalog["vet"]["restHours"], 18))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func open_bank() -> void:
+	var box := _open_panel("Bank")
+	_redraw_modal = open_bank
+	var bank: Dictionary = _state["bank"]
+	var rules: Dictionary = _catalog["bank"]
+	var saved := int(bank["saved"])
+	var hello := _card(box)
+	hello.add_child(_picture("piggy", 150))
+	var side := VBoxContainer.new()
+	side.custom_minimum_size.x = 470
+	side.alignment = BoxContainer.ALIGNMENT_CENTER
+	side.add_child(_label("Your savings", 19))
+	var total := _label("%s coins" % _grouped(saved), 38)
+	total.name = "Saved"
+	total.add_theme_color_override("font_color", Color("#ffd873"))
+	side.add_child(total)
+	var promise := "Put some coins in, and they grow a little every night."
+	if int(bank["next"]) > 0:
+		promise = "+%d coins at midnight, in %s" % [bank["next"], duration(maxf(0.0, bank["nextAt"] - clock.call()))]
+	elif saved > 0:
+		var enough := ceili(100.0 / rules["percent"])
+		promise = "Coins that stay here a whole day start to grow." if saved >= enough else "Save %d coins or more, and they start to grow." % enough
+	side.add_child(_label(promise, 18))
+	if int(bank["earned"]) > 0:
+		side.add_child(_label("Earned so far: %s coins" % _grouped(int(bank["earned"])), 18))
+	hello.add_child(side)
+	for way: Array in [["save", "Put in", int(_state["coins"]), "You have %s", GREEN], ["take", "Take out", saved, "In the bank: %s", BLUE]]:
+		var row := _card(box)
+		var words := _label("%s\n%s" % [way[1], way[3] % _grouped(way[2])], 18)
+		words.custom_minimum_size.x = 200
+		row.add_child(words)
+		for part: Array in [["10", 10], ["50", 50], ["100", 100], ["all", way[2]]]:
+			var button := _button("%s_%s" % [way[0], part[0]], str(part[0]).capitalize(), action_requested.emit.bind(way[0] + "_coins", {"amount": part[1]}), way[4])
+			button.custom_minimum_size.x = 96
+			button.disabled = part[1] < 1 or part[1] > way[2]
+			row.add_child(button)
+	box.add_child(_centered_line("Mang Ramon: You earn %d%% every night, up to %d coins.\nYou can take your coins out any time." % [rules["percent"], rules["mostPerDay"]]))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+## 12345 becomes 12,345.
+func _grouped(amount: int) -> String:
+	var text := str(amount)
+	for i in range(text.length() - 3, 0, -3):
+		text = text.insert(i, ",")
+	return text
 
 
 func open_fishing_shop() -> void:
@@ -1901,9 +2237,14 @@ func _build_controls() -> void:
 		"greet": [Vector2(-218, -168), func() -> void: greet_pressed.emit()],
 		"farm": [Vector2(-114, -118), func() -> void: travel_pressed.emit()],
 		"fish": [Vector2(-218, -278), func() -> void: fish_pressed.emit()],
+		"outside": [Vector2(-114, -118), func() -> void: outside_pressed.emit()],
+		"arrange": [Vector2(-218, -168), open_furniture],
+		"heart": [Vector2(-114, -118), func() -> void: heart_pressed.emit()],
 	}
 	for id: String in actions:
 		var button := _icon_button(id, id.capitalize(), actions[id][1], 62, true)
+		if id == "arrange":
+			(button.get_child(0) as TextureRect).texture = load("res://art/armchair.png")
 		button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 		var corner: Vector2 = actions[id][0]
 		button.offset_left = corner.x
@@ -1911,11 +2252,23 @@ func _build_controls() -> void:
 		button.offset_right = corner.x + button.custom_minimum_size.x
 		button.offset_bottom = corner.y + button.custom_minimum_size.y
 		_play.add_child(button)
+		if id == "heart":
+			_heart_button = button
 		if id == "fish":
 			_fish_label = button.get_child(1)
-		_shown_in[button] = {"shop": ["farm", "town"], "town": ["farm", "visit"], "greet": ["town"], "farm": ["town"], "fish": ["town"]}.get(id, ["farm"])
+		_shown_in[button] = {"shop": ["farm", "town", "room"], "outside": ["room", "guest"], "arrange": ["room"], "town": ["farm", "visit"], "greet": ["town"], "farm": ["town"], "fish": ["town"], "heart": ["visit"]}.get(id, ["farm"])
 	_shown_in[_hotbar] = ["farm"]
 	_show_buttons()
+	_arrange_bar = HBoxContainer.new()
+	_arrange_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 24)
+	_arrange_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_arrange_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_arrange_bar.add_theme_constant_override("separation", 10)
+	_arrange_bar.visible = false
+	for choice: Array in [["ArrangeThings", "My things", open_furniture, BLUE], ["ArrangeTurn", "Turn", arrange_pressed.emit.bind("turn"), BLUE], ["ArrangePlace", "Place here", arrange_pressed.emit.bind("place"), GREEN],
+			["ArrangeAway", "Put away", arrange_pressed.emit.bind("away"), BROWN], ["ArrangeDone", "Done", arrange_pressed.emit.bind("done"), BROWN]]:
+		_arrange_bar.add_child(_button(choice[0], choice[1], choice[2], choice[3]))
+	_play.add_child(_arrange_bar)
 	_build_bar = _hotbar.duplicate()
 	_build_bar.visible = false
 	_play.add_child(_build_bar)

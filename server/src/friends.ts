@@ -143,7 +143,7 @@ CREATE TABLE IF NOT EXISTS friend_codes (
   farm(playerId: number, body: Params) {
     const row = this.mine(playerId, body);
     if (row?.status !== 'friends') throw new GameError(404, 'not_friends');
-    return { farm: this.game.publicFarm(row.asker === playerId ? row.answerer : row.asker, true) };
+    return { farm: this.game.ranks.visit(playerId, row.asker === playerId ? row.answerer : row.asker, true) };
   }
 
   /** For players who hide each other. Gifts between them that nobody opened are gone too. */

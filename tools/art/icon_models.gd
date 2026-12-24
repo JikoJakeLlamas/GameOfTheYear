@@ -7,7 +7,8 @@ const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "l
 		"calamansi", "banana", "coconut", "mango", "calamansi_juice", "banana_cue", "buko_pie", "mango_shake"] + FULL
 ## These fill their picture from edge to edge.
 const FULL: Array[String] = ["eggplant", "strawberry", "chili", "rice", "watermelon", "duck_egg", "goat_milk", "truffle",
-		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift"]
+		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy",
+		"trophy_farming_1", "trophy_farming_2", "trophy_farming_3", "trophy_pretty_1", "trophy_pretty_2", "trophy_pretty_3"]
 const Sculpt := preload("sculpt.gd")
 const LEAF := Color("#4c9a35")
 const PLATE := Color("#eef1f4")
@@ -252,6 +253,25 @@ static func mesh(part: String) -> ArrayMesh:
 			kit.ball(Vector3(0.42, 0.06, 0.34), Vector3(0.24, 0.07, 0.18), Color("#cfd6da"), 16)
 			kit.ball(Vector3(0.42, 0.085, 0.34), Vector3(0.18, 0.05, 0.13), Color("#e2574c"), 14)
 			kit.box(Vector3(0.62, 0.09, 0.26), Vector3(0.3, 0.03, 0.05), Color("#cfd6da"), Vector3(0, 0.35, 0.15))
+		"outside":
+			# An open front door with a green field behind it.
+			kit.box(Vector3(0, 0.62, -0.06), Vector3(0.92, 1.24, 0.08), Color("#a9dcf0"))
+			kit.box(Vector3(0, 0.22, -0.01), Vector3(0.9, 0.44, 0.06), Color("#6fb84a"))
+			kit.ball(Vector3(0.2, 0.95, 0.0), Vector3(0.2, 0.2, 0.04), Color("#ffd23c"), 18)
+			for side: float in [-1.0, 1.0]:
+				kit.box(Vector3(side * 0.5, 0.64, 0), Vector3(0.12, 1.32, 0.18), Color("#6d4526", MeshKit.WOODEN))
+			kit.box(Vector3(0, 1.31, 0), Vector3(1.2, 0.13, 0.22), Color("#6d4526", MeshKit.WOODEN))
+			kit.box(Vector3(0, 0.0, 0.1), Vector3(1.2, 0.1, 0.5), Color("#c2b9a8", MeshKit.STONY))
+			kit.box(Vector3(-0.3, 0.64, 0.33), Vector3(0.09, 1.16, 0.72), Color("#c4483a", MeshKit.WOODEN), Vector3(0, 0.55, 0))
+			kit.ball(Vector3(-0.05, 0.62, 0.55), Vector3.ONE * 0.12, Color("#f0c14b"), 12)
+		"piggy":
+			TownScenery.piggy(kit, Vector3.ZERO, 1.0)
+		"heart":
+			for side: float in [-1.0, 1.0]:
+				kit.ball(Vector3(side * 0.17, 0.5, 0), Vector3(0.56, 0.98, 0.42), Color("#ea3b34"), 36, Vector3(0, 0, side * -0.68))
+			_shine(kit, Vector3(-0.32, 0.72, 0.19), Vector3(0.13, 0.08, 0.05), 0.7)
+		"trophy_farming_1", "trophy_farming_2", "trophy_farming_3", "trophy_pretty_1", "trophy_pretty_2", "trophy_pretty_3":
+			TrophyModels.cup(kit, Vector3.ZERO, 1.0, int(part.right(1)), part.get_slice("_", 1))
 		"gift":
 			# A present in warm paper, with a big red bow and a small letter.
 			var bow := Color("#e2382c")

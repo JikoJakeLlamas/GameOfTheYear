@@ -9,6 +9,7 @@ const MAX_ZOOM := 2.4  # close enough to enjoy new clothes
 
 var zoom := 1.0
 var target: Node3D
+var room_middle: Variant = null  # indoors the camera stays here, unless the player zooms in
 var _focus := Vector3.ZERO
 
 
@@ -24,14 +25,20 @@ func zoom_by(factor: float) -> void:
 
 
 func snap() -> void:
-	_focus = target.position
+	_focus = _wanted()
 	_place()
 
 
 func _process(delta: float) -> void:
 	if target:
-		_focus = _focus.lerp(target.position, 1.0 - exp(-6.0 * delta))
+		_focus = _focus.lerp(_wanted(), 1.0 - exp(-6.0 * delta))
 		_place()
+
+
+func _wanted() -> Vector3:
+	if room_middle == null:
+		return target.position
+	return target.position.lerp(room_middle, clampf(remap(zoom, 1.75, MAX_ZOOM, 0.85, 0.0), 0.0, 0.85))
 
 
 func _place() -> void:
