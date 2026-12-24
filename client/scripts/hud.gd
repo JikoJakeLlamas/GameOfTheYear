@@ -26,6 +26,8 @@ signal visit_chosen(id: int)
 signal friend_chosen(id: int)
 signal social_pressed
 signal outside_pressed
+signal gather_pressed
+signal map_chosen(where: String)  # farm, town or forest
 signal trick_pressed(id: int, trick: String)
 signal ride_pressed(kind: Variant)  # a kind of vehicle, or null to get off
 signal inside_pressed
@@ -623,6 +625,9 @@ func open_market(tab := "crops") -> void:
 		grid.columns = 2
 		grid.add_theme_constant_override("h_separation", 24)
 		grid.add_theme_constant_override("v_separation", 10)
+		for kind: String in _catalog["forest"]["kinds"]:
+			var found: String = _catalog["forest"]["kinds"][kind]["item"]
+			_sell_row(grid, found, _catalog["items"][found]["name"])
 		for item: String in _catalog["craft"]["recipes"]:
 			_sell_row(grid, item, _catalog["items"][item]["name"])
 		_scrolled(box, grid, "Market_crafts", MARKET_ROOM)
@@ -912,8 +917,12 @@ func _draw_build_bar() -> void:
 	if not is_building():
 		return
 	_clear(_build_bar)
+	if build_tool != "remove" and not _catalog["decor"][build_tool].has("price") and owned(build_tool) == 0:
+		build_tool = _catalog["decor"].keys()[0]
 	for kind: String in _catalog["decor"].keys() + ["remove"]:
 		var stock := owned(kind) if kind != "remove" else 0
+		if kind != "remove" and stock == 0 and not _catalog["decor"][kind].has("price"):
+			continue  # made with Craft first
 		var price := 0 if kind == "remove" or stock > 0 else int(_catalog["decor"][kind]["price"])
 		var tile := _bar_tile("Build_" + kind, kind, build_tool == kind, "x%d" % stock if stock > 0 else str(price) if price > 0 else "")
 		tile.modulate.a = 1.0 if price <= int(_state["coins"]) else 0.45
@@ -2450,6 +2459,15 @@ func _build_top_right() -> void:
 	column.add_theme_constant_override("separation", 4)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(minimap)
+	var over := Button.new()  # a tap on the small map opens the big one
+	over.name = "Map"
+	over.flat = true
+	over.focus_mode = Control.FOCUS_NONE
+	over.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for style: String in ["normal", "hover", "pressed"]:
+		over.add_theme_stylebox_override(style, StyleBoxEmpty.new())
+	over.pressed.connect(open_map)
+	minimap.add_child(over)
 	for text: String in ["My Farm", ""]:
 		var tag := _label(text, 17)
 		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2567,6 +2585,35 @@ func open_weather() -> void:
 	_update_modal.call()
 
 
+## Every place the player can go to.
+func open_map() -> void:
+	stop_building()
+	var box := _open_panel("Where to?")
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	for spot: Array in [["forest", "Forest", "Wood, mushrooms,\nflowers and berries"], ["town", "Town", "Shops, food, fishing\nand other players"], ["farm", "My farm", "Your field, animals\nand house"]]:
+		var card := PanelContainer.new()
+		var here: bool = _where == spot[0]
+		card.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 14, 14, GOLD if here else GOLD.darkened(0.3), 2))
+		var stack := VBoxContainer.new()
+		stack.custom_minimum_size.x = 230
+		stack.add_theme_constant_override("separation", 8)
+		card.add_child(stack)
+		var picture := _picture(spot[0], 130)
+		picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		stack.add_child(picture)
+		stack.add_child(_centered_line(spot[1]))
+		stack.add_child(_centered_line(spot[2]))
+		var go := _button("Go_" + spot[0], "You are here" if here else "Go", func() -> void:
+			close_modal()
+			map_chosen.emit(spot[0]), GREEN)
+		go.disabled = here
+		stack.add_child(go)
+		row.add_child(card)
+	box.add_child(row)
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
 func _build_sidebar() -> void:
 	var panel := PanelContainer.new()
 	panel.position = Vector2(16, 108)
@@ -2607,6 +2654,7 @@ func _build_controls() -> void:
 		"harvest": [Vector2(-218, -168), func() -> void: harvest_pressed.emit()],
 		"plant": [Vector2(-114, -118), func() -> void: plant_pressed.emit()],
 		"town": [Vector2(-218, -278), func() -> void: travel_pressed.emit()],
+		"gather": [Vector2(-114, -118), func() -> void: gather_pressed.emit()],
 		"greet": [Vector2(-218, -168), func() -> void: greet_pressed.emit()],
 		"farm": [Vector2(-114, -118), func() -> void: travel_pressed.emit()],
 		"fish": [Vector2(-218, -278), func() -> void: fish_pressed.emit()],
@@ -2619,6 +2667,8 @@ func _build_controls() -> void:
 		var button := _icon_button(id, id.capitalize(), actions[id][1], 62, true)
 		if id == "ride":
 			_ride_button = button
+		if id == "gather":
+			(button.get_child(0) as TextureRect).texture = load("res://art/basket.png")
 		if id == "arrange":
 			(button.get_child(0) as TextureRect).texture = load("res://art/armchair.png")
 		button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -2632,7 +2682,7 @@ func _build_controls() -> void:
 			_heart_button = button
 		if id == "fish":
 			_fish_label = button.get_child(1)
-		_shown_in[button] = {"shop": ["farm", "town", "room"], "ride": ["farm", "town", "visit"], "outside": ["room", "guest"], "arrange": ["room"], "town": ["farm", "visit"], "greet": ["town"], "farm": ["town"], "fish": ["town"], "heart": ["visit"]}.get(id, ["farm"])
+		_shown_in[button] = {"shop": ["farm", "town", "room"], "gather": ["forest"], "ride": ["farm", "town", "visit", "forest"], "outside": ["room", "guest"], "arrange": ["room"], "town": ["farm", "visit", "forest"], "greet": ["town"], "farm": ["town"], "fish": ["town"], "heart": ["visit"]}.get(id, ["farm"])
 	_shown_in[_hotbar] = ["farm"]
 	_show_buttons()
 	_arrange_bar = HBoxContainer.new()

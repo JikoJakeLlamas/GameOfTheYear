@@ -52,6 +52,17 @@
     "fruit_cake": { "name": "Strawberry cake", "sellPrice": 100 },
     "truffle_pasta": { "name": "Truffle pasta", "sellPrice": 165 },
     "blanket": { "name": "Wool blanket", "sellPrice": 200 },
+    "wood": { "name": "Wood", "sellPrice": 2 },
+    "mushroom": { "name": "Mushroom", "sellPrice": 5 },
+    "wildflower": { "name": "Wildflower", "sellPrice": 3 },
+    "berries": { "name": "Berries", "sellPrice": 3 },
+    "mushroom_soup": { "name": "Mushroom soup", "sellPrice": 52 },
+    "berry_pie": { "name": "Berry pie", "sellPrice": 40 },
+    "flower_crown": { "name": "Flower crown", "sellPrice": 22 },
+    "wooden_llama": { "name": "Wooden llama", "sellPrice": 26 },
+    "birdhouse": { "name": "Birdhouse", "sellPrice": 24 },
+    "campfire": { "name": "Campfire", "sellPrice": 28 },
+    "flower_arch": { "name": "Flower arch", "sellPrice": 48 },
     "calamansi_sapling": { "name": "Calamansi sapling", "buyPrice": 60 },
     "calamansi": { "name": "Calamansi", "sellPrice": 3 },
     "banana_sapling": { "name": "Banana sapling", "buyPrice": 100 },
@@ -162,7 +173,14 @@
       "paella": { "needs": { "rice": 3, "hipon": 1, "chili": 1 }, "seconds": 900, "price": 220 },
       "fruit_cake": { "needs": { "strawberry": 3, "egg": 2, "milk": 1 }, "seconds": 1200, "price": 220 },
       "truffle_pasta": { "needs": { "truffle": 1, "goat_milk": 1, "tomato": 2 }, "seconds": 1200, "price": 320 },
-      "blanket": { "needs": { "wool": 4 }, "seconds": 2700, "price": 320 }
+      "blanket": { "needs": { "wool": 4 }, "seconds": 2700, "price": 320 },
+      "mushroom_soup": { "needs": { "mushroom": 3, "milk": 1 }, "seconds": 600 },
+      "berry_pie": { "needs": { "berries": 5, "egg": 2 }, "seconds": 900 },
+      "flower_crown": { "needs": { "wildflower": 4 }, "seconds": 300 },
+      "wooden_llama": { "needs": { "wood": 7 }, "seconds": 1200 },
+      "birdhouse": { "needs": { "wood": 8 }, "seconds": 900 },
+      "campfire": { "needs": { "wood": 10 }, "seconds": 900 },
+      "flower_arch": { "needs": { "wood": 6, "wildflower": 8 }, "seconds": 1800 }
     }
   },
   "weather": {
@@ -195,8 +213,8 @@
     "low": 20,
     "restSeconds": 120,
     "slowBy": 0.25,
-    "costs": { "plant": 1, "harvest": 1, "feed": 1, "collect": 1, "craft": 2, "cast": 2, "plant_tree": 1, "pick": 1 },
-    "food": { "tomato": 4, "carrot": 5, "tomato_sauce": 30, "salad": 60, "cornbread": 70, "cheese": 80, "leche_flan": 100, "grilled_fish": 40, "okoy": 60, "calamansi_juice": 35, "banana_cue": 35, "buko_pie": 70, "mango_shake": 100, "banana": 6, "coconut": 12, "mango": 18, "strawberry": 8, "watermelon": 50, "tortang_talong": 65, "arroz_caldo": 75, "strawberry_jam": 60, "salted_egg": 60, "kesong_puti": 90, "melon_shake": 100, "lumpia": 55, "bibingka": 70, "paella": 90, "fruit_cake": 90, "truffle_pasta": 100 },
+    "costs": { "plant": 1, "harvest": 1, "feed": 1, "collect": 1, "craft": 2, "cast": 2, "plant_tree": 1, "pick": 1, "gather": 1 },
+    "food": { "berries": 4, "mushroom_soup": 65, "berry_pie": 55, "tomato": 4, "carrot": 5, "tomato_sauce": 30, "salad": 60, "cornbread": 70, "cheese": 80, "leche_flan": 100, "grilled_fish": 40, "okoy": 60, "calamansi_juice": 35, "banana_cue": 35, "buko_pie": 70, "mango_shake": 100, "banana": 6, "coconut": 12, "mango": 18, "strawberry": 8, "watermelon": 50, "tortang_talong": 65, "arroz_caldo": 75, "strawberry_jam": 60, "salted_egg": 60, "kesong_puti": 90, "melon_shake": 100, "lumpia": 55, "bibingka": 70, "paella": 90, "fruit_cake": 90, "truffle_pasta": 100 },
     "menus": {
       "cafe": {
         "coffee": { "name": "Coffee", "price": 8, "energy": 15 },
@@ -224,7 +242,10 @@
     "lamp": { "price": 30, "solid": true },
     "scarecrow": { "price": 40, "solid": true },
     "birdbath": { "price": 80, "solid": true },
-    "sprinkler": { "price": 75, "solid": true }
+    "sprinkler": { "price": 75, "solid": true },
+    "birdhouse": { "solid": true },
+    "campfire": { "solid": true },
+    "flower_arch": { "solid": false }
   },
   "house": {
     "paintPrice": 30,
@@ -251,6 +272,7 @@
       { "id": "tree", "text": "Plant a fruit tree", "tip": "Buy a sapling at the market, under Trees.", "event": "plant_tree", "qty": 1, "reward": { "coins": 20 } }
     ],
     "daily": [
+      { "id": "forest", "text": "Gather 12 things in the forest", "event": "gather", "qty": 12, "reward": { "coins": 15 } },
       { "id": "tomato", "text": "Harvest 10 tomatoes", "event": "harvest", "of": "tomato", "qty": 10, "reward": { "coins": 10 } },
       { "id": "carrot", "text": "Harvest 9 carrots", "event": "harvest", "of": "carrot", "qty": 9, "reward": { "coins": 12 } },
       { "id": "corn", "text": "Harvest 9 corn", "event": "harvest", "of": "corn", "qty": 9, "reward": { "coins": 15 } },
@@ -276,6 +298,23 @@
     "fertilizer": { "item": "fertilizer", "left": 0.5 },
     "sprinkler": { "decor": "sprinkler", "growth": 1.25 },
     "basket": { "item": "basket" }
+  },
+  "forest": {
+    "regrowSeconds": 14400,
+    "kinds": {
+      "wood": { "item": "wood", "qty": 2 },
+      "mushroom": { "item": "mushroom", "qty": 1 },
+      "wildflower": { "item": "wildflower", "qty": 2 },
+      "berries": { "item": "berries", "qty": 3 }
+    },
+    "spots": [
+      { "x": 30, "y": 12, "kind": "wood" }, { "x": 26, "y": 16, "kind": "wood" }, { "x": 17, "y": 12, "kind": "wood" }, { "x": 12, "y": 17, "kind": "wood" },
+      { "x": 24, "y": 11, "kind": "wood" }, { "x": 28, "y": 21, "kind": "wood" }, { "x": 4, "y": 18, "kind": "wood" }, { "x": 16, "y": 5, "kind": "wood" },
+      { "x": 27, "y": 19, "kind": "mushroom" }, { "x": 23, "y": 22, "kind": "mushroom" }, { "x": 19, "y": 20, "kind": "mushroom" }, { "x": 16, "y": 9, "kind": "mushroom" },
+      { "x": 24, "y": 4, "kind": "mushroom" }, { "x": 6, "y": 11, "kind": "mushroom" }, { "x": 31, "y": 17, "kind": "wildflower" }, { "x": 24, "y": 13, "kind": "wildflower" },
+      { "x": 18, "y": 16, "kind": "wildflower" }, { "x": 12, "y": 12, "kind": "wildflower" }, { "x": 21, "y": 7, "kind": "wildflower" }, { "x": 3, "y": 13, "kind": "wildflower" },
+      { "x": 28, "y": 11, "kind": "berries" }, { "x": 20, "y": 24, "kind": "berries" }, { "x": 12, "y": 6, "kind": "berries" }, { "x": 6, "y": 17, "kind": "berries" }
+    ]
   },
   "pets": {
     "max": 4,

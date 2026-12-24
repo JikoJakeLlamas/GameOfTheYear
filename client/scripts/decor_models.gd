@@ -1,7 +1,7 @@
 class_name DecorModels
 ## Meshes for the things players place on their farm. Each fits on one tile, centred on its origin.
 
-const PARTS: Array[String] = ["path", "fence", "rail", "flowers", "bush", "bench", "lamp", "scarecrow", "birdbath", "sprinkler"]
+const PARTS: Array[String] = ["path", "fence", "rail", "flowers", "bush", "bench", "lamp", "scarecrow", "birdbath", "sprinkler", "birdhouse", "campfire", "flower_arch"]
 const WOOD := Color("#9a6637", MeshKit.WOODEN)
 const STONE := Color("#c2b9a8", MeshKit.STONY)
 const IRON := Color("#3c3a3d")
@@ -106,6 +106,71 @@ static func mesh(part: String) -> ArrayMesh:
 					var far := i / 8.0
 					var drop := Vector3(cos(turn + far * 0.5) * (0.24 + far * 0.95), 0.64 + far * 1.1 - far * far * 1.68, sin(turn + far * 0.5) * (0.24 + far * 0.95))
 					kit.ball(drop, Vector3(0.045, 0.06, 0.045) * (1.1 - 0.3 * far), Color("#a8e2f7") if (i + arc) % 3 else Color("#eafaff"), 6)
+		"birdhouse":
+			kit.tube(Vector3(0, 0.5, 0), 0.05, 0.045, 1.0, WOOD, Vector3.ZERO, 10)
+			kit.tube(Vector3(0, 0.03, 0), 0.16, 0.12, 0.06, STONE, Vector3.ZERO, 14)
+			for i in 5:
+				kit.box(Vector3(0, 1.0 + i * 0.09, 0), Vector3(0.44, 0.086, 0.38), Color("#5fa9c9", MeshKit.WOODEN).lightened(0.06 * (i % 2)))
+			kit.roof(Vector3(0, 1.4, 0), 0.4, 0.24, 0.6, Color("#c4483a"), Color("#5fa9c9", MeshKit.WOODEN))
+			kit.box(Vector3(0, 0.94, 0.05), Vector3(0.54, 0.04, 0.56), WOOD.lightened(0.15))
+			kit.tube(Vector3(0, 1.22, 0.19), 0.1, 0.1, 0.03, Color("#fff3df"), Vector3(PI / 2.0, 0, 0), 20)
+			kit.tube(Vector3(0, 1.22, 0.196), 0.075, 0.075, 0.03, Color("#2e211a"), Vector3(PI / 2.0, 0, 0), 20)
+			# A small red bird on the step.
+			var bird := Vector3(0.15, 1.05, 0.25)
+			kit.ball(bird, Vector3(0.15, 0.15, 0.19), Color("#e2574c"), 14)
+			kit.ball(bird + Vector3(0, 0.09, 0.05), Vector3.ONE * 0.12, Color("#e8695c"), 12)
+			kit.ball(bird + Vector3(0, -0.02, 0.05), Vector3(0.11, 0.1, 0.11), Color("#ffe6c4"), 10)
+			kit.tube(bird + Vector3(0, 0.085, 0.125), 0.02, 0.002, 0.05, Color("#f0b63a"), Vector3(PI / 2.0, 0, 0), 8)
+			kit.leaf(bird + Vector3(0, 0, -0.07), Vector3(0, 0.03, -0.14), 0.07, Color("#b83a30"))
+			for side: float in [-1.0, 1.0]:
+				kit.ball(bird + Vector3(side * 0.042, 0.11, 0.095), Vector3.ONE * 0.022, Color("#1d1512"), 6)
+				kit.leaf(bird + Vector3(side * 0.07, 0.03, 0.03), Vector3(side * 0.02, -0.02, -0.13), 0.07, Color("#b83a30"))
+			for i in 5:  # ivy on the post
+				kit.leaf(Vector3(0.04 * cos(i * 2.0), 0.15 + i * 0.15, 0.04), Vector3(0.1 * cos(i * 2.0), 0.05, 0.09), 0.1, Color("#5fa344").lightened(0.05 * (i % 2)))
+		"campfire":
+			for i in 11:
+				var turn := TAU * i / 11.0
+				kit.ball(Vector3(cos(turn) * 0.38, 0.06, sin(turn) * 0.36), Vector3(0.2, 0.16, 0.17), STONE.darkened(0.1 * (i % 3)), 10, Vector3(0, -turn, 0))
+			kit.tube(Vector3(0, 0.03, 0), 0.32, 0.3, 0.05, Color("#3a302b"), Vector3.ZERO, 22)
+			for i in 6:
+				var turn := TAU * i / 6.0 + 0.3
+				kit.pipe(Vector3(cos(turn) * 0.27, 0.05, sin(turn) * 0.26), Vector3(-cos(turn) * 0.03, 0.36, -sin(turn) * 0.03), 0.045, Color("#6d4526", MeshKit.BARK).lightened(0.05 * (i % 2)))
+			for i in 8:
+				kit.ball(Vector3(cos(i * 2.4) * 0.17, 0.07, sin(i * 2.4) * 0.16), Vector3(0.1, 0.06, 0.09), MeshKit.glowing(Color("#ff6a2a")), 7)
+			for flame: Array in [[0.0, 0.0, 0.2, 0.62, "#ff7a1e"], [0.1, 0.05, 0.13, 0.42, "#ff9a2e"], [-0.1, 0.04, 0.13, 0.45, "#ff8a26"], [0.02, 0.1, 0.12, 0.42, "#ffc23c"], [0.0, 0.13, 0.07, 0.26, "#fff0a0"]]:
+				var foot := Vector3(flame[0], 0.13, flame[1])
+				kit.ball(foot + Vector3(0, flame[2] * 0.6, 0), Vector3(flame[2] * 1.5, flame[2] * 1.9, flame[2] * 1.4), MeshKit.glowing(Color(flame[4])), 14)
+				kit.tube(foot + Vector3(0, flame[2] * 0.9 + flame[3] * 0.4, 0), flame[2] * 0.68, 0.004, flame[3] * 0.85, MeshKit.glowing(Color(flame[4])), Vector3(0, 0, flame[0]), 14)
+		"flower_arch":
+			for side: float in [-1.0, 1.0]:
+				for z: float in [-0.14, 0.14]:
+					kit.box(Vector3(side * 0.42, 0.72, z), Vector3(0.06, 1.44, 0.06), Landscape.TRIM)
+				for i in 5:
+					kit.box(Vector3(side * 0.42, 0.2 + i * 0.27, 0), Vector3(0.035, 0.035, 0.28), Landscape.TRIM)
+				kit.tube(Vector3(side * 0.42, 0.04, 0), 0.14, 0.11, 0.08, STONE, Vector3.ZERO, 12)
+			for z: float in [-0.14, 0.14]:
+				var last := Vector3(-0.42, 1.42, z)
+				for i in range(1, 11):
+					var turn := PI * i / 10.0
+					var next := Vector3(-cos(turn) * 0.42, 1.42 + sin(turn) * 0.38, z)
+					kit.pipe(last, next, 0.032, Landscape.TRIM)
+					last = next
+			for i in 46:
+				var p := i / 45.0
+				var at := Vector3.ZERO
+				if p < 0.33:
+					at = Vector3(-0.44, 0.15 + p / 0.33 * 1.27, 0)
+				elif p > 0.67:
+					at = Vector3(0.44, 0.15 + (1.0 - p) / 0.33 * 1.27, 0)
+				else:
+					var turn := (p - 0.33) / 0.34 * PI
+					at = Vector3(-cos(turn) * 0.46, 1.42 + sin(turn) * 0.43, 0)
+				at += Vector3(0, 0, 0.17 * sin(i * 2.4))
+				for k in 3:
+					var angle := i * 1.3 + k * 2.1
+					kit.leaf(at, Vector3(cos(angle) * 0.11, sin(angle) * 0.08, 0.07), 0.1, Color("#5a9f3f").lightened(0.06 * k))
+				if i % 2 == 0:
+					Landscape.blossom(kit, at + Vector3(0, 0.02, 0.09), 0.095, [Color("#f07fb4"), Color("#fff3f7"), Color("#8f6be0"), Color("#ffc84a")][(i / 2) % 4])
 		"birdbath":
 			kit.tube(Vector3(0, 0.08, 0), 0.32, 0.26, 0.16, STONE)
 			kit.tube(Vector3(0, 0.42, 0), 0.14, 0.11, 0.6, STONE.lightened(0.08))

@@ -40,6 +40,7 @@ const CRAFTSMAN_LOOK := {"body": "man", "skin": "#b57a50", "hair": "#8d8d96", "s
 const PET_KEEPER_LOOK := {"body": "woman", "skin": "#d9a37a", "hair": "#6b3f22", "style": "bob", "outfit": "overalls", "shirt": "#e88ab0", "pants": "#3c5488", "shoes": "sneakers", "shoe_color": "#f3ead8", "lips": "#e0795a", "accent": "#f0c14b"}
 const GREET_SECONDS := 4.0
 
+var to_forest: Rect2i  # the end of the road that leads there
 var sky_talk := ""  # a key of SKY_TALK, or empty
 var _models: Array[Avatar] = []
 var _deals := {}
@@ -54,6 +55,7 @@ func build(catalog: Dictionary) -> void:
 	title = "Town"
 	exit = Rect2i(25, 44, 4, 1)
 	arrival = Vector2i(27, 41)
+	to_forest = Rect2i(0, 8, 1, 3)
 	waters = [Vector3(27, 0, 24), Vector3(50, 0, 23), Vector3(50, 0, 28)]
 	_lay_out(TownScenery.REGION, TownScenery.solid(), TownScenery.TREES + TownScenery.BLOSSOMS)
 	var scenery := TownScenery.new()

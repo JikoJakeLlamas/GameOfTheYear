@@ -15,6 +15,8 @@ const HABITS := {
 	"duckling": {"idle": ["wiggle", "hops", "peck"], "greet": "wiggle", "near": ["hops", "wiggle", "spin"], "hurry": 2.2},
 	"goat": {"idle": ["graze", "look", "shake", "rear"], "greet": "rear", "near": ["nuzzle", "nod", "look", "rear"], "hurry": 1.8},
 	"kid": {"idle": ["frolic", "look", "graze"], "greet": "frolic", "near": ["frolic", "spin", "nuzzle"], "hurry": 2.6},
+	"deer": {"idle": ["graze", "graze", "look", "swish"], "greet": "look", "near": ["look", "nod", "swish"], "hurry": 3.4},
+	"rabbit": {"idle": ["sniff", "sniff", "graze", "look", "hops"], "greet": "sniff", "near": ["sniff", "look"], "hurry": 4.2},
 	"dog": {"idle": ["look", "sit", "wag", "bow"], "greet": "wag", "near": ["wag", "bow", "sit", "chase", "nuzzle"], "hurry": 2.6},
 	"cat": {"idle": ["sit", "groom", "look", "stretch"], "greet": "rub", "near": ["rub", "groom", "sit", "stretch", "pounce"], "hurry": 1.8},
 	"pig": {"idle": ["root", "root", "look", "roll"], "greet": "trot", "near": ["root", "look", "roll", "trot"], "hurry": 1.5},
@@ -24,7 +26,7 @@ const LENGTHS := {
 	"look": 2.4, "graze": 3.6, "shake": 0.8, "pronk": 1.9, "nuzzle": 1.8, "swish": 2.0, "nod": 1.7,
 	"frolic": 1.5, "peck": 1.6, "flutter": 1.3, "hops": 1.4, "spin": 0.9,
 	"dabble": 2.4, "wiggle": 1.2, "flap": 1.5, "rear": 1.8, "root": 3.0, "roll": 3.2, "trot": 1.6,
-	"sit": 3.4, "wag": 1.8, "bow": 1.8, "chase": 1.7, "groom": 3.0, "stretch": 2.4, "rub": 2.0, "pounce": 1.4,
+	"sniff": 2.2, "sit": 3.4, "wag": 1.8, "bow": 1.8, "chase": 1.7, "groom": 3.0, "stretch": 2.4, "rub": 2.0, "pounce": 1.4,
 }
 
 ## What an animal is called until it is half grown.
@@ -45,6 +47,8 @@ const JOINTS := {
 	"duck": {"head": Vector3(0, 0.46, 0.2), "wing": Vector3(0.19, 0.46, 0.05), "legs": [Vector3(-0.1, 0.2, 0.0), Vector3(0.1, 0.2, 0.0)]},
 	"duckling": {},
 	"goat": {"head": Vector3(0, 0.86, 0.32), "tail": Vector3(0, 0.86, -0.52), "legs": [Vector3(-0.16, 0.5, 0.28), Vector3(0.16, 0.5, 0.28), Vector3(-0.17, 0.5, -0.34), Vector3(0.17, 0.5, -0.34)]},
+	"deer": {"head": Vector3(0, 1.02, 0.36), "tail": Vector3(0, 1.04, -0.5), "legs": [Vector3(-0.13, 0.72, 0.28), Vector3(0.13, 0.72, 0.28), Vector3(-0.14, 0.72, -0.34), Vector3(0.14, 0.72, -0.34)]},
+	"rabbit": {"head": Vector3(0, 0.27, 0.13)},
 	"dog": {"head": Vector3(0, 0.68, 0.29), "tail": Vector3(0, 0.6, -0.4), "legs": [Vector3(-0.11, 0.38, 0.2), Vector3(0.11, 0.38, 0.2), Vector3(-0.12, 0.38, -0.28), Vector3(0.12, 0.38, -0.28)]},
 	"cat": {"head": Vector3(0, 0.5, 0.23), "tail": Vector3(0, 0.44, -0.32), "legs": [Vector3(-0.08, 0.28, 0.14), Vector3(0.08, 0.28, 0.14), Vector3(-0.09, 0.28, -0.22), Vector3(0.09, 0.28, -0.22)]},
 	"pig": {"head": Vector3(0, 0.64, 0.4), "tail": Vector3(0, 0.7, -0.6), "legs": [Vector3(-0.21, 0.36, 0.3), Vector3(0.21, 0.36, 0.3), Vector3(-0.22, 0.36, -0.4), Vector3(0.22, 0.36, -0.4)]},
@@ -63,6 +67,7 @@ var can_stand := Callable()
 var action := ""  # what it is doing right now, or empty
 var greetings := 0
 var quiet := false  # never shows what it needs
+var shy := false  # keeps away from the player
 var sick := false  # lies down and waits for medicine
 var _body: Node3D
 var _head: Node3D
@@ -169,8 +174,9 @@ func _notice_player() -> void:
 		_near = true
 		greetings += 1
 		_start(_habits["greet"])
-		call_out()
-		_show_heart()
+		if not shy:
+			call_out()
+			_show_heart()
 
 
 ## Does something at once, because the player asked.
@@ -223,6 +229,21 @@ func _choose_goal(delta: float) -> float:
 			gap = position.distance_to(follow.position)
 		_goal = follow.position if gap > (2.5 if follow is Avatar and follow.is_riding() else 1.7) else position
 		return maxf(4.4, follow.speed if follow is Avatar else 0.0) if gap > 3.0 else 2.4
+	if _near and shy:
+		var away := position - player.position
+		if away.length() > (4.2 if kind == "deer" else 3.2):
+			_goal = position
+			return 1.0
+		var safe := position + away.normalized() * 2.5
+		# Around the player when the way back is closed.
+		for turn: float in [0.0, 0.8, -0.8, 1.6, -1.6, 2.4]:
+			var other := position + (away.normalized() * 2.0).rotated(Vector3.UP, turn)
+			if pen.has_point(Vector2(other.x, other.z)) and (not can_stand.is_valid() or can_stand.call(other)):
+				safe = other
+				break
+		_goal = Vector3(clampf(safe.x, pen.position.x, pen.end.x), 0, clampf(safe.z, pen.position.y, pen.end.y))
+		action = ""
+		return _habits["hurry"]
 	if _near:
 		# Come to the fence closest to the player.
 		var wish := player.position + _spot
@@ -278,6 +299,9 @@ func _pose(delta: float, moved: bool) -> void:
 		lift = absf(sin(_phase)) * 0.05
 		tilt.z = sin(_phase) * (0.13 if kind == "duck" else 0.04)  # ducks waddle
 		stride = sin(_phase) * 0.5
+		if kind == "rabbit":
+			lift = absf(sin(_phase * 0.8)) * 0.16
+			tilt = Vector3(-cos(_phase * 0.8 * 2.0) * 0.16, 0, 0)
 		head.x += sin(_phase * 2.0) * (0.12 if kind == "chicken" else 0.04)
 	elif not action.is_empty():
 		var t := _action_time
@@ -290,6 +314,11 @@ func _pose(delta: float, moved: bool) -> void:
 				head.x += ease_in_out * (1.45 if kind == "llama" else 0.95) + sin(t * 9.0) * 0.05 * ease_in_out
 			"shake":
 				head.z += sin(t * 24.0) * 0.3 * ease_in_out
+			"sniff":  # up on its hind legs, with a busy nose
+				tilt.x = -0.45 * ease_in_out
+				lift = 0.03 * ease_in_out
+				head.x += (0.25 + sin(t * 26.0) * 0.05) * ease_in_out
+				head.y += sin(t * 2.5) * 0.4 * ease_in_out
 			"nuzzle":
 				head += Vector3(0.45, 0, sin(t * 5.0) * 0.3) * ease_in_out
 			"pronk":  # llamas really do bounce on stiff legs when happy

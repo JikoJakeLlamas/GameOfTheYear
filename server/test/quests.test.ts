@@ -121,7 +121,7 @@ test('every quest in the catalog can be finished', () => {
   const produce = Object.values(catalog.crops).map((c) => c.produce);
   for (const q of [...guide, ...daily]) {
     const allowed = {
-      plant: Object.keys(catalog.crops), harvest: produce, sell: Object.keys(catalog.items), craft: Object.keys(catalog.craft.recipes), eat_out: [], plant_tree: Object.keys(catalog.trees), pick: Object.values(catalog.trees).map((t) => t.produce), reel: Object.keys(catalog.fishing.fish), rename: [], visit: [], greet: [], send_gift: [],
+      plant: Object.keys(catalog.crops), harvest: produce, sell: Object.keys(catalog.items), craft: Object.keys(catalog.craft.recipes), eat_out: [], plant_tree: Object.keys(catalog.trees), pick: Object.values(catalog.trees).map((t) => t.produce), reel: Object.keys(catalog.fishing.fish), gather: Object.values(catalog.forest.kinds).map((k) => k.item), rename: [], visit: [], greet: [], send_gift: [],
       own: Object.keys(catalog.animals), feed: Object.keys(catalog.animals), collect: Object.values(catalog.animals).map((a) => a.produce),
     }[q.event] as string[] | undefined;
     assert.ok(allowed && (!q.of || allowed.includes(q.of)), q.text);

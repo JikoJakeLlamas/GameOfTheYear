@@ -200,7 +200,7 @@ func set_decor(list: Array) -> void:
 		_grid.set_point_solid(tile, _solid_kinds.get(kind, false))
 		if spots.has(kind):
 			spots[kind].append(center(tile))
-		if kind == "lamp":
+		if kind in ["lamp", "campfire"]:
 			spots["lamplight"].append(center(tile) + Vector3(0, 0.06, 0))
 		if kind == "fence":
 			# Rails reach halfway to each neighboring fence. One that stands alone gets a short piece.

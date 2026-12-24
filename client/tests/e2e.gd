@@ -42,6 +42,8 @@ func _ready() -> void:
 	elif scenario == "animals":
 		await run_animals()
 		await run_food()
+	elif scenario == "forest":
+		await run_forest()
 	elif scenario == "pets":
 		await run_pets()
 	elif scenario == "ranks":
@@ -425,7 +427,7 @@ func run_pasture() -> void:
 	await shot("145-ripe")
 	game.hud.open_craft()
 	await wait(0.2)
-	check(screen.encloses(game.hud._modal.get_child(0).get_child(0).get_global_rect()), "nineteen recipes fit the screen")
+	check(screen.encloses(game.hud._modal.get_child(0).get_child(0).get_global_rect()), "the recipes fit the screen")
 	await see("Make_1_chili_sauce")
 	await press(find("Make_1_chili_sauce"))
 	await until(func() -> bool: return game.state["crafts"].size() == 1)
@@ -1478,6 +1480,96 @@ func run_store() -> void:
 	await tap_tile(Vector2i(12, 14))
 	await until(func() -> bool: return game.hud.owned("carrot") == had + 12)
 	check(game.farm.planting_at(Vector2i(12, 13)).is_empty() and not game.farm.planting_at(Vector2i(16, 14)).is_empty(), "the big basket harvests the tiles around")
+
+
+func run_forest() -> void:
+	await call_test("coins?to=500")
+	await click(game.hud.minimap.get_global_rect().get_center())
+	await until(func() -> bool: return find("Go_forest") != null)
+	check(panel_fits() and (find("Go_farm") as Button).disabled, "the map shows where to go")
+	await shot("170-map")
+	await press(find("Go_forest"))
+	await until(func() -> bool: return game.forest != null and game.place == game.forest and not game.hud._cover.visible)
+	var forest: Forest = game.forest
+	for i in game.catalog["forest"]["spots"].size():
+		check(forest.is_open(forest.tile_of(i)) and not forest.path(game.avatar.position, forest.tile_of(i)).is_empty(), "spot %d can be reached" % i)
+	check(find("Plant_all") == null and not game.farm.visible, "only the forest is shown")
+	await wait(1.0)
+	await shot("171-forest")
+	await press(find("Gather"))
+	await until(func() -> bool: return game.state["inventory"].size() > 0 and game.state["forest"].max() > 0)
+	var first: int = game.state["forest"].find(game.state["forest"].max())
+	check(not forest._full[first].visible and forest._bare[first].visible, "what was gathered is gone")
+	game._gather(first)
+	check(game.hud._toast.text.contains("grows back in"), "it says when more grows")
+	# A tap on a berry bush walks there and picks.
+	var bush := 20
+	game.avatar.position = forest.center(Vector2i(28, 14))
+	game.camera.snap()
+	await wait(0.2)
+	await click(game.camera.unproject_position(forest.center(forest.tile_of(bush)) + Vector3(0, 0.3, 0)))
+	await until(func() -> bool: return int(game.state["inventory"].get("berries", 0)) == 3)
+	for i in game.catalog["forest"]["spots"].size():
+		if float(game.state["forest"][i]) == 0.0:
+			await game.perform("gather", {"spot": i})
+	check(int(game.state["inventory"]["wood"]) == 16 and int(game.state["inventory"]["wildflower"]) == 12, "everything goes into the bag")
+	game._gather_nearest()
+	check(game.hud._toast.text.contains("found everything"), "nothing is left for now")
+	await skip(14_401_000)
+	await game._connect_again()
+	await until(func() -> bool: return forest._full[first].visible)
+	check(forest._full[first].visible, "it has grown back")
+	# Deer keep away.
+	var deer: Critter = forest.get_children().filter(func(child: Node) -> bool: return child is Critter and child.kind == "deer")[0]
+	game.avatar.position = deer.position + Vector3(1.2, 0, 0.4)
+	await wait(2.5)
+	check(deer.position.distance_to(game.avatar.position) > 2.2 and forest.can_stand(deer.position), "a deer runs away")
+	game.camera.zoom = 1.9
+	game.avatar.position = deer.position + Vector3(4.4, 0, 0.6)
+	game.camera.snap()
+	await wait(0.4)
+	await shot("172-deer")
+	game.avatar.position = forest.center(Vector2i(6, 14))
+	game.camera.snap()
+	await wait(1.0)
+	await shot("173-camp")
+	game.camera.zoom = 1.0
+	# Out by the road, and back in from the town.
+	game.avatar.position = forest.center(Vector2i(33, 14))
+	await click_ground_east()
+	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
+	check(game.town.tile_at(game.avatar.position).x <= 3, "the road from the forest comes into town from the west")
+	await wait(1.0)
+	await shot("174-town-road")
+	game._go(Vector2i(0, 9), Callable())
+	await until(func() -> bool: return game.place == game.forest and not game.hud._cover.visible)
+	check(game.hud._where == "forest", "and leads back")
+	# Craft things for the farm.
+	await game.perform("craft", {"item": "campfire", "qty": 1})
+	game.hud.open_market("crafts")
+	await wait(0.2)
+	check(panel_fits(), "the market panel fits the screen")
+	await shot("175-sell")
+	await press(find("Close"))
+	await skip(1_000_000)
+	await game.perform("take_crafts", {})
+	check(game.hud.owned("campfire") == 1, "a campfire is ready")
+	game._go_to("farm")
+	await until(func() -> bool: return game.place == game.farm and not game.hud._cover.visible)
+	check(not forest.visible, "the forest is hidden at home")
+	await game.perform("place_decor", {"kind": "campfire", "x": 6, "y": 10})
+	check(game.hud.owned("campfire") == 0, "it stands on the field")
+	game.avatar.position = game.farm.center(Vector2i(7, 11))
+	game.camera.zoom = 2.0
+	game.camera.snap()
+	await wait(1.0)
+	await shot("176-campfire")
+
+
+func click_ground_east() -> void:
+	game.camera.snap()
+	await wait(0.2)
+	await click(game.camera.unproject_position(game.forest.center(Vector2i(35, 14))))
 
 
 func run_pets() -> void:

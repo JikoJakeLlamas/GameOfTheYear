@@ -8,6 +8,7 @@ import { Garage, GARAGE_SCHEMA, type VehicleCatalog } from './garage.ts';
 import { Health, HEALTH_SCHEMA, type HealthCatalog } from './health.ts';
 import { Supplies, type SuppliesCatalog } from './supplies.ts';
 import { type PetCatalog, Pets, PETS_SCHEMA } from './pets.ts';
+import { Forest, FOREST_SCHEMA, type ForestCatalog } from './forest.ts';
 import { Workshop, WORKSHOP_SCHEMA } from './workshop.ts';
 import { Room, ROOM_SCHEMA, type RoomCatalog } from './room.ts';
 import { Weather, type WeatherCatalog } from './weather.ts';
@@ -62,11 +63,12 @@ export type Catalog = {
   craft: { spots: number; spotPrices: number[]; batch: number; recipes: Record<string, { needs: Record<string, number | undefined>; seconds: number; price?: number }> };
   weather: WeatherCatalog;
   pets: PetCatalog;
+  forest: ForestCatalog;
   energy: Energy;
   fishing: Fishing;
   farm: { size: number; house: Rect; market: Rect };
-  /** Farm decorations. The key is also the item kept in the bag. Solid ones cannot be walked through. */
-  decor: Record<string, { price: number; solid: boolean }>;
+  /** Farm decorations. Those without a price are made with Craft. The key is also the item kept in the bag. Solid ones cannot be walked through. */
+  decor: Record<string, { price?: number; solid: boolean }>;
   house: { paintPrice: number; roof: string[]; walls: string[] }; // the first colors are free
   quests: QuestCatalog;
   greetings: Record<string, { text: string; move: string }>;
@@ -314,6 +316,7 @@ export class Game {
   readonly garage: Garage;
   private supplies: Supplies;
   private workshop: Workshop;
+  private forest: Forest;
   pets: Pets;
 
   constructor(dbPath: string, now: () => number = Date.now) {
@@ -321,7 +324,7 @@ export class Game {
     this.now = now;
     this.weather = new Weather(now);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA);
+    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA + FOREST_SCHEMA);
     this.quests = new Quests(this.db, now, (id, { coins, items }) => {
       if (coins) this.db.prepare('UPDATE players SET coins = coins + ? WHERE id = ?').run(coins, id);
       for (const [item, qty] of Object.entries(items ?? {})) if (qty) this.addItem(id, item, qty);
@@ -333,6 +336,7 @@ export class Game {
     this.garage = new Garage(this);
     this.supplies = new Supplies(this);
     this.workshop = new Workshop(this);
+    this.forest = new Forest(this);
     this.pets = new Pets(this);
     this.beforeDelete.push((id) => this.ranks.forget(id));
     this.moreActions.give_heart = (id) => this.ranks.giveHeart(id);
@@ -404,7 +408,7 @@ export class Game {
   deletePlayer(id: number) {
     this.transaction(() => {
       for (const erase of this.beforeDelete) erase(id);
-      for (const table of ['pets', 'workshops', 'recipes', 'vehicles', 'health', 'savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'animals', 'inventory'])
+      for (const table of ['forest_spots', 'pets', 'workshops', 'recipes', 'vehicles', 'health', 'savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
       this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
@@ -489,6 +493,7 @@ export class Game {
       vehicles: this.garage.vehicles(playerId),
       ride: this.garage.riding(playerId),
       pets: this.pets.view(playerId),
+      forest: this.forest.view(playerId),
       workshop: { spots: this.workshop.spots(playerId), recipes: this.workshop.recipes(playerId) },
       visits: VISITS[Number(p.visits_open)]!,
       land: Number(p.land),
@@ -689,6 +694,7 @@ export class Game {
       this.needFree(id, x, y);
       const fromBag = this.db.prepare('UPDATE inventory SET qty = qty - 1 WHERE player_id = ? AND item = ? AND qty > 0').run(id, kind).changes === 1;
       const cost = fromBag ? 0 : catalog.decor[kind].price;
+      if (cost === undefined) throw new GameError(409, 'make_it_first');
       if (cost) this.pay(id, cost);
       this.db.prepare('INSERT INTO decor (player_id, x, y, kind) VALUES (?, ?, ?, ?)').run(id, x, y, kind);
       return { kind, coins: -cost };

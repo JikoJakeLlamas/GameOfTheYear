@@ -6,7 +6,7 @@ const PING_SECONDS := 60.0
 const DRAG_LIMIT := 18.0
 const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
-	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "buy_vehicle": "coin", "paint_vehicle": "craft", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
+	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "buy_vehicle": "coin", "paint_vehicle": "craft", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
 	"paint_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
@@ -60,6 +60,8 @@ const MESSAGES := {
 	"not_enough_saved": "There is not that much in the bank.",
 	"checked_today": "You had your check-up today. Come back tomorrow!",
 	"still_strong": "Your vitamins still work. One at a time!",
+	"not_grown_back": "Nothing here yet. It grows back.",
+	"make_it_first": "You have none. Make one with Craft first.",
 	"too_many_pets": "Your house is full of pets already!",
 	"cuddled_today": "It had its cuddle today. Come back tomorrow!",
 	"already_owned": "You have one already.",
@@ -82,6 +84,7 @@ var api := Api.new()
 var hud := Hud.new()
 var farm := Farm.new()
 var town: Town  # built on the first visit
+var forest: Forest  # built on the first visit
 var angler := Angler.new()  # the fishing line, inside the town
 var crowd := Crowd.new()  # other players, inside the town
 var place: Place = farm
@@ -173,6 +176,8 @@ func _ready() -> void:
 	hud.trick_pressed.connect(func(id: int, trick: String) -> void:
 		if herd.pet(id):
 			herd.pet(id).perform(trick))
+	hud.gather_pressed.connect(_gather_nearest)
+	hud.map_chosen.connect(_go_to)
 	hud.outside_pressed.connect(_go_outside)
 	hud.furniture_picked.connect(func(kind: String) -> void: _hold(room.spot_for(kind, room.tile_at(avatar.position))))
 	hud.arrange_pressed.connect(_arrange)
@@ -469,7 +474,7 @@ func _enter(new_state: Dictionary) -> void:
 
 ## Goes through the gate: home and town lead to each other, and a visited farm leads back to town.
 ## Only the current place is drawn and animated.
-func _travel(their_farm := {}) -> void:
+func _travel(their_farm := {}, wanted := "") -> void:
 	_travelling = true
 	_stop_fishing()
 	hud.stop_building()
@@ -477,7 +482,10 @@ func _travel(their_farm := {}) -> void:
 	avatar.walk(PackedVector3Array())
 	place.unmark()
 	var visiting := not their_farm.is_empty()
-	await hud.cover("Visiting %s..." % their_farm["name"] if visiting else "Going home..." if place == town else "Going to town...")
+	if wanted.is_empty():
+		wanted = "farm" if place == town else "town"
+	var from_forest := place == forest and forest != null
+	await hud.cover("Visiting %s..." % their_farm["name"] if visiting else {"farm": "Going home...", "town": "Going to town...", "forest": "Going to the forest..."}[wanted])
 	if town == null:
 		town = Town.new()
 		town.build(catalog)
@@ -488,7 +496,13 @@ func _travel(their_farm := {}) -> void:
 		town.add_child(angler)
 		add_child(town)
 		town.fill_pet_pen(avatar)
-	place = farm if place == town else town
+	if wanted == "forest" and forest == null:
+		forest = Forest.new()
+		forest.build(catalog)
+		add_child(forest)
+		forest.fill(avatar)
+		forest.show_spots(state["forest"], now_ms())
+	place = {"farm": farm, "town": town, "forest": forest}[wanted]
 	_leave_room()
 	if visited:
 		visited.queue_free()
@@ -500,14 +514,19 @@ func _travel(their_farm := {}) -> void:
 	_show_only_here()
 	_mount()
 	avatar.position = place.center(place.arrival)
-	if place == town:
-		avatar.position.x += randi_range(-1, 1)  # so arrivals do not stand inside each other
 	avatar.rotation.y = PI
+	if place == forest:
+		avatar.rotation.y = -PI / 2.0
+	elif place == town and from_forest:
+		avatar.position = town.center(Vector2i(2, 9))
+		avatar.rotation.y = PI / 2.0
+	elif place == town:
+		avatar.position.x += randi_range(-1, 1)  # so arrivals do not stand inside each other
 	herd.move_to(place)
 	camera.snap()
 	hud.minimap.place = place
 	sounds.set_song("town" if place == town else "farm")
-	hud.show_place(place.title, "farm" if place == farm else "town" if place == town else "visit")
+	hud.show_place(place.title, "farm" if place == farm else "town" if place == town else "forest" if place == forest else "visit")
 	if place == town:
 		crowd.enter(api.base_url, api.token)
 	else:
@@ -517,10 +536,16 @@ func _travel(their_farm := {}) -> void:
 
 
 func _show_only_here() -> void:
-	for each: Place in [farm, town, visited, room]:
+	for each: Place in [farm, town, forest, visited, room]:
 		if each:
 			each.visible = each == place
 			each.process_mode = PROCESS_MODE_INHERIT if each == place else PROCESS_MODE_DISABLED
+
+
+## From the map. where is farm, town or forest.
+func _go_to(where: String) -> void:
+	if not _travelling and place != {"farm": farm, "town": town, "forest": forest}[where]:
+		_travel({}, where)
 
 
 ## Into the house of the farm where the player is.
@@ -736,6 +761,8 @@ func _apply(new_state: Dictionary) -> void:
 	farm.refresh(now_ms())
 	herd.set_animals(state["animals"])
 	herd.set_pets(state["pets"])
+	if forest:
+		forest.show_spots(state["forest"], now_ms())
 	herd.refresh(now_ms())
 	hud.show_state(state, catalog)
 	_mount()
@@ -777,7 +804,7 @@ func perform(action: String, params: Dictionary) -> bool:
 	_last_result = result
 	var news := ""
 	match action:
-		"harvest", "collect", "pick":
+		"harvest", "collect", "pick", "gather":
 			news = ("+%d %s" % [result["qty"], catalog["items"][result["item"]]["name"]])
 			if result.get("sick", false):
 				news += "\nOh no, your %s does not feel well." % catalog["animals"][params["kind"]]["name"].to_lower()
@@ -933,6 +960,8 @@ func _process(delta: float) -> void:
 			_visited_herd.refresh(now_ms())
 		farm.refresh(now_ms())
 		herd.refresh(now_ms())
+		if place == forest and forest:
+			forest.show_spots(state["forest"], now_ms())
 	if angler.active and hud.is_modal_open():
 		_stop_fishing()
 	if is_playing() and not hud.is_modal_open() and not _travelling:
@@ -949,6 +978,8 @@ func _process(delta: float) -> void:
 				_go_outside()
 			else:
 				_travel()
+		elif place == town and town.to_forest.has_point(town.tile_at(avatar.position)):
+			_travel({}, "forest")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1012,6 +1043,14 @@ func tap(screen: Vector2) -> void:
 		return
 	if place == town:
 		_tap_town(from, direction)
+		return
+	if place == forest:
+		var spot := forest.spot_at(from, direction)
+		var land: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
+		if spot >= 0:
+			_go(forest.tile_of(spot), _gather.bind(spot))
+		elif land != null and forest.is_open(forest.tile_at(land)):
+			_go(forest.tile_at(land), Callable())
 		return
 	if place == visited:
 		if visited.hits_building(visited.house, from, direction):
@@ -1167,6 +1206,22 @@ func _visit_market() -> void:
 		_go(town.door("market"), hud.open_market)
 		return
 	_go(Vector2i(farm.market.position.x + farm.market.size.x / 2, farm.market.end.y), hud.open_market)
+
+
+func _gather_nearest() -> void:
+	var spot := forest.nearest_ready(avatar.position, now_ms())
+	if spot >= 0:
+		_go(forest.tile_of(spot), _gather.bind(spot))
+	else:
+		hud.toast("You found everything! More grows back in %s." % hud.duration(state["forest"].min() - now_ms()))
+
+
+func _gather(spot: int) -> void:
+	var left: float = float(state["forest"][spot]) - now_ms()
+	if left > 0.0:
+		hud.toast("Nothing here yet. It grows back in %s." % hud.duration(left))
+	else:
+		perform("gather", {"spot": spot})
 
 
 func _harvest_nearest() -> void:

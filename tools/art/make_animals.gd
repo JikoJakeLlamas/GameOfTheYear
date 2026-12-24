@@ -11,7 +11,7 @@ const PINK := Color("#f2a9a2")
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
-	for animal: String in args[0].split(",") if args.size() else ["llama", "cow", "chicken", "chick", "duck", "duckling", "goat", "pig", "pond_duck", "mallard", "dogs", "cats"]:
+	for animal: String in args[0].split(",") if args.size() else ["llama", "cow", "chicken", "chick", "duck", "duckling", "goat", "pig", "pond_duck", "mallard", "dogs", "cats", "deer", "rabbit"]:
 		call(animal)
 	quit()
 
@@ -656,6 +656,106 @@ func _cat(coat: String, look: Dictionary) -> void:
 		foot.ball(Vector3(0, 0.03, 0.022), Vector3(0.088, 0.06, 0.11), under, 0.015)
 		for side: float in [-1.0, 1.0]:
 			foot.paint(Vector3(side * 0.015, 0.034, 0.075), Vector3(0.006, 0.045, 0.045), fur(Color("#a58a78")), 0.3))
+
+
+# ---------------------------------------------------------------- forest animals
+
+func deer() -> void:
+	var coat := fur(Color("#b9763f"))
+	var cream := fur(Color("#f5e4c6"))
+	var dark := fur(Color("#6b4226"))
+	var clay := Sculpt.new()
+	clay.cell = 0.032
+	clay.ball(Vector3(0, 0.92, 0.2), Vector3(0.4, 0.48, 0.44), coat, 0.09)
+	clay.ball(Vector3(0, 0.93, -0.05), Vector3(0.37, 0.42, 0.7), coat, 0.1)
+	clay.ball(Vector3(0, 0.95, -0.32), Vector3(0.41, 0.46, 0.4), coat, 0.1)
+	for side: float in [-1.0, 1.0]:
+		clay.ball(Vector3(side * 0.13, 0.8, 0.27), Vector3(0.17, 0.34, 0.22), coat, 0.07)
+		clay.ball(Vector3(side * 0.14, 0.82, -0.34), Vector3(0.2, 0.4, 0.3), coat, 0.07)
+	clay.paint(Vector3(0, 0.72, -0.02), Vector3(0.34, 0.2, 0.9), cream, 0.2)
+	clay.paint(Vector3(0, 0.98, -0.55), Vector3(0.26, 0.34, 0.16), cream, 0.2)
+	clay.paint(Vector3(0, 1.17, -0.08), Vector3(0.08, 0.14, 0.9), dark, 0.5)
+	for i in 14:  # white spots
+		var side := 1.0 if i % 2 else -1.0
+		clay.paint(Vector3(side * (0.13 + 0.03 * (i % 3)), 1.12 - 0.055 * (i % 3), -0.42 + (i / 2) * 0.095), Vector3(0.06, 0.055, 0.055), cream, 0.25)
+	save(clay.skin(), "deer")
+
+	clay = Sculpt.new()
+	clay.cell = 0.022
+	clay.limb(Vector3(0, 0.98, 0.3), Vector3(0, 1.32, 0.5), 0.165, 0.1, coat, 0.05)
+	clay.ball(Vector3(0, 1.41, 0.55), Vector3(0.27, 0.27, 0.32), coat, 0.05)
+	clay.limb(Vector3(0, 1.38, 0.62), Vector3(0, 1.33, 0.81), 0.088, 0.06, coat, 0.05)
+	clay.paint(Vector3(0, 1.29, 0.76), Vector3(0.16, 0.12, 0.26), cream, 0.25)
+	clay.paint(Vector3(0, 1.12, 0.5), Vector3(0.2, 0.34, 0.14), cream, 0.25)
+	for side: float in [-1.0, 1.0]:
+		clay.limb(Vector3(side * 0.1, 1.5, 0.49), Vector3(side * 0.22, 1.54, 0.47), 0.045, 0.05, coat, 0.03)
+		clay.limb(Vector3(side * 0.22, 1.54, 0.47), Vector3(side * 0.32, 1.58, 0.47), 0.05, 0.012, coat, 0.03)
+		clay.paint(Vector3(side * 0.22, 1.545, 0.52), Vector3(0.17, 0.06, 0.06), cream, 0.3)
+		clay.paint(Vector3(side * 0.09, 1.46, 0.67), Vector3(0.09, 0.05, 0.1), cream, 0.35)
+	var kit := clay.skin()
+	kit.ball(Vector3(0, 1.355, 0.865), Vector3(0.078, 0.055, 0.045), Color("#231a18"), 14)
+	kit.ball(Vector3(-0.012, 1.37, 0.883), Vector3(0.026, 0.012, 0.012), Color("#8d8686"), 6)
+	for side: float in [-1.0, 1.0]:
+		eye(kit, Vector3(side * 0.105, 1.43, 0.65), 0.076, side)
+		# Antlers with three points.
+		var horn := Color("#d9bd8c")
+		var way := [Vector3(side * 0.06, 1.53, 0.5), Vector3(side * 0.12, 1.66, 0.46), Vector3(side * 0.2, 1.77, 0.45), Vector3(side * 0.2, 1.89, 0.5)]
+		for i in 3:
+			kit.pipe(way[i], way[i + 1], 0.021 - i * 0.004, horn)
+			kit.ball(way[i + 1], Vector3.ONE * (0.036 - i * 0.007), horn, 8)
+		kit.pipe(way[1], way[1] + Vector3(side * 0.01, 0.08, 0.1), 0.013, horn)
+		kit.pipe(way[2], way[2] + Vector3(side * 0.09, 0.08, -0.02), 0.012, horn)
+	save(kit, "deer_head")
+
+	clay = Sculpt.new()
+	clay.cell = 0.02
+	clay.limb(Vector3(0, 1.04, -0.5), Vector3(0, 1.0, -0.62), 0.05, 0.045, cream, 0.03)
+	clay.limb(Vector3(0, 1.0, -0.62), Vector3(0, 0.92, -0.65), 0.045, 0.014, cream, 0.03)
+	clay.paint(Vector3(0, 1.07, -0.57), Vector3(0.08, 0.08, 0.2), coat, 0.3)
+	save(clay.skin(), "deer_tail")
+
+	leg("deer_leg", Vector3.ZERO, func(foot: Sculpt, _at: Vector3) -> void:
+		foot.cell = 0.02
+		foot.limb(Vector3(0, 0.72, 0), Vector3(0, 0.42, 0.01), 0.09, 0.052, coat, 0.04)
+		foot.ball(Vector3(0, 0.4, 0.012), Vector3(0.105, 0.11, 0.105), coat, 0.03)
+		foot.limb(Vector3(0, 0.4, 0.01), Vector3(0, 0.1, 0), 0.043, 0.038, coat, 0.03)
+		foot.ball(Vector3(0, 0.045, 0.015), Vector3(0.1, 0.1, 0.13), dark, 0.01)
+		foot.paint(Vector3(0, 0.04, 0.08), Vector3(0.012, 0.2, 0.07), fur(Color("#15100e")), 0.3))
+
+
+func rabbit() -> void:
+	var coat := fur(Color("#c9a77c"))
+	var white := fur(Color("#fdf6ea"))
+	var clay := Sculpt.new()
+	clay.cell = 0.0165
+	clay.ball(Vector3(0, 0.19, -0.06), Vector3(0.27, 0.29, 0.36), coat, 0.06)
+	clay.ball(Vector3(0, 0.2, 0.08), Vector3(0.21, 0.23, 0.2), coat, 0.06)
+	for side: float in [-1.0, 1.0]:
+		clay.ball(Vector3(side * 0.105, 0.13, -0.1), Vector3(0.11, 0.2, 0.22), coat, 0.03)
+		clay.limb(Vector3(side * 0.1, 0.035, -0.1), Vector3(side * 0.1, 0.03, 0.05), 0.036, 0.034, white, 0.02)
+		clay.limb(Vector3(side * 0.055, 0.14, 0.12), Vector3(side * 0.055, 0.03, 0.15), 0.036, 0.03, white, 0.02)
+	clay.ball(Vector3(0, 0.2, -0.25), Vector3(0.13, 0.13, 0.11), white, 0.015)
+	clay.paint(Vector3(0, 0.17, 0.17), Vector3(0.15, 0.2, 0.1), white, 0.25)
+	save(clay.skin(), "rabbit")
+
+	clay = Sculpt.new()
+	clay.cell = 0.0145
+	clay.ball(Vector3(0, 0.37, 0.15), Vector3(0.22, 0.21, 0.23), coat, 0.04)
+	clay.limb(Vector3(0, 0.25, 0.1), Vector3(0, 0.33, 0.14), 0.075, 0.07, coat, 0.03)
+	for side: float in [-1.0, 1.0]:
+		clay.ball(Vector3(side * 0.028, 0.335, 0.245), Vector3(0.07, 0.062, 0.06), white, 0.02)
+		clay.ball(Vector3(side * 0.058, 0.335, 0.19), Vector3(0.1, 0.1, 0.12), coat, 0.03)
+		clay.limb(Vector3(side * 0.05, 0.45, 0.11), Vector3(side * 0.075, 0.6, 0.075), 0.03, 0.038, coat, 0.02)
+		clay.limb(Vector3(side * 0.075, 0.6, 0.075), Vector3(side * 0.088, 0.69, 0.05), 0.038, 0.012, coat, 0.02)
+		clay.paint(Vector3(side * 0.075, 0.57, 0.115), Vector3(0.04, 0.2, 0.06), fur(Color("#f3b1a6")), 0.25, 0.0, Vector3(0, 0, -side * 0.12))
+	var kit := clay.skin()
+	kit.prism(Vector3(0, 0.36, 0.277), Vector3(0.028, 0.02, 0.016), Color("#e58d8c"), Vector3(0, 0, PI))
+	kit.box(Vector3(0, 0.305, 0.262), Vector3(0.024, 0.026, 0.01), Color("#fffdf6"))
+	for side: float in [-1.0, 1.0]:
+		eye(kit, Vector3(side * 0.082, 0.4, 0.21), 0.052, side)
+		for i in 2:
+			kit.pipe(Vector3(side * 0.04, 0.335 - i * 0.008, 0.262), Vector3(side * 0.14, 0.345 - i * 0.025, 0.25), 0.0018, Color("#fffdf8"))
+	save(kit, "rabbit_head")
 
 
 # ---------------------------------------------------------------- pig

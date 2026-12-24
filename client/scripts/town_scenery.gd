@@ -854,6 +854,10 @@ func _details() -> void:
 			_rail(kit, Vector2(x, 11.2), Vector2(x, 30.8), 0.8)
 	_rail(kit, Vector2(edge.end.x, 11.2), Vector2(edge.end.x, 19.5), 0.8)
 	_castle_gate(kit, Vector3(27, 0, edge.end.y), "My Farm")
+	# Where the road leaves town for the forest.
+	for x: float in [0.75, 2.45]:
+		kit.box(Vector3(x, 0.85, 7.25), Vector3(0.14, 1.7, 0.14), DARK_WOOD)
+	_sign(kit, Vector3(1.6, 1.75, 7.35), "Forest")
 	add_child(kit.node())
 
 

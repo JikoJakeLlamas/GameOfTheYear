@@ -7,7 +7,7 @@ const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "l
 		"calamansi", "banana", "coconut", "mango", "calamansi_juice", "banana_cue", "buko_pie", "mango_shake"] + FULL
 ## These fill their picture from edge to edge.
 const FULL: Array[String] = ["eggplant", "strawberry", "chili", "rice", "watermelon", "duck_egg", "goat_milk", "truffle",
-		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy", "vitamins", "stethoscope", "fertilizer", "basket", "cooking_pot", "lumpia", "bibingka", "paella", "fruit_cake", "truffle_pasta", "blanket",
+		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy", "vitamins", "stethoscope", "fertilizer", "basket", "wood", "mushroom", "wildflower", "berries", "mushroom_soup", "berry_pie", "flower_crown", "wooden_llama", "forest", "cooking_pot", "lumpia", "bibingka", "paella", "fruit_cake", "truffle_pasta", "blanket",
 		"trophy_farming_1", "trophy_farming_2", "trophy_farming_3", "trophy_pretty_1", "trophy_pretty_2", "trophy_pretty_3"]
 const Sculpt := preload("sculpt.gd")
 const LEAF := Color("#4c9a35")
@@ -293,6 +293,79 @@ static func mesh(part: String) -> ArrayMesh:
 			for i in 3:
 				kit.leaf(Vector3(0.08, 0.7, 0.24), Vector3(cos(i * 2.1) * 0.1, 0.06, sin(i * 2.1) * 0.1), 0.06, Color("#4f9a3c"))
 				kit.leaf(Vector3(-0.24, 0.7, 0.14), Vector3(cos(i * 2.1) * 0.1, 0.06, sin(i * 2.1) * 0.1), 0.06, Color("#4f9a3c"))
+		"wood", "mushroom", "wildflower", "berries":
+			return load("res://scripts/forest_models.gd").mesh(part)
+		"mushroom_soup":
+			_bowl(kit, Color("#8a5a3c"), Color("#f0dcb4"))
+			for i in 7:
+				var turn := i * 2.4
+				var at := Vector3(cos(turn) * 0.13 * sqrt(i), 0.53, sin(turn) * 0.13 * sqrt(i))
+				kit.ball(at + Vector3(0, 0.02, 0), Vector3(0.23, 0.09, 0.16), Color("#c98a50"), 14, Vector3(0, turn, 0))
+				kit.ball(at + Vector3(0, 0.045, 0), Vector3(0.17, 0.06, 0.1), Color("#f6ead2"), 12, Vector3(0, turn, 0))
+			for i in 14:
+				kit.ball(Vector3(cos(i * 2.4) * 0.12 * sqrt(i), 0.525, sin(i * 2.4 + 1.0) * 0.12 * sqrt(i)), Vector3(0.045, 0.02, 0.03), LEAF.lightened(0.1 * (i % 2)), 6)
+			kit.ring(Vector3(0.12, 0.51, 0.2), 0.12, 0.012, Color("#fffaf0"), Vector3.ZERO, 18)
+		"berry_pie":
+			kit.tube(Vector3(0, 0.05, 0), 0.66, 0.76, 0.08, PLATE, Vector3.ZERO, 32)
+			kit.tube(Vector3(0, 0.2, 0), 0.5, 0.6, 0.24, Color("#c98432"), Vector3.ZERO, 32)
+			kit.tube(Vector3(0, 0.315, 0), 0.55, 0.55, 0.04, Color("#4a2f7a"), Vector3.ZERO, 32)
+			for i in 40:
+				var turn := i * 2.4
+				kit.ball(Vector3(cos(turn) * 0.08 * sqrt(i), 0.34, sin(turn) * 0.08 * sqrt(i)), Vector3.ONE * 0.12, Color("#3f4fb0") if i % 3 else Color("#7a4bc0"), 10)
+			for i in 4:
+				var off := -0.33 + i * 0.22
+				var long := 2.0 * sqrt(0.3 - off * off)
+				kit.box(Vector3(off, 0.4, 0), Vector3(0.09, 0.035, long), Color("#eebf6c"))
+				kit.box(Vector3(0, 0.42, off), Vector3(long, 0.035, 0.09), Color("#f2c878"))
+			for i in 22:
+				var turn := TAU * i / 22.0
+				kit.ball(Vector3(cos(turn) * 0.57, 0.36, sin(turn) * 0.57), Vector3(0.18, 0.13, 0.16), Color("#e0a552").lightened(0.08 * (i % 2)), 10, Vector3(0, -turn, 0))
+		"flower_crown":
+			for i in 40:
+				var turn := TAU * i / 40.0
+				var at := Vector3(cos(turn) * 0.52, 0.3 + 0.03 * sin(turn * 4.0), sin(turn) * 0.52)
+				for k in 2:
+					kit.leaf(at, Vector3(cos(turn + k * 2.0) * 0.15, 0.09 - 0.1 * k, sin(turn + k * 2.0) * 0.15), 0.1, LEAF.lightened(0.09 * ((i + k) % 3)))
+			kit.ring(Vector3(0, 0.3, 0), 0.52, 0.03, Color("#6f8f3c"), Vector3.ZERO, 36)
+			for i in 13:
+				var turn := TAU * i / 13.0
+				var at := Vector3(cos(turn) * 0.54, 0.38, sin(turn) * 0.54)
+				var tint: Color = [Color("#8f6be0"), Color("#ffd23c"), Color("#f07fb4"), Color("#fff3f7")][i % 4]
+				for petal in 6:
+					var angle := TAU * petal / 6.0
+					kit.ball(at + Vector3(cos(angle) * 0.08, 0, sin(angle) * 0.08), Vector3(0.11, 0.045, 0.075), tint, 9, Vector3(0, -angle, 0))
+				kit.ball(at + Vector3(0, 0.02, 0), Vector3.ONE * 0.08, Color("#b5651d") if i % 4 == 1 else Color("#ffc83c"), 10)
+		"wooden_llama":
+			var pale := Color("#e2b172", MeshKit.WOODEN)
+			kit.box(Vector3(0, 0.05, 0), Vector3(1.0, 0.08, 0.42), Color("#c4483a"))
+			for x: float in [-0.36, 0.36]:
+				for z: float in [-0.2, 0.2]:
+					kit.tube(Vector3(x, 0.06, z), 0.13, 0.13, 0.07, Color("#f0c14b"), Vector3(PI / 2.0, 0, 0), 22)
+					kit.tube(Vector3(x, 0.06, z * 1.14), 0.045, 0.045, 0.07, Color("#c4483a"), Vector3(PI / 2.0, 0, 0), 14)
+			for x: float in [-0.24, 0.24]:
+				for z: float in [-0.09, 0.09]:
+					kit.tube(Vector3(x, 0.25, z), 0.06, 0.07, 0.36, pale.darkened(0.08), Vector3.ZERO, 14)
+			kit.capsule(Vector3(0, 0.53, 0), 0.2, 0.86, pale, Vector3(0, 0, PI / 2.0), 22)
+			kit.box(Vector3(-0.02, 0.62, 0), Vector3(0.34, 0.26, 0.42), Color("#3f8fd2"))
+			kit.box(Vector3(-0.02, 0.62, 0), Vector3(0.08, 0.27, 0.43), Color("#f0c14b"))
+			kit.capsule(Vector3(0.33, 0.83, 0), 0.105, 0.62, pale, Vector3(0, 0, -0.12), 18)
+			kit.ball(Vector3(0.43, 1.12, 0), Vector3(0.34, 0.24, 0.22), pale.lightened(0.08), 18)
+			kit.ball(Vector3(-0.45, 0.68, 0), Vector3(0.17, 0.2, 0.15), pale.lightened(0.05), 12)
+			for z: float in [-0.065, 0.065]:
+				kit.capsule(Vector3(0.33, 1.28, z), 0.035, 0.2, pale.darkened(0.05), Vector3.ZERO, 10)
+			kit.ball(Vector3(0.45, 1.16, 0.1), Vector3(0.045, 0.055, 0.03), Color("#241712"), 8)
+			kit.ring(Vector3(0.35, 0.9, 0), 0.11, 0.022, Color("#c4483a"), Vector3(0, 0, -0.12), 18)
+		"forest":
+			for tree: Array in [[-0.36, 0.0, 1.0, "#2f7a3c"], [0.38, -0.05, 0.88, "#3f8f42"], [0.03, 0.3, 0.72, "#6aa83c"]]:
+				var at := Vector3(tree[0], 0, tree[1])
+				var big: float = tree[2]
+				kit.tube(at + Vector3(0, 0.12, 0) * big, 0.08 * big, 0.07 * big, 0.26 * big, Color("#7a4d2c"), Vector3.ZERO, 12)
+				for i in 4:
+					var wide := (0.4 - i * 0.085) * big
+					kit.tube(at + Vector3(0, 0.36 + i * 0.23, 0) * big, wide, wide * 0.22, 0.32 * big, Color(tree[3]).lightened(0.07 * i), Vector3.ZERO, 20)
+			for spot: Vector3 in [Vector3(-0.2, 0, 0.42), Vector3(0.4, 0, 0.4)]:
+				kit.tube(spot + Vector3(0, 0.06, 0), 0.035, 0.03, 0.12, Color("#fbf1dc"), Vector3.ZERO, 8)
+				kit.ball(spot + Vector3(0, 0.13, 0), Vector3(0.18, 0.12, 0.18), Color("#d9402f"), 12)
 		"cooking_pot":
 			kit.tube(Vector3(0, 0.3, 0), 0.42, 0.5, 0.52, Color("#d9574a"), Vector3.ZERO, 32)
 			kit.ring(Vector3(0, 0.56, 0), 0.5, 0.035, Color("#f4e6d0"), Vector3.ZERO, 32)
