@@ -172,6 +172,8 @@ func _ready() -> void:
 	add_child(sounds)
 	add_child(api)
 	add_child(hud)
+	Graphics.load_choice()
+	Graphics.apply(get_window())
 	add_child(daylight)
 	daylight.thunder.connect(func() -> void:
 		await get_tree().create_timer(randf_range(0.6, 1.8)).timeout

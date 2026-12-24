@@ -9,7 +9,7 @@ const shots = process.argv[2];
 const only = process.argv[3]?.split(',');
 
 // A few windows at a time: six at once makes a small PC too slow for the simulated taps.
-// camera and town measure the top frame rate, which starves any other window.
+// settings, camera and town measure the top frame rate, which starves any other window.
 const batches = [
   { farming: 8799, animals: 8801, crowd: 8804 },
   { account: 8802, build: 8805, friends: 8806 },
@@ -20,6 +20,7 @@ const batches = [
   { deliveries: 8819, homes: 8820, show: 8824 },
   { album: 8821, ranch: 8822, babies: 8823 },
   { greenhouse: 8825 },
+  { settings: 8826 },
   { camera: 8800, town: 8803 },
 ]
   .map((batch) => Object.fromEntries(Object.entries(batch).filter(([scenario]) => !only || only.includes(scenario))))

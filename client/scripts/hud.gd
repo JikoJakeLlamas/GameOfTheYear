@@ -399,16 +399,7 @@ func open_account() -> void:
 	var next: String = {"everyone": "friends", "friends": "nobody", "nobody": "everyone"}[who]
 	box.add_child(_button("Visits", "Farm visits: %s" % {"everyone": "everyone", "friends": "friends only", "nobody": "closed"}[who], func() -> void:
 		action_requested.emit("set_visits", {"who": next}), BROWN if who == "nobody" else GREEN))
-	var sound := HBoxContainer.new()
-	sound.add_theme_constant_override("separation", 12)
-	for bus: String in ["Music", "Effects"]:
-		var on := Sounds.it.is_on(bus)
-		var button := _button(bus, "%s: %s" % ["Music" if bus == "Music" else "Sounds", "on" if on else "off"], func() -> void:
-			Sounds.it.turn(bus, not on)
-			open_account.call_deferred(), GREEN if on else BROWN)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sound.add_child(button)
-	box.add_child(sound)
+	box.add_child(_button("Settings", "Settings", open_settings, BLUE))
 	if not account.is_empty():
 		box.add_child(_button("SignOut", "Sign out", func() -> void: sign_out_pressed.emit(), BLUE))
 	var last := HBoxContainer.new()
@@ -417,6 +408,39 @@ func open_account() -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		last.add_child(button)
 	box.add_child(last)
+
+
+## For this phone, so it is not kept with the account.
+func open_settings() -> void:
+	var box := _open_panel("Settings")
+	var sound := HBoxContainer.new()
+	sound.add_theme_constant_override("separation", 12)
+	for bus: String in ["Music", "Effects"]:
+		var on := Sounds.it.is_on(bus)
+		var button := _button(bus, "%s: %s" % ["Music" if bus == "Music" else "Sounds", "on" if on else "off"], func() -> void:
+			Sounds.it.turn(bus, not on)
+			open_settings.call_deferred(), GREEN if on else BROWN)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sound.add_child(button)
+	box.add_child(sound)
+	box.add_child(_centered_line("Graphics"))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var group := ButtonGroup.new()
+	for level: String in Graphics.LEVELS:
+		var button := _choice("Graphics_" + level, level.capitalize(), group, func() -> void:
+			Graphics.choose(level, get_window())
+			open_settings.call_deferred())
+		button.custom_minimum_size = Vector2(170, 56)
+		button.set_pressed_no_signal(level == Graphics.level)
+		row.add_child(button)
+	box.add_child(row)
+	box.add_child(_centered_line({
+		"low": "No shadows and a softer picture. Best for a slow or hot phone.",
+		"medium": "Shadows, with a slightly softer picture. Good for most phones.",
+		"high": "Everything as sharp and smooth as it can be.",
+	}[Graphics.level]))
+	box.add_child(_button("Back", "Back", func() -> void: open_account.call_deferred(), BROWN))
 
 
 func ask_delete(back: Callable) -> void:

@@ -47,6 +47,8 @@ func _ready() -> void:
 	Daylight.fixed_hour = 10.0
 	Sounds.settings_file = token_file.replace(".token", ".sound")
 	DirAccess.remove_absolute(Sounds.settings_file)
+	Graphics.settings_file = token_file.replace(".token", ".graphics")
+	DirAccess.remove_absolute(Graphics.settings_file)
 	await call_test("ready")
 	await wait(0.5)
 	await create_farmer()
@@ -76,6 +78,8 @@ func _ready() -> void:
 		await run_album()
 	elif scenario == "ranch":
 		await run_ranch()
+	elif scenario == "settings":
+		await run_settings()
 	elif scenario == "greenhouse":
 		await run_greenhouse()
 	elif scenario == "show":
@@ -618,12 +622,14 @@ func run_account() -> void:
 	await game.perform("buy", {"item": "tomato_seed", "qty": 2})
 	await press(find("Account"))
 	check(panel_fits(), "the account panel fits the screen")
+	await shot("120-account")
+	await press(find("Settings"))
 	check(game.sounds._songs["farm"].playing, "music plays")
 	await press(find("Music"))
 	await wait(0.2)
 	check((find("Music") as Button).text == "Music: off" and AudioServer.is_bus_mute(AudioServer.get_bus_index("Music")), "music can be turned off")
 	check(not AudioServer.is_bus_mute(AudioServer.get_bus_index("Effects")), "sounds stay on by themselves")
-	await shot("120-account")
+	await press(find("Back"))
 	await press(find("Visits"))
 	await until(func() -> bool: return game.state["visits"] == "friends")
 	check((find("Visits") as Button).text == "Farm visits: friends only", "players choose who may visit")
@@ -1481,6 +1487,63 @@ func run_ranch() -> void:
 	await visit_kiko()
 	await until(func() -> bool: return game.place == game.visited and not game.hud._cover.visible)
 	check(game.visited._ranch == str({"barn": 1.0, "fence": 2.0, "greenhouse": 0.0}), "visitors see the owner's fences")
+
+
+## The average color of a sunny piece of the square.
+func pavement() -> Color:
+	var picture := get_viewport().get_texture().get_image()
+	var at := Vector2i(get_viewport().get_screen_transform() * game.camera.unproject_position(game.avatar.position + Vector3(-3.4, 0, 1.0)))
+	var sum := Color(0, 0, 0)
+	for y in 24:
+		for x in 40:
+			sum += picture.get_pixel(at.x + x - 20, at.y + y - 12)
+	return sum / 960.0
+
+
+func run_settings() -> void:
+	check(Graphics.level == "high" and get_window().msaa_3d == Viewport.MSAA_2X, "a computer starts with high graphics")
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	await game._go_to("town")
+	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
+	game.avatar.position = game.town.center(Vector2i(27, 28))
+	game.camera.snap()
+	var ground := {}
+	for level: String in ["low", "medium", "high"]:
+		await press(find("Account"))
+		await press(find("Settings"))
+		await press(find("Graphics_" + level))
+		await wait(0.2)
+		check(panel_fits() and (find("Graphics_" + level) as Button).button_pressed, "%s graphics can be chosen" % level)
+		await shot("300-settings-" + level)
+		check(Engine.max_fps == (30 if level == "low" else 60), "%s graphics limit the frame rate" % level)
+		game.hud.close_modal()
+		await wait(0.3)
+		check(game.daylight._sun.shadow_enabled == (level != "low"), "%s graphics set the shadows" % level)
+		Engine.max_fps = 0
+		await measure(level + " graphics in town")
+		await shot("301-town-" + level)
+		for person: Avatar in game.town._folk:
+			person.hide()  # or their shadows pass over the measured spot
+		for hour: float in [10.0, 18.3, 22.0]:
+			Daylight.fixed_hour = hour
+			await until(func() -> bool: return is_equal_approx(game.daylight.hour, hour))
+			await wait(0.2)
+			var color := pavement()
+			print("%s at %s: %s" % [level, hour, color])
+			if level == "low":
+				ground[hour] = color
+			else:
+				var before: Color = ground[hour]
+				check(maxf(maxf(absf(before.r - color.r), absf(before.g - color.g)), absf(before.b - color.b)) < 0.05, "%s graphics have the same colors at %s" % [level, hour])
+		Daylight.fixed_hour = 10.0
+		for person: Avatar in game.town._folk:
+			person.show()
+	Graphics.choose("low", get_window())
+	Graphics.level = "high"
+	Graphics.load_choice()
+	check(Graphics.level == "low", "the choice is kept on this phone")
+	await restart()
+	check(Graphics.level == "low" and is_equal_approx(get_window().scaling_3d_scale, 0.7), "the choice is used when the game opens again")
 
 
 func run_greenhouse() -> void:

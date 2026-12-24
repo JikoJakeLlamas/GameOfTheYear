@@ -105,6 +105,7 @@ func _process(delta: float) -> void:
 		_rain.position = Vector3(follow.position.x, 0, follow.position.z)
 		_leaves.position = _rain.position + Vector3(-9, 3, 0)
 	# One soft glow at a time, far apart: quick flashing can harm some people.
+	_sun.shadow_enabled = Graphics.has_shadows()
 	_flash = move_toward(_flash, 0.0, delta * 1.2)
 	if weather == "storm":
 		_next_flash -= delta
@@ -145,6 +146,20 @@ func _blow_leaves() -> void:
 	add_child(_leaves)
 
 
+## The renderer adds a sun with shadows after it has made the colors ready for the screen, which is brighter.
+## A sun without shadows gets the light that makes the ground look the same.
+func _match_shadowed_light() -> void:
+	const SLANT := 0.82  # how directly the sun hits the ground
+	var sun := _sun.light_color.srgb_to_linear() * _sun.light_energy * SLANT
+	var around := _env.ambient_light_color.srgb_to_linear() * _env.ambient_light_energy
+	var wanted := Color.BLACK
+	for i in 3:
+		wanted[i] = (pow(pow(sun[i], 1.0 / 2.2) + pow(around[i], 1.0 / 2.2), 2.2) - around[i]) / SLANT
+	var most := maxf(maxf(wanted.r, wanted.g), maxf(wanted.b, 0.001))
+	_sun.light_energy = most * 0.92  # measured
+	_sun.light_color = Color(wanted.r / most, wanted.g / most, wanted.b / most).linear_to_srgb()
+
+
 func _draw_light() -> void:
 	var hours := HOURS.keys()
 	var i := 1
@@ -160,6 +175,8 @@ func _draw_light() -> void:
 	_sun.light_energy = lerpf(from[1], to[1], part) * _now[0]
 	_env.ambient_light_color = ambient.lerp(Color("#b9c4d2") * ambient.get_luminance(), gray * 0.5)
 	_env.ambient_light_energy = lerpf(from[3], to[3], part) * _now[1] + _flash * 0.35
+	if not _sun.shadow_enabled:
+		_match_shadowed_light()
 	_env.background_color = sky.lerp(Color("#8fa0ae") * sky.get_luminance(), gray)
 	RenderingServer.global_shader_parameter_set("night", clampf(lerpf(from[5], to[5], part) + gray * 0.3, 0.0, 1.0))
 	RenderingServer.global_shader_parameter_set("wind", _now[3])
@@ -168,5 +185,5 @@ func _draw_light() -> void:
 		_leaves.emitting = not _leaves.emitting
 	_rain.visible = _now[2] > 0.01
 	if _rain.visible:
-		_rain.multimesh.visible_instance_count = int(DROPS * _now[2])
+		_rain.multimesh.visible_instance_count = int(DROPS * _now[2] * Graphics.rain())
 		_drops.set_shader_parameter("strength", clampf(_now[2] * 2.0, 0.0, 1.0))
