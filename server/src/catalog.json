@@ -255,6 +255,16 @@
       { "id": "gift", "text": "Send a gift to a friend", "event": "send_gift", "qty": 1, "reward": { "coins": 15 }, "needs": "friend" }
     ]
   },
+  "vehicles": {
+    "paintPrice": 20,
+    "colors": ["#d63f31", "#2f6fc0", "#f0b63a", "#3c9a52", "#e36fa0"],
+    "kinds": {
+      "scooter": { "name": "Scooter", "price": 120, "speed": 1.35 },
+      "bicycle": { "name": "Bicycle", "price": 250, "speed": 1.6 },
+      "tricycle": { "name": "Tricycle", "price": 600, "speed": 1.85 },
+      "jeepney": { "name": "Mini jeepney", "price": 1200, "speed": 2.1 }
+    }
+  },
   "health": {
     "checkup": 50,
     "vitamins": "vitamins",

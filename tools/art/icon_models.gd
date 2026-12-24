@@ -288,12 +288,12 @@ static func mesh(part: String) -> ArrayMesh:
 			points.push_front(Vector3(-0.27, 1.1, 0))
 			points.append(Vector3(0.27, 1.1, 0))
 			for i in points.size() - 1:
-				_pipe(kit, points[i], points[i + 1], 0.045, hose)
+				kit.pipe(points[i], points[i + 1], 0.045, hose)
 			var low: Array[Vector3] = [Vector3(0, 0.28, 0), Vector3(0.02, 0.1, 0.02), Vector3(0.16, -0.02, 0.04), Vector3(0.36, -0.02, 0.05), Vector3(0.5, 0.1, 0.05), Vector3(0.54, 0.26, 0.05)]
 			for i in low.size() - 1:
-				_pipe(kit, low[i], low[i + 1], 0.045, hose)
+				kit.pipe(low[i], low[i + 1], 0.045, hose)
 			for side: float in [-1.0, 1.0]:
-				_pipe(kit, Vector3(side * 0.27, 1.1, 0), Vector3(side * 0.15, 1.3, 0), 0.032, Color("#c9d1d6"))
+				kit.pipe(Vector3(side * 0.27, 1.1, 0), Vector3(side * 0.15, 1.3, 0), 0.032, Color("#c9d1d6"))
 				kit.ball(Vector3(side * 0.13, 1.33, 0), Vector3.ONE * 0.12, Color("#3a3a3e"), 12)
 			kit.tube(Vector3(0.54, 0.42, 0.07), 0.19, 0.19, 0.09, Color("#c9d1d6"), Vector3(PI / 2.0, 0, 0), 26)
 			kit.tube(Vector3(0.54, 0.42, 0.13), 0.145, 0.145, 0.04, Color("#fffaf0"), Vector3(PI / 2.0, 0, 0), 26)
@@ -597,10 +597,6 @@ static func _add(kit: MeshKit, more: MeshKit) -> void:
 	for i in more._indices:
 		kit._indices.append(first + i)
 
-
-static func _pipe(kit: MeshKit, from: Vector3, to: Vector3, thick: float, color: Color) -> void:
-	kit.tube((from + to) / 2.0, thick, thick, from.distance_to(to), color, Basis(Quaternion(Vector3.UP, (to - from).normalized())).get_euler(), 12)
-	kit.ball(to, Vector3.ONE * thick * 2.0, color, 12)
 
 
 static func _shine(kit: MeshKit, at: Vector3, size: Vector3, lean: float) -> void:

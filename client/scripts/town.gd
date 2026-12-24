@@ -34,6 +34,7 @@ const POSTMAN_LOOK := {"body": "man", "skin": "#d9a37a", "hair": "#2b1d17", "sty
 const MAYOR_LOOK := {"body": "woman", "skin": "#b57a50", "hair": "#8d8d96", "style": "wavy", "outfit": "dress", "shirt": "#3d4450", "shoes": "flats", "shoe_color": "#c4402c", "lips": "#c8324a", "extra": "scarf", "accent": "#c4402c"}
 const TELLER_LOOK := {"body": "man", "skin": "#7c4d32", "hair": "#2b1d17", "style": "swept", "outfit": "jeans", "shirt": "#f3ead8", "pants": "#3d4450", "shoes": "boots", "extra": "glasses", "accent": "#2f8f5b"}
 const DOCTOR_LOOK := {"body": "man", "skin": "#d9a37a", "hair": "#8d8d96", "style": "short", "outfit": "hoodie", "shirt": "#f7f4ec", "pants": "#2f9e93", "shoes": "sneakers", "shoe_color": "#f3ead8", "extra": "glasses", "accent": "#2f9e93"}
+const MECHANIC_LOOK := {"body": "woman", "skin": "#d9a37a", "hair": "#6b3f22", "style": "ponytail", "outfit": "overalls", "shirt": "#d63f31", "pants": "#3c5488", "shoes": "boots", "hat": "bandana", "accent": "#f0b63a"}
 const GREET_SECONDS := 4.0
 
 var sky_talk := ""  # a key of SKY_TALK, or empty
@@ -64,7 +65,7 @@ func build(catalog: Dictionary) -> void:
 		model.set_process(false)  # they stand still
 		add_child(model)
 		_models.append(model)
-	for keeper: Array in [["DrAna", TownScenery.VET, 0.35, VET_LOOK], ["Pedring", TownScenery.POSTMAN, 0.2, POSTMAN_LOOK], ["MayorRosa", TownScenery.MAYOR, 0.2, MAYOR_LOOK], ["Ramon", TownScenery.TELLER, 0.2, TELLER_LOOK], ["DocBen", TownScenery.DOCTOR, 0.2, DOCTOR_LOOK]]:
+	for keeper: Array in [["DrAna", TownScenery.VET, 0.35, VET_LOOK], ["Pedring", TownScenery.POSTMAN, 0.2, POSTMAN_LOOK], ["MayorRosa", TownScenery.MAYOR, 0.2, MAYOR_LOOK], ["Ramon", TownScenery.TELLER, 0.2, TELLER_LOOK], ["DocBen", TownScenery.DOCTOR, 0.2, DOCTOR_LOOK], ["Joy", TownScenery.MECHANIC, 0.2, MECHANIC_LOOK]]:
 		var worker := Avatar.new()
 		worker.name = keeper[0]
 		worker.position = center(keeper[1])
@@ -117,7 +118,7 @@ func building_at(from: Vector3, direction: Vector3) -> String:
 	var best_distance := INF
 	for id: String in TownScenery.BUILDINGS:
 		var rect: Rect2i = TownScenery.BUILDINGS[id]["rect"]
-		var bounds := AABB(Vector3(rect.position.x, 0, rect.position.y), Vector3(rect.size.x, 3.4, rect.size.y + (1 if id in ["vet", "post", "hall", "bank", "hospital"] else 0)))  # with who works at the door
+		var bounds := AABB(Vector3(rect.position.x, 0, rect.position.y), Vector3(rect.size.x, 3.4, rect.size.y + (1 if id in ["vet", "post", "hall", "bank", "hospital", "vehicle"] else 0)))  # with who works at the door
 		var hit: Variant = bounds.intersects_ray(from, direction)
 		if hit != null and from.distance_to(hit) < best_distance:
 			best = id

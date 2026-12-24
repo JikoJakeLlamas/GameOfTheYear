@@ -4,6 +4,7 @@ import catalogJson from './catalog.json' with { type: 'json' };
 import { QUEST_SCHEMA, type QuestCatalog, Quests } from './quests.ts';
 import { RANK_SCHEMA, Ranks } from './ranks.ts';
 import { Bank, BANK_SCHEMA, type BankCatalog } from './bank.ts';
+import { Garage, GARAGE_SCHEMA, type VehicleCatalog } from './garage.ts';
 import { Health, HEALTH_SCHEMA, type HealthCatalog } from './health.ts';
 import { Room, ROOM_SCHEMA, type RoomCatalog } from './room.ts';
 import { Weather, type WeatherCatalog } from './weather.ts';
@@ -67,6 +68,7 @@ export type Catalog = {
   avatar: Record<string, string[]>; // what a player can choose for each part. The first one is used when none was chosen.
   bank: BankCatalog;
   health: HealthCatalog;
+  vehicles: VehicleCatalog;
   room: RoomCatalog; // the inside of every house
   heartsPerDay: number; // for farms a player likes
   /** Gifts between friends. Anything that can be sold can be given. */
@@ -303,13 +305,14 @@ export class Game {
   private room: Room;
   private bank: Bank;
   private health: Health;
+  readonly garage: Garage;
 
   constructor(dbPath: string, now: () => number = Date.now) {
     this.db = new DatabaseSync(dbPath);
     this.now = now;
     this.weather = new Weather(now);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA);
+    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA);
     this.quests = new Quests(this.db, now, (id, { coins, items }) => {
       if (coins) this.db.prepare('UPDATE players SET coins = coins + ? WHERE id = ?').run(coins, id);
       for (const [item, qty] of Object.entries(items ?? {})) if (qty) this.addItem(id, item, qty);
@@ -318,6 +321,7 @@ export class Game {
     this.room = new Room(this);
     this.bank = new Bank(this);
     this.health = new Health(this);
+    this.garage = new Garage(this);
     this.beforeDelete.push((id) => this.ranks.forget(id));
     this.moreActions.give_heart = (id) => this.ranks.giveHeart(id);
     this.moreActions.see_trophies = (id) => this.ranks.seen(id);
@@ -387,7 +391,7 @@ export class Game {
   deletePlayer(id: number) {
     this.transaction(() => {
       for (const erase of this.beforeDelete) erase(id);
-      for (const table of ['health', 'savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'animals', 'inventory'])
+      for (const table of ['vehicles', 'health', 'savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
       this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
@@ -469,6 +473,8 @@ export class Game {
       room: this.room.view(playerId),
       bank: this.bank.view(playerId),
       health: this.health.view(playerId),
+      vehicles: this.garage.vehicles(playerId),
+      ride: this.garage.riding(playerId),
       visits: VISITS[Number(p.visits_open)]!,
       land: Number(p.land),
       gifts: this.giftsWaiting(playerId),

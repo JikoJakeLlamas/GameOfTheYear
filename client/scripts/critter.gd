@@ -186,9 +186,12 @@ func _choose_goal(delta: float) -> float:
 	if follow:
 		var gap := position.distance_to(follow.position)
 		if gap > 14.0:
-			position = follow.position
-		_goal = follow.position if gap > 1.7 else position
-		return 4.4 if gap > 3.0 else 2.4
+			# Catches up behind the player, not inside the vehicle.
+			var behind := follow.position - follow.basis.z * 2.4
+			position = behind if not can_stand.is_valid() or can_stand.call(behind) else follow.position
+			gap = position.distance_to(follow.position)
+		_goal = follow.position if gap > (2.5 if follow is Avatar and follow.is_riding() else 1.7) else position
+		return maxf(4.4, follow.speed if follow is Avatar else 0.0) if gap > 3.0 else 2.4
 	if _near:
 		# Come to the fence closest to the player.
 		var wish := player.position + _spot

@@ -6,7 +6,7 @@ const PING_SECONDS := 60.0
 const DRAG_LIMIT := 18.0
 const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
-	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
+	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "buy_vehicle": "coin", "paint_vehicle": "craft", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
 	"paint_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
@@ -60,6 +60,8 @@ const MESSAGES := {
 	"not_enough_saved": "There is not that much in the bank.",
 	"checked_today": "You had your check-up today. Come back tomorrow!",
 	"still_strong": "Your vitamins still work. One at a time!",
+	"already_owned": "You have one already.",
+	"not_owned": "You do not have this one yet.",
 	"blocks_door": "Leave the door free, please.",
 	"not_sleepy": "You are not sleepy yet.",
 	"no_bed": "You need a bed to sleep in.",
@@ -163,6 +165,7 @@ func _ready() -> void:
 	hud.post_pressed.connect(_open_post)
 	hud.ranks_pressed.connect(_open_ranks)
 	hud.inside_pressed.connect(_go_inside)
+	hud.ride_pressed.connect(func(kind: Variant) -> void: perform("ride", {"kind": kind}))
 	hud.outside_pressed.connect(_go_outside)
 	hud.furniture_picked.connect(func(kind: String) -> void: _hold(room.spot_for(kind, room.tile_at(avatar.position))))
 	hud.arrange_pressed.connect(_arrange)
@@ -180,6 +183,7 @@ func _ready() -> void:
 	hud.fish_pressed.connect(_fish)
 	angler.finished.connect(func(result: String) -> void:
 		hud.show_fishing(false)
+		_mount()
 		if result == "caught":
 			perform("reel", {})
 		else:
@@ -486,6 +490,7 @@ func _travel(their_farm := {}) -> void:
 	if visiting:
 		place = _build_visited(their_farm)
 	_show_only_here()
+	_mount()
 	avatar.position = place.center(place.arrival)
 	if place == town:
 		avatar.position.x += randi_range(-1, 1)  # so arrivals do not stand inside each other
@@ -562,6 +567,7 @@ func _leave_room() -> void:
 ## The last steps of going in or out.
 func _arrive(at: Vector3, facing: float, where: String) -> void:
 	_show_only_here()
+	_mount()
 	avatar.position = at
 	avatar.rotation.y = facing
 	herd.move_to(place)
@@ -722,6 +728,7 @@ func _apply(new_state: Dictionary) -> void:
 	herd.set_animals(state["animals"])
 	herd.refresh(now_ms())
 	hud.show_state(state, catalog)
+	_mount()
 	if town:
 		town.show_deals(state["deals"])
 
@@ -767,6 +774,11 @@ func perform(action: String, params: Dictionary) -> bool:
 		"sleep":
 			news = "Good morning! +%d energy" % result["energy"]
 			avatar.emote("jump")
+		"buy_vehicle":
+			news = "Your new %s is ready to go!" % catalog["vehicles"]["kinds"][params["kind"]]["name"].to_lower()
+			avatar.emote("wave")
+		"paint_vehicle":
+			news = "Fresh paint! It looks new."
 		"checkup":
 			news = "You are healthy! +%d energy" % result["energy"]
 			avatar.emote("jump")
@@ -841,7 +853,21 @@ func perform(action: String, params: Dictionary) -> bool:
 
 
 func _pace() -> float:
+	if avatar.is_riding():
+		return Avatar.WALK * float(catalog["vehicles"]["kinds"][state["ride"]["kind"]]["speed"])
 	return Avatar.WALK * (1.0 - float(catalog["energy"]["slowBy"]) if hud.is_tired() else 1.0)
+
+
+## On or off the vehicle. Nobody rides indoors or while fishing.
+func _mount() -> void:
+	if state.is_empty():
+		return
+	var vehicle: Variant = state["ride"]
+	if vehicle == null or place == room or angler.active:
+		avatar.ride("")
+	else:
+		avatar.ride(vehicle["kind"], vehicle["color"])
+	avatar.speed = _pace()
 
 
 ## One message for what just happened and any quests it finished.
@@ -1044,6 +1070,8 @@ func _enter_building(id: String) -> void:
 		hud.open_vet()
 	elif id == "home":
 		hud.open_home_shop()
+	elif id == "vehicle":
+		hud.open_vehicles()
 	elif id == "hospital":
 		hud.open_hospital()
 	elif id == "bank":
@@ -1085,6 +1113,7 @@ func _cast() -> void:
 	if place != town or _travelling or hud.is_modal_open() or avatar.position != spot:
 		return
 	avatar.rotation.y = atan2(Angler.FLOAT_AT.x, Angler.FLOAT_AT.z)
+	avatar.ride("")
 	angler.start(spot, _last_result["waitMs"] / 1000.0, _last_result["windowMs"] / 1000.0)
 	hud.show_fishing(true)
 
@@ -1093,6 +1122,7 @@ func _stop_fishing() -> void:
 	if angler.active:
 		angler.stop()
 		hud.show_fishing(false)
+		_mount()
 
 
 func _visit_market() -> void:

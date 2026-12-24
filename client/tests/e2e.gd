@@ -59,6 +59,7 @@ func _ready() -> void:
 	elif scenario == "build":
 		await run_build()
 		await run_craft()
+		await run_vehicles()
 	elif scenario == "trees":
 		await run_land()
 		await run_trees()
@@ -671,12 +672,12 @@ func run_town() -> void:
 	await until(func() -> bool: return find("VetVisit") != null)
 	check((find("VetVisit") as Button).disabled and panel_fits(), "the vet has nobody to heal")
 	await press(find("Close"))
-	var closed: Vector2i = game.town.door("vehicle")
-	game.avatar.position = game.town.center(closed + Vector2i(0, 2))
+	var closed: Vector2i = game.town.door("store")
+	game.avatar.position = game.town.center(closed + Vector2i(0, 1))
 	game.camera.snap()
 	await wait(0.2)
 	await click(game.camera.unproject_position(Vector3(closed.x, 1.0, closed.y - 0.1)))
-	await until(func() -> bool: return game.hud._toast.text.begins_with("The Vehicle Shop"))
+	await until(func() -> bool: return game.hud._toast.text.begins_with("The General Store"))
 	check(true, "a closed shop says so at its door")
 
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
@@ -1391,6 +1392,69 @@ func click_room(at: Vector3) -> void:
 	await wait(0.2)
 	await click(game.camera.unproject_position(at))
 	await wait(0.2)
+
+
+func run_vehicles() -> void:
+	if game.hud.is_modal_open():
+		game.hud.close_modal()
+	await call_test("visitor")
+	await call_test("coins?to=2500")
+	await visitor_acts({"action": "buy_vehicle", "kind": "jeepney", "color": game.catalog["vehicles"]["colors"][1]})
+	await call_test("coins?to=2500")
+	await game._connect_again()
+	check(not find("Ride").visible, "no ride button without a vehicle")
+	await press(find("Town"))
+	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
+	game.avatar.position = game.town.center(Vector2i(6, 29))
+	game.camera.snap()
+	await wait(0.4)
+	await shot("110-vehicle-shop")
+	await click(game.camera.unproject_position(game.town.center(TownScenery.MECHANIC) + Vector3(0, 1.0, 0)))
+	await until(func() -> bool: return find("buy_vehicle_bicycle") != null)
+	check(panel_fits(), "the Vehicle Shop fits the screen")
+	await shot("111-vehicles")
+	await press(find("paint_bicycle_4"))
+	await press(find("buy_vehicle_bicycle"))
+	await until(func() -> bool: return game.avatar.is_riding())
+	check(coins() == 2250 and game.state["ride"]["color"] == game.catalog["vehicles"]["colors"][4], "a pink bicycle to ride at once")
+	check((find("buy_vehicle_bicycle") == null) and (find("paint_vehicle_bicycle") as Button).disabled, "it is bought only once")
+	await press(find("paint_bicycle_1"))
+	await press(find("paint_vehicle_bicycle"))
+	await until(func() -> bool: return coins() == 2230)
+	await press(find("Close"))
+	check(is_equal_approx(game.avatar.speed, Avatar.WALK * 1.6), "a bicycle is faster than walking")
+	for kind: String in ["scooter", "tricycle", "jeepney"]:
+		await game.perform("buy_vehicle", {"kind": kind, "color": game.catalog["vehicles"]["colors"][0]})
+	for ride: Array in [["scooter", 0.6], ["bicycle", 0.9], ["tricycle", -0.7], ["jeepney", 0.7]]:
+		await game.perform("ride", {"kind": ride[0]})
+		game.avatar.position = Vector3(27, 0, 33)
+		game.avatar.rotation.y = ride[1]
+		game.camera.zoom = 2.4
+		game.camera.snap()
+		await wait(0.4)
+		await shot("112-%s" % ride[0])
+	game.camera.zoom = 1.0
+	var kiko: Avatar = game.crowd._people.values()[0]
+	await until(func() -> bool: return kiko.is_riding())
+	check(true, "others are seen on their vehicles")
+	await press(find("Ride"))
+	await until(func() -> bool: return not game.avatar.is_riding())
+	await press(find("Ride"))
+	await until(func() -> bool: return find("Ride_tricycle") != null)
+	check(panel_fits(), "the garage fits the screen")
+	await shot("113-garage")
+	await press(find("Ride_tricycle"))
+	await until(func() -> bool: return game.avatar.is_riding())
+	game.avatar.position = game.town.center(Vector2i(27, 40))
+	await press(find("Farm"))
+	await until(func() -> bool: return game.place == game.farm and not game.hud._cover.visible)
+	await shot("114-farm-ride")
+	await game._go_inside()
+	await until(func() -> bool: return game.place == game.room and not game.hud._cover.visible)
+	check(not game.avatar.is_riding() and not find("Ride").visible, "vehicles stay outside")
+	await game._go_outside()
+	await until(func() -> bool: return game.place == game.farm and not game.hud._cover.visible)
+	check(game.avatar.is_riding(), "and wait at the door")
 
 
 func run_hospital() -> void:

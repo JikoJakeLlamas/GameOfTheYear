@@ -26,6 +26,7 @@ signal visit_chosen(id: int)
 signal friend_chosen(id: int)
 signal social_pressed
 signal outside_pressed
+signal ride_pressed(kind: Variant)  # a kind of vehicle, or null to get off
 signal inside_pressed
 signal furniture_picked(kind: String)
 signal arrange_pressed(what: String)  # turn, place, away or done
@@ -90,6 +91,8 @@ var _gift := {}  # what the player is about to send
 var _heart_button: Button
 var arranging := false  # furniture, inside the house
 var _arrange_bar: HBoxContainer
+var _ride_button: Button
+var _paint_pick := {}  # vehicle -> the color chosen in the shop
 var _in_shop := false  # the look panel was opened at the Clothing Shop
 var _catalog: Dictionary
 
@@ -167,6 +170,8 @@ func show_place(title: String, where: String) -> void:
 func _show_buttons() -> void:
 	for control: Control in _shown_in:
 		control.visible = _where in _shown_in[control] and not is_building() and not arranging
+	if _ride_button and _state.get("vehicles", []).is_empty():
+		_ride_button.visible = false
 
 
 ## Keeps controls clear of camera notches and rounded corners.
@@ -214,6 +219,7 @@ func show_state(state: Dictionary, catalog: Dictionary) -> void:
 	_draw_sky()
 	_draw_energy()
 	show_gifts(int(state["gifts"]))
+	_draw_ride()
 	if _redraw_modal.is_valid():
 		_redraw_modal.call()
 
@@ -1689,6 +1695,95 @@ func open_vet() -> void:
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
+## The button shows the vehicle, or a way to get off it.
+func _draw_ride() -> void:
+	_show_buttons()
+	var vehicles: Array = _state["vehicles"]
+	if vehicles.is_empty():
+		return
+	var shown: Dictionary = _state["ride"] if _state["ride"] != null else vehicles[-1]
+	(_ride_button.get_child(0) as TextureRect).texture = load("res://art/%s.png" % _vehicle_art(shown["kind"], shown["color"]))
+	(_ride_button.get_child(1) as Label).text = "Ride" if _state["ride"] == null else "Get off"
+
+
+func _vehicle_art(kind: String, color: String) -> String:
+	return "%s_%d" % [kind, maxi(0, _catalog["vehicles"]["colors"].find(color))]
+
+
+func _toggle_ride() -> void:
+	var vehicles: Array = _state["vehicles"]
+	if _state["ride"] != null:
+		ride_pressed.emit(null)
+	elif vehicles.size() == 1:
+		ride_pressed.emit(vehicles[0]["kind"])
+	else:
+		var box := _open_panel("My vehicles")
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		for vehicle: Dictionary in vehicles:
+			var button := _button("Ride_" + vehicle["kind"], "", func() -> void:
+				close_modal()
+				ride_pressed.emit(vehicle["kind"]), BROWN)
+			button.custom_minimum_size = Vector2(150, 150)
+			var picture := _picture(_vehicle_art(vehicle["kind"], vehicle["color"]), 104)
+			picture.position = Vector2(23, 6)
+			button.add_child(picture)
+			var text := _label(_catalog["vehicles"]["kinds"][vehicle["kind"]]["name"], 17)
+			text.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+			text.grow_vertical = Control.GROW_DIRECTION_BEGIN
+			text.offset_bottom = -8
+			text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			button.add_child(text)
+			row.add_child(button)
+		box.add_child(row)
+		box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func open_vehicles() -> void:
+	var box := _open_panel("Vehicle Shop")
+	_redraw_modal = open_vehicles
+	var rules: Dictionary = _catalog["vehicles"]
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	for kind: String in rules["kinds"]:
+		var vehicle: Dictionary = rules["kinds"][kind]
+		var mine: Array = _state["vehicles"].filter(func(v: Dictionary) -> bool: return v["kind"] == kind)
+		var now: String = mine[0]["color"] if mine.size() > 0 else ""
+		var color: String = _paint_pick.get(kind, now if now else rules["colors"][rules["kinds"].keys().find(kind)])
+		var card := _card(grid)
+		card.add_child(_picture(_vehicle_art(kind, color), 150))
+		var side := VBoxContainer.new()
+		side.custom_minimum_size.x = 290
+		side.add_theme_constant_override("separation", 6)
+		side.add_child(_label(vehicle["name"], 21))
+		side.add_child(_label("%d%% faster than walking" % roundi((vehicle["speed"] - 1.0) * 100.0), 16))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 7)
+		var group := ButtonGroup.new()
+		for hex: String in rules["colors"]:
+			var swatch := _swatch(hex, group, func() -> void:
+				_paint_pick[kind] = hex
+				open_vehicles())
+			swatch.name = "paint_%s_%d" % [kind, rules["colors"].find(hex)]
+			swatch.custom_minimum_size = Vector2(50, 40)
+			swatch.set_pressed_no_signal(hex == color)
+			row.add_child(swatch)
+		side.add_child(row)
+		var price := int(vehicle["price"] if now.is_empty() else rules["paintPrice"])
+		var action := "buy_vehicle" if now.is_empty() else "paint_vehicle"
+		var button := _button("%s_%s" % [action, kind], "%s coins" % _number(price) if now.is_empty() else "Yours" if now == color else "Paint it for %d coins" % price,
+				func() -> void: action_requested.emit(action, {"kind": kind, "color": color}), BLUE)
+		button.custom_minimum_size.y = 46
+		button.disabled = now == color or int(_state["coins"]) < price
+		side.add_child(button)
+		card.add_child(side)
+	box.add_child(grid)
+	box.add_child(_centered_line("Ate Joy: You buy it once and keep it. No fuel needed!"))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
 func open_bank() -> void:
 	var box := _open_panel("Bank")
 	_redraw_modal = open_bank
@@ -1701,7 +1796,7 @@ func open_bank() -> void:
 	side.custom_minimum_size.x = 470
 	side.alignment = BoxContainer.ALIGNMENT_CENTER
 	side.add_child(_label("Your savings", 19))
-	var total := _label("%s coins" % _grouped(saved), 38)
+	var total := _label("%s coins" % _number(saved), 38)
 	total.name = "Saved"
 	total.add_theme_color_override("font_color", Color("#ffd873"))
 	side.add_child(total)
@@ -1713,11 +1808,11 @@ func open_bank() -> void:
 		promise = "Coins that stay here a whole day start to grow." if saved >= enough else "Save %d coins or more, and they start to grow." % enough
 	side.add_child(_label(promise, 18))
 	if int(bank["earned"]) > 0:
-		side.add_child(_label("Earned so far: %s coins" % _grouped(int(bank["earned"])), 18))
+		side.add_child(_label("Earned so far: %s coins" % _number(int(bank["earned"])), 18))
 	hello.add_child(side)
 	for way: Array in [["save", "Put in", int(_state["coins"]), "You have %s", GREEN], ["take", "Take out", saved, "In the bank: %s", BLUE]]:
 		var row := _card(box)
-		var words := _label("%s\n%s" % [way[1], way[3] % _grouped(way[2])], 18)
+		var words := _label("%s\n%s" % [way[1], way[3] % _number(way[2])], 18)
 		words.custom_minimum_size.x = 200
 		row.add_child(words)
 		for part: Array in [["10", 10], ["50", 50], ["100", 100], ["all", way[2]]]:
@@ -1727,14 +1822,6 @@ func open_bank() -> void:
 			row.add_child(button)
 	box.add_child(_centered_line("Mang Ramon: You earn %d%% every night, up to %d coins.\nYou can take your coins out any time." % [rules["percent"], rules["mostPerDay"]]))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
-
-
-## 12345 becomes 12,345.
-func _grouped(amount: int) -> String:
-	var text := str(amount)
-	for i in range(text.length() - 3, 0, -3):
-		text = text.insert(i, ",")
-	return text
 
 
 func open_fishing_shop() -> void:
@@ -2285,12 +2372,15 @@ func _build_controls() -> void:
 		"greet": [Vector2(-218, -168), func() -> void: greet_pressed.emit()],
 		"farm": [Vector2(-114, -118), func() -> void: travel_pressed.emit()],
 		"fish": [Vector2(-218, -278), func() -> void: fish_pressed.emit()],
+		"ride": [Vector2(-114, -338), _toggle_ride],
 		"outside": [Vector2(-114, -118), func() -> void: outside_pressed.emit()],
 		"arrange": [Vector2(-218, -168), open_furniture],
 		"heart": [Vector2(-114, -118), func() -> void: heart_pressed.emit()],
 	}
 	for id: String in actions:
 		var button := _icon_button(id, id.capitalize(), actions[id][1], 62, true)
+		if id == "ride":
+			_ride_button = button
 		if id == "arrange":
 			(button.get_child(0) as TextureRect).texture = load("res://art/armchair.png")
 		button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -2304,7 +2394,7 @@ func _build_controls() -> void:
 			_heart_button = button
 		if id == "fish":
 			_fish_label = button.get_child(1)
-		_shown_in[button] = {"shop": ["farm", "town", "room"], "outside": ["room", "guest"], "arrange": ["room"], "town": ["farm", "visit"], "greet": ["town"], "farm": ["town"], "fish": ["town"], "heart": ["visit"]}.get(id, ["farm"])
+		_shown_in[button] = {"shop": ["farm", "town", "room"], "ride": ["farm", "town", "visit"], "outside": ["room", "guest"], "arrange": ["room"], "town": ["farm", "visit"], "greet": ["town"], "farm": ["town"], "fish": ["town"], "heart": ["visit"]}.get(id, ["farm"])
 	_shown_in[_hotbar] = ["farm"]
 	_show_buttons()
 	_arrange_bar = HBoxContainer.new()

@@ -37,6 +37,10 @@ var _clock := randf() * 60.0
 var _steering := false
 var _speech: Label3D
 var _emote: Tween
+var _riding := ""  # what this person is on: a kind and a color
+var _vehicle: Node3D
+var _seat := {}  # one of VehicleModels.POSES
+var _was_at := Vector3.ZERO
 
 signal arrived
 
@@ -136,6 +140,27 @@ static func _material(look: Dictionary) -> ShaderMaterial:
 	return material
 
 
+## Gets on a vehicle, or off with an empty kind.
+func ride(kind: String, color := "") -> void:
+	if _riding == (kind + color):
+		return
+	_riding = kind + color
+	if _vehicle:
+		_vehicle.free()
+		_vehicle = null
+	_seat = {}
+	if not kind.is_empty():
+		_vehicle = VehicleModels.build(kind, Color(color))
+		_seat = VehicleModels.POSES[kind]
+		add_child(_vehicle)
+	if _bones:
+		_pose()
+
+
+func is_riding() -> bool:
+	return _vehicle != null
+
+
 ## Replaces any current walk. `arrived` is emitted only when a walk reaches its end.
 func walk(path: PackedVector3Array) -> void:
 	_path = path
@@ -162,6 +187,9 @@ func _process(delta: float) -> void:
 	_walk(delta)
 	_stride = move_toward(_stride, 1.0 if _steering or position != before else 0.0, delta * 7.0)
 	_steering = false
+	if _vehicle:
+		_roll()
+	_was_at = position
 	if _stride > 0.0:
 		_phase += delta * 2.3 * clampf(speed, 1.2, 5.0)
 	if _bones:
@@ -171,6 +199,17 @@ func _process(delta: float) -> void:
 			_face.set_shader_parameter("open", clampf(absf(_blink - 0.07) / 0.07, 0.0, 1.0))
 			if _blink <= 0.0:
 				_blink = randf_range(2.0, 5.5)
+
+
+## Turns the wheels as far as the road went by.
+func _roll() -> void:
+	var gone := position.distance_to(_was_at)
+	if gone > 2.0:
+		return  # moved to another place
+	for wheel: Node3D in _vehicle.get_children():
+		if wheel.name.begins_with("Wheel"):
+			wheel.rotation.x = fmod(wheel.rotation.x + gone / wheel.position.y, TAU)
+	_vehicle.get_node("Body").position.y = absf(sin(_phase * 1.5)) * 0.018 * _stride
 
 
 func _walk(delta: float) -> void:
@@ -192,6 +231,9 @@ func _walk(delta: float) -> void:
 
 
 func _pose() -> void:
+	if _vehicle:
+		_pose_seated()
+		return
 	var swing := sin(_phase) * _stride
 	var breath := sin(_clock * 1.9) * (1.0 - _stride)
 	var brisk := clampf(speed / WALK, 0.5, 1.0)
@@ -208,6 +250,23 @@ func _pose() -> void:
 		var down := 1.0 - minf(raised, 1.0)
 		_turn(ARM_L if left else ARM_R, Vector3(-ahead * 0.6 * down, 0, side * (raised + (_arms_out + breath * 0.012) * down - ARM_REST)))
 		_turn(FOREARM_L if left else FOREARM_R, Vector3(-(0.16 + 0.42 * _stride) * down, 0, side * 0.3 * (1.0 - down) * (1.0 + sin(_clock * 9.0) * 0.8)))
+
+
+func _pose_seated() -> void:
+	var breath := sin(_clock * 1.9)
+	_bones.set_bone_pose_position(HIPS, JOINTS[HIPS][0] + _seat["hips"])
+	_turn(HIPS, Vector3.ZERO)
+	_turn(SPINE, Vector3(_seat["lean"] + breath * 0.01, 0, 0))
+	_turn(HEAD, Vector3(-chin_up - _seat["lean"] * 0.6, sin(_clock * 0.45) * 0.1, 0))
+	for left: bool in [true, false]:
+		var side := 1.0 if left else -1.0
+		var push: float = sin(_phase * 0.8) * side * _seat.get("pedals", 0.0)
+		_turn(THIGH_L if left else THIGH_R, Vector3(_seat["thigh"] + push, 0, side * _seat.get("wide", 0.05)))
+		_turn(SHIN_L if left else SHIN_R, Vector3(_seat["shin"] - push * 0.7, 0, 0))
+		var raised := raise_l if left else raise_r
+		var down := 1.0 - minf(raised, 1.0)
+		_turn(ARM_L if left else ARM_R, Vector3((_seat["arm"] - _seat["lean"]) * down, 0, side * (raised - ARM_REST * (1.0 - down) - (ARM_REST - 0.1) * down)))
+		_turn(FOREARM_L if left else FOREARM_R, Vector3(_seat["forearm"] * down, 0, side * 0.3 * (1.0 - down)))
 
 
 func _turn(bone: int, angles: Vector3) -> void:

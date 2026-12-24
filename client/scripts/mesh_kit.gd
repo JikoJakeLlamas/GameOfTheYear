@@ -131,6 +131,12 @@ func capsule(center: Vector3, radius: float, height: float, color: Color, rotati
 
 
 ## Lies flat unless turned.
+## A round bar between two points, with a rounded end.
+func pipe(from: Vector3, to: Vector3, radius: float, color: Color) -> MeshKit:
+	tube((from + to) / 2.0, radius, radius, from.distance_to(to), color, Basis(Quaternion(Vector3.UP, (to - from).normalized())).get_euler(), 12 if radius > 0.01 else 5)
+	return ball(to, Vector3.ONE * radius * 2.0, color, 10) if radius > 0.01 else self
+
+
 func ring(center: Vector3, radius: float, thick: float, color: Color, rotation := Vector3.ZERO, sides := 14) -> MeshKit:
 	return _put(_shape(["ring", radius, thick, sides], func() -> PrimitiveMesh:
 		var mesh := TorusMesh.new()

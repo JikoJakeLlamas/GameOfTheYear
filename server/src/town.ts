@@ -3,6 +3,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { Friends } from './friends.ts';
 import { catalog, type Game, GameError } from './game.ts';
+import type { Vehicle } from './garage.ts';
 
 /** Room for one copy of the town. When all are full, the next player opens a new copy. */
 export const CAPACITY = 16;
@@ -25,6 +26,7 @@ type Person = {
   token: string;
   name: string;
   avatar: Record<string, string>;
+  ride: Vehicle | null;
   x: number;
   z: number;
   socket: WebSocket;
@@ -76,11 +78,15 @@ export class Town {
     if (person) this.send(person, { t: 'gifts', count: this.game.giftsWaiting(playerId) });
   }
 
-  /** Shows everyone the new name or clothes of a player who is in town. */
+  /** Shows everyone the new name, clothes or vehicle of a player who is in town. */
   refresh(playerId: number) {
     const person = this.byPlayer.get(playerId);
     if (!person) return;
-    const { name, avatar } = this.game.state(playerId);
+    const { name, avatar, ride } = this.game.state(playerId);
+    if (JSON.stringify(ride) !== JSON.stringify(person.ride)) {
+      person.ride = ride;
+      for (const other of this.others(person)) this.send(other, { t: 'ride', id: person.id, ride });
+    }
     if (name === person.name && JSON.stringify(avatar) === JSON.stringify(person.avatar)) return;
     person.name = name;
     person.avatar = avatar;
@@ -102,9 +108,9 @@ export class Town {
         this.remove(other);
         other.socket.close(ELSEWHERE);
       }
-      const { name, avatar } = this.game.state(player);
+      const { name, avatar, ride } = this.game.state(player);
       const person: Person = {
-        id: this.nextId++, player, token, name, avatar, x: WIDTH / 2, z: DEPTH - 4,
+        id: this.nextId++, player, token, name, avatar, ride, x: WIDTH / 2, z: DEPTH - 4,
         socket: ws, room: new Set(), moved: false, alive: true, messages: 0, saidAt: 0, visitedAt: 0,
       };
       this.enter(person);
@@ -148,7 +154,7 @@ export class Town {
   }
 
   private card(p: Person) {
-    return { id: p.id, name: p.name, avatar: p.avatar, x: p.x, z: p.z };
+    return { id: p.id, name: p.name, avatar: p.avatar, ride: p.ride, x: p.x, z: p.z };
   }
 
   /** Everyone else in the same copy of the town, except where one of the two hid the other. */

@@ -168,6 +168,10 @@ func _receive(message: Dictionary) -> void:
 			for move: Array in message["list"]:
 				_move(int(move[0]), Vector3(move[1], 0, move[2]))
 			return
+		"ride":
+			if _people.has(int(message["id"])):
+				_mount(_people[int(message["id"])], message["ride"])
+			return
 		"friend":
 			friend_answered.emit(message["status"])
 			return
@@ -204,8 +208,16 @@ func _add(info: Dictionary) -> void:
 	person.tag(info["name"])
 	person.set_meta("player_name", info["name"])
 	person.position = Vector3(info["x"], 0, info["z"])
+	_mount(person, info["ride"])
 	add_child(person)
 	_people[id] = person
+
+
+func _mount(person: Avatar, vehicle: Variant) -> void:
+	if vehicle == null:
+		person.ride("")
+	else:
+		person.ride(vehicle["kind"], vehicle["color"])
 
 
 func _remove(id: int) -> void:
