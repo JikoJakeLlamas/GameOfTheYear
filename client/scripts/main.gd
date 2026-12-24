@@ -70,6 +70,9 @@ const MESSAGES := {
 	"already_owned": "You have one already.",
 	"not_owned": "You do not have this one yet.",
 	"already_fertilized": "This one got fertilizer already.",
+	"already_watered": "This one has water already.",
+	"cannot_help": "The owner takes care of this farm alone right now.",
+	"helped_enough": "You helped so much today! Rest now, and help again tomorrow.",
 	"already_ripe": "This one is ripe. Harvest it!",
 	"blocks_door": "Leave the door free, please.",
 	"not_sleepy": "You are not sleepy yet.",
@@ -94,6 +97,7 @@ var place: Place = farm
 var room: HouseRoom  # the inside of a house, while the player is there
 var _room_of: Farm  # the farm it stands on
 var _outside_zoom := 1.0
+var _may_help := false  # on the visited farm
 var visited: Farm  # someone else's farm, while looking around there
 var _visited_herd: Herd
 var _visited_room := {}
@@ -179,6 +183,7 @@ func _ready() -> void:
 	hud.trick_pressed.connect(func(id: int, trick: String) -> void:
 		if herd.pet(id):
 			herd.pet(id).perform(trick))
+	hud.help_pressed.connect(_help_nearest)
 	hud.gather_pressed.connect(_gather_nearest)
 	hud.map_chosen.connect(_go_to)
 	hud.outside_pressed.connect(_go_outside)
@@ -348,6 +353,21 @@ func _ping() -> void:
 		if is_playing():
 			state["weather"] = reply["data"]["weather"]
 			_show_gifts(int(reply["data"]["gifts"]))
+			if int(reply["data"]["helped"]) > _help_count(state):
+				await _connect_again()
+
+
+func _help_count(of: Dictionary) -> int:
+	var count := 0
+	for entry: Dictionary in of["helpers"]["log"]:
+		count += int(entry["watered"]) + int(entry["harvested"])
+	return count
+
+
+## Tells who helped while the player was away. Only at home, and never over another panel.
+func _show_helpers() -> void:
+	if place == farm and not hud.is_modal_open() and not state["helpers"]["log"].is_empty():
+		hud.open_helpers()
 
 
 func _show_gifts(waiting: int) -> void:
@@ -472,6 +492,7 @@ func _enter(new_state: Dictionary) -> void:
 	_apply(new_state)
 	_look_up()
 	daylight.snap()
+	_show_helpers()
 	_ping()
 
 
@@ -537,6 +558,7 @@ func _travel(their_farm := {}, wanted := "") -> void:
 		crowd.leave()
 	_travelling = false
 	hud.uncover()
+	_show_helpers()
 
 
 ## The plaza looks like the festival that is held now.
@@ -712,6 +734,8 @@ func _build_visited(their_farm: Dictionary) -> Farm:
 	visited.set_trees(their_farm["trees"])
 	visited.paint_house(their_farm["house"])
 	visited.trophies = their_farm["trophies"]
+	_may_help = their_farm["mayHelp"]
+	hud.show_help(_may_help)
 	_visited_room = their_farm["room"]
 	hud.show_heart(their_farm["hearted"])
 	add_child(visited)
@@ -762,6 +786,10 @@ func _apply(new_state: Dictionary) -> void:
 		return
 	if is_playing() and new_state["avatar"] != state["avatar"]:
 		avatar.dress(new_state["avatar"])
+	var helped := _help_count(new_state) if is_playing() else 0
+	if helped > 0 and helped > _help_count(state):
+		Sounds.play("chime", -5.0, 0.0)
+		hud.toast("%s is helping on your farm!" % new_state["helpers"]["log"][0]["name"], 3.0)
 	state = new_state
 	_clock_offset_ms = state["serverTime"] - Time.get_unix_time_from_system() * 1000.0
 	farm.plantings = state["plantings"]
@@ -815,12 +843,16 @@ func perform(action: String, params: Dictionary) -> bool:
 		camera.snap()
 		hud.uncover()
 	avatar.speed = _pace()
+	if action in ["set_help", "set_helper"] and hud.is_modal_open():
+		_open_friends()
 	if action in ["send_gift", "open_gift"] and hud.is_post_open():
 		_open_post("mail")  # shows what is left, and what was sent
 	var result: Dictionary = reply["data"]["result"]
 	_last_result = result
 	var news := ""
 	match action:
+		"help":
+			news = _helped(result)
 		"festival_gift":
 			news = "Your gift: +%d stars and +%d coins!" % [result["stars"], result["coins"]]
 			avatar.emote("jump")
@@ -1076,12 +1108,17 @@ func tap(screen: Vector2) -> void:
 			_go(forest.tile_at(land), Callable())
 		return
 	if place == visited:
+		var fruit := visited.tree_under(from, direction)
+		if _may_help and fruit.x >= 0:
+			_go_beside(fruit, _help.bind(fruit))
+			return
 		if visited.hits_building(visited.house, from, direction):
 			_go(_doorstep(visited), _go_inside)
 			return
 		var ground: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
 		if ground != null and place.is_open(place.tile_at(ground)):
-			_go(place.tile_at(ground), Callable())
+			var spot := place.tile_at(ground)
+			_go(spot, _help.bind(spot) if _may_help and not visited.planting_at(spot).is_empty() else Callable())
 		return
 	if farm.hits_building(farm.market, from, direction):
 		_visit_market()
@@ -1288,7 +1325,7 @@ func _go(tile: Vector2i, goal: Callable) -> void:
 func _go_beside(tile: Vector2i, goal: Callable) -> void:
 	_stop_fishing()
 	place.mark(tile)
-	var way := farm.path_beside(avatar.position, tile)
+	var way := (place as Farm if place is Farm else farm).path_beside(avatar.position, tile)
 	if way.is_empty():
 		avatar.walk(way)
 		place.unmark()
@@ -1297,6 +1334,74 @@ func _go_beside(tile: Vector2i, goal: Callable) -> void:
 		return
 	_goal = goal
 	avatar.walk(way)
+
+
+## Ripe things first, then whatever is still dry.
+func _help_nearest() -> void:
+	var tile := visited.nearest_ripe(avatar.position, now_ms())
+	if tile.x < 0:
+		tile = visited.nearest_dry(avatar.position, now_ms())
+	if tile.x < 0:
+		hud.toast("Everything is done here. What a good friend!")
+	elif visited.trees.has(tile):
+		_go_beside(tile, _help.bind(tile))
+	else:
+		_go(tile, _help.bind(tile))
+
+
+## Does what the crop or tree on the visited farm needs.
+func _help(tile: Vector2i) -> void:
+	var where := visited
+	var crop := where.planting_at(tile)
+	var params := {"what": "harvest", "x": tile.x, "y": tile.y}
+	if where.trees.has(tile):
+		var tree: Dictionary = where.trees[tile]
+		params["what"] = "pick"
+		if now_ms() < tree["readyAt"]:
+			hud.toast("%s: fruit in %s" % [catalog["trees"][tree["kind"]]["name"], hud.duration(tree["readyAt"] - now_ms())])
+			return
+	elif crop.is_empty():
+		return
+	elif now_ms() < crop["readyAt"]:
+		params["what"] = "water"
+		if crop["watered"]:
+			hud.toast("This one has water already. Ripe in %s." % hud.duration(crop["readyAt"] - now_ms()))
+			return
+	if not await perform("help", params) and is_instance_valid(where) and not crop.is_empty():
+		# The owner or another friend was faster. Do not walk here again.
+		if params["what"] == "water":
+			crop["watered"] = true
+		else:
+			where.plantings.erase(crop)
+		where.refresh(now_ms())
+
+
+## Changes the visited farm the way the server did, and says what happened.
+func _helped(result: Dictionary) -> String:
+	var tile := Vector2i(int(result["x"]), int(result["y"]))
+	var thanks := " +1 coin" if int(result["coins"]) > 0 else ""
+	if place != visited or visited == null:
+		return ""
+	var news := ""
+	if result["what"] == "water":
+		var crop := visited.planting_at(tile)
+		if not crop.is_empty():
+			crop["watered"] = true
+			crop["readyAt"] = result["readyAt"]
+		var can := Watering.new()
+		can.position = visited.center(tile)
+		visited.add_child(can)
+		Sounds.play("splash", -12.0)
+		news = "Watered! Ripe %s sooner.%s" % [hud.duration(result["savedMs"]), thanks]
+	else:
+		if visited.trees.has(tile):
+			visited.trees[tile]["readyAt"] = result["readyAt"]
+		for gone: Dictionary in result["gone"]:
+			visited.plantings.erase(visited.planting_at(Vector2i(int(gone["x"]), int(gone["y"]))))
+		Sounds.play("harvest", -4.0)
+		news = "%d %s for %s!%s" % [result["amount"], catalog["items"][result["produce"]]["name"], visited.title.trim_suffix("'s farm"), thanks]
+	visited.refresh(now_ms())
+	return news
 
 
 func _use_tree(tile: Vector2i) -> void:

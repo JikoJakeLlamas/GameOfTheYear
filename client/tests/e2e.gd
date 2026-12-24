@@ -42,6 +42,8 @@ func _ready() -> void:
 	elif scenario == "animals":
 		await run_animals()
 		await run_food()
+	elif scenario == "helping":
+		await run_helping()
 	elif scenario == "festival":
 		await run_festival()
 	elif scenario == "forest":
@@ -99,7 +101,14 @@ func create_farmer() -> void:
 
 
 func run_farming() -> void:
-	await press(find("Seed_tomato"))
+	# News from the server while the finger is down must not eat the tap.
+	var seed_at := (find("Seed_tomato") as Control).get_global_rect().get_center()
+	await mouse(seed_at, true)
+	game.hud.show_state(game.state, game.catalog)
+	await get_tree().process_frame
+	await mouse(seed_at, false)
+	await get_tree().process_frame
+	check(game.hud.seed_crop == "tomato", "a tap counts even when news arrives in the middle of it")
 	for x in 3:
 		await tap_tile(Vector2i(9 + x, 10))
 		await until(func() -> bool: return game.state["plantings"].size() == x + 1)
@@ -281,8 +290,10 @@ func run_animals() -> void:
 	await wait(0.6)
 	check(is_equal_approx(llama._body.scale.x, 1.0), "the llama is an adult after three days")
 	await shot("13-adult-llama")
-	Sounds.it._animal_wait = 0.0
-	llama.call_out()
+	# Only one animal talks at a time, so each gets its turn.
+	for animal: Critter in [hen, llama]:
+		Sounds.it._animal_wait = 0.0
+		animal.call_out()
 	var heard := game.sounds.played
 	check(heard.get("cluck_1", 0) + heard.get("cluck_2", 0) + heard.get("peep", 0) > 0 and heard.get("hum_1", 0) + heard.get("hum_2", 0) > 0, "the hen and the llama can be heard")
 	check(["tap", "plant", "harvest", "coin", "munch", "pop", "fanfare"].all(func(s: String) -> bool: return heard.get(s, 0) > 0), "work makes its sounds")
@@ -1484,6 +1495,91 @@ func run_store() -> void:
 	check(game.farm.planting_at(Vector2i(12, 13)).is_empty() and not game.farm.planting_at(Vector2i(16, 14)).is_empty(), "the big basket harvests the tiles around")
 
 
+func run_helping() -> void:
+	await call_test("visitor")
+	await press(find("Social"))
+	await until(func() -> bool: return find("FriendCode") != null)
+	var code: String = (find("FriendCode") as Label).text.right(9)
+	await press(find("Close"))
+	await visitor_calls("friends/add", {"code": code})
+	await press(find("Social"))
+	await until(func() -> bool: return find("Accept_*") != null)
+	await press(find("Accept_*"))
+	await until(func() -> bool: return find("Helper_*") != null)
+	await wait(0.2)
+	check(panel_fits() and (find("Helper_*") as Button).text == "May help", "friends may help from the start")
+	await shot("190-friends")
+	await press(find("Helper_*"))
+	await until(func() -> bool: return find("Helper_*") != null and (find("Helper_*") as Button).text == "No help")
+	var kiko := int((await visitor_calls("friends"))["friends"][0]["id"])
+	check((await visitor_calls("friends/farm", {"id": kiko}))["farm"]["mayHelp"] == false, "the owner can say no")
+	await press(find("Helper_*"))
+	await until(func() -> bool: return find("Helper_*") != null and (find("Helper_*") as Button).text == "May help")
+	await press(find("SetHelp"))
+	await until(func() -> bool: return find("SetHelp") != null and (find("SetHelp") as Button).text.ends_with("no"))
+	await press(find("SetHelp"))
+	await until(func() -> bool: return find("SetHelp") != null and (find("SetHelp") as Button).text.ends_with("yes"))
+	for x in 3:
+		await visitor_acts({"action": "plant", "x": 8 + x, "y": 9, "crop": "tomato"})
+	await press(find("VisitFriend_*"))
+	await until(func() -> bool: return game.place == game.visited and not game.hud._cover.visible)
+	await wait(0.2)
+	var farm: Farm = game.visited
+	var dry: float = farm.planting_at(Vector2i(8, 9))["readyAt"]
+	game.camera.zoom = 1.8
+	game.avatar.position = farm.center(Vector2i(9, 11))
+	game.camera.snap()
+	await wait(0.2)
+	await click(game.camera.unproject_position(farm.center(Vector2i(8, 9))))
+	await until(func() -> bool: return farm.planting_at(Vector2i(8, 9))["watered"])
+	check(farm.planting_at(Vector2i(8, 9))["readyAt"] < dry and coins() == 21, "a tap waters, and the first ones pay a coin")
+	await wait(0.4)
+	await shot("191-watering")
+	for i in 2:
+		var before := farm._drops.instance_count
+		await press(find("Help"))
+		await until(func() -> bool: return farm._drops.instance_count == before + 1)
+	await wait(1.4)
+	await shot("192-watered")
+	await press(find("Help"))
+	await until(func() -> bool: return game.hud._toast.text.begins_with("Everything is done"))
+	await skip(300_000)
+	await game._connect_again()
+	# Kiko takes one meanwhile, so this tap comes too late.
+	await visitor_acts({"action": "harvest", "x": 8, "y": 9})
+	game.avatar.position = farm.center(Vector2i(8, 10))
+	await game._help(Vector2i(8, 9))
+	check(farm.plantings.size() == 2, "what is gone disappears")
+	var mine := game.hud.owned("tomato")
+	for i in 2:
+		var left := farm.plantings.size()
+		await press(find("Help"))
+		await until(func() -> bool: return farm.plantings.size() < left)
+	check(game.hud._toast.text.contains("for Kiko") and game.hud.owned("tomato") == mine, "the harvest is for the owner")
+	game.camera.zoom = 1.0
+	# Now Kiko helps here.
+	for x in 2:
+		await game.perform("plant", {"x": 8 + x, "y": 9, "crop": "tomato"})
+	await visitor_calls("friends/farm", {"id": kiko})
+	await visitor_acts({"action": "help", "what": "water", "x": 8, "y": 9})
+	await game._ping()
+	await until(func() -> bool: return game.hud._toast.text.begins_with("Kiko is helping"))
+	check(find("ThankHelpers") == null, "no panel while visiting")
+	await skip(300_000)
+	await visitor_acts({"action": "help", "what": "harvest", "x": 8, "y": 9})
+	await game._connect_again()
+	game._go_to("farm")
+	await until(func() -> bool: return find("ThankHelpers") != null)
+	check(panel_fits() and game.farm.plantings.size() == 1, "at home the player sees who helped")
+	await wait(0.4)
+	await shot("193-helped")
+	await press(find("ThankHelpers"))
+	await until(func() -> bool: return game.state["helpers"]["log"].is_empty())
+	check(not game.hud.is_modal_open(), "a thank you closes it")
+	await call_test("graduate")
+	await game._connect_again()
+
+
 func run_festival() -> void:
 	check(find("Festival") == null or not (find("Festival") as Button).is_visible_in_tree(), "no festival, no button")
 	game.hud.open_quests()
@@ -1964,6 +2060,8 @@ func until(done: Callable) -> void:
 			return
 		await wait(0.1)
 	check(false, "timed out waiting")
+	await shot("timeout-" + scenario)
+	print("the last message was: ", game.hud._toast.text)
 	print_stack()
 	finished = true
 	await call_test("done")  # lets the other windows finish
@@ -1978,6 +2076,12 @@ func find(node_name: String) -> Node:
 func press(target: Control) -> void:
 	if target == null:
 		check(false, "button exists")
+		return
+	# A new panel needs a moment before its buttons are where they belong.
+	for i in 3:
+		await get_tree().process_frame
+	if not is_instance_valid(target):
+		check(false, "the button is still there")
 		return
 	await click(target.get_global_rect().get_center())
 

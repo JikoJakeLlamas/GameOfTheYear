@@ -77,7 +77,7 @@ CREATE TABLE IF NOT EXISTS friend_codes (
       code: this.code(playerId),
       friends: rows
         .filter((r) => r.status === 'friends')
-        .map((r) => ({ id: r.id, name: r.name, status: inTown(Number(r.other)) ? 'town' : online(r.seenAt) ? 'online' : 'offline' })),
+        .map((r) => ({ id: r.id, name: r.name, status: inTown(Number(r.other)) ? 'town' : online(r.seenAt) ? 'online' : 'offline', helps: !this.game.helpers.refused(playerId, Number(r.other)) })),
       requests: rows.filter((r) => r.status === 'asked' && r.asker !== playerId).map((r) => ({ id: r.id, name: r.name })),
     };
   }

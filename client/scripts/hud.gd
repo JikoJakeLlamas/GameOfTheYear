@@ -27,6 +27,7 @@ signal friend_chosen(id: int)
 signal social_pressed
 signal outside_pressed
 signal gather_pressed
+signal help_pressed
 signal map_chosen(where: String)  # farm, town or forest
 signal trick_pressed(id: int, trick: String)
 signal ride_pressed(kind: Variant)  # a kind of vehicle, or null to get off
@@ -93,6 +94,8 @@ var _state: Dictionary
 var _waiting := {"requests": 0, "gifts": 0}  # what the Social button counts
 var _post_page := ""  # of the Post Office, or empty while it is closed
 var _gift := {}  # what the player is about to send
+var _help_button: Button
+var _may_help := false
 var _heart_button: Button
 var arranging := false  # furniture, inside the house
 var _arrange_bar: HBoxContainer
@@ -175,6 +178,8 @@ func show_place(title: String, where: String) -> void:
 func _show_buttons() -> void:
 	for control: Control in _shown_in:
 		control.visible = _where in _shown_in[control] and not is_building() and not arranging
+	if _help_button and not _may_help:
+		_help_button.visible = false
 	if _ride_button and _state.get("vehicles", []).is_empty():
 		_ride_button.visible = false
 
@@ -916,7 +921,7 @@ func _show_building(on: bool) -> void:
 
 
 func _draw_build_bar() -> void:
-	if not is_building():
+	if not is_building() or _held(_build_bar, _draw_build_bar):
 		return
 	_clear(_build_bar)
 	if build_tool != "remove" and not _catalog["decor"][build_tool].has("price") and owned(build_tool) == 0:
@@ -1291,13 +1296,20 @@ func open_friends(list: Dictionary) -> void:
 		var status: Array = {"town": ["In town", Color("#8fd06b")], "online": ["Playing now", Color("#8fd06b")], "offline": ["Not playing", Color("#b8a88e")]}[friend["status"]]
 		_friend_row(rows, friend["name"], status[0], status[1], [
 			_button("VisitFriend_%d" % id, "Visit", func() -> void: friend_action.emit("/farm", {"id": id}), BLUE),
+			_button("Helper_%d" % id, "May help" if friend["helps"] else "No help", func() -> void: action_requested.emit("set_helper", {"friend": id, "ok": not friend["helps"]}), GREEN if friend["helps"] else BROWN),
 			_button("Unfriend_%d" % id, "Remove", func() -> void: _ask_unfriend(id, friend["name"], list), BROWN)])
 	if rows.get_child_count() == 0:
 		rows.add_child(_label("No friends yet. Trade codes with someone you know,\nor tap a player in town and press Add friend.", 18))
-	_scrolled(box, rows, "Friends", 300).custom_minimum_size = Vector2(620, 300)
+	_scrolled(box, rows, "Friends", 280).custom_minimum_size = Vector2(700, 280)
 	var gifts := int(_waiting["gifts"])
-	box.add_child(_button("Mailbox", "Mailbox (%d)" % gifts if gifts > 0 else "Mailbox", func() -> void: post_pressed.emit("mail"), GREEN if gifts > 0 else BLUE))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	var open: bool = _state["helpers"]["open"]
+	box.add_child(_button("SetHelp", "Friends may water and harvest for me: %s" % ("yes" if open else "no"), func() -> void: action_requested.emit("set_help", {"open": not open}), GREEN if open else BROWN))
+	var last := HBoxContainer.new()
+	last.add_theme_constant_override("separation", 12)
+	for button: Button in [_button("Mailbox", "Mailbox (%d)" % gifts if gifts > 0 else "Mailbox", func() -> void: post_pressed.emit("mail"), GREEN if gifts > 0 else BLUE), _button("Close", "Close", close_modal, BROWN)]:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		last.add_child(button)
+	box.add_child(last)
 
 
 ## While arranging, taps pick up furniture and move it. `holding` tells whether a piece is in hand.
@@ -1429,6 +1441,33 @@ func open_room_look() -> void:
 
 
 ## The button fades once this farm has a heart from the player.
+## Whether the owner of the visited farm lets this player help.
+func show_help(may: bool) -> void:
+	_may_help = may
+	_show_buttons()
+
+
+## Who helped since the last thank you.
+func open_helpers() -> void:
+	var box := _open_panel("Your friends helped!")
+	var picture := _picture("watering_can", 120)
+	picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(picture)
+	for entry: Dictionary in _state["helpers"]["log"].slice(0, 6):
+		var parts := PackedStringArray()
+		if int(entry["watered"]) > 0:
+			parts.append("watered %d" % entry["watered"])
+		if int(entry["harvested"]) > 0:
+			parts.append("harvested %d" % entry["harvested"])
+		var line := _centered_line("%s %s" % [entry["name"], " and ".join(parts)])
+		line.add_theme_font_size_override("font_size", 22)
+		box.add_child(line)
+	box.add_child(_centered_line("Everything they harvested is in your bag."))
+	box.add_child(_button("ThankHelpers", "Thank you!", func() -> void:
+		close_modal()
+		action_requested.emit("thank_helpers", {}), GREEN))
+
+
 func show_heart(given: bool) -> void:
 	_heart_button.modulate.a = 0.45 if given else 1.0
 
@@ -2769,6 +2808,7 @@ func _build_controls() -> void:
 		"plant": [Vector2(-114, -118), func() -> void: plant_pressed.emit()],
 		"town": [Vector2(-218, -278), func() -> void: travel_pressed.emit()],
 		"gather": [Vector2(-114, -118), func() -> void: gather_pressed.emit()],
+		"help": [Vector2(-218, -168), func() -> void: help_pressed.emit()],
 		"greet": [Vector2(-218, -168), func() -> void: greet_pressed.emit()],
 		"farm": [Vector2(-114, -118), func() -> void: travel_pressed.emit()],
 		"fish": [Vector2(-218, -278), func() -> void: fish_pressed.emit()],
@@ -2783,6 +2823,9 @@ func _build_controls() -> void:
 			_ride_button = button
 		if id == "gather":
 			(button.get_child(0) as TextureRect).texture = load("res://art/basket.png")
+		if id == "help":
+			_help_button = button
+			(button.get_child(0) as TextureRect).texture = load("res://art/watering_can.png")
 		if id == "arrange":
 			(button.get_child(0) as TextureRect).texture = load("res://art/armchair.png")
 		button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -2796,7 +2839,7 @@ func _build_controls() -> void:
 			_heart_button = button
 		if id == "fish":
 			_fish_label = button.get_child(1)
-		_shown_in[button] = {"shop": ["farm", "town", "room"], "gather": ["forest"], "ride": ["farm", "town", "visit", "forest"], "outside": ["room", "guest"], "arrange": ["room"], "town": ["farm", "visit", "forest"], "greet": ["town"], "farm": ["town"], "fish": ["town"], "heart": ["visit"]}.get(id, ["farm"])
+		_shown_in[button] = {"shop": ["farm", "town", "room"], "gather": ["forest"], "help": ["visit"], "ride": ["farm", "town", "visit", "forest"], "outside": ["room", "guest"], "arrange": ["room"], "town": ["farm", "visit", "forest"], "greet": ["town"], "farm": ["town"], "fish": ["town"], "heart": ["visit"]}.get(id, ["farm"])
 	_shown_in[_hotbar] = ["farm"]
 	_show_buttons()
 	_arrange_bar = HBoxContainer.new()
@@ -2815,6 +2858,8 @@ func _build_controls() -> void:
 
 
 func _draw_hotbar() -> void:
+	if _held(_hotbar, _draw_hotbar):
+		return
 	_clear(_hotbar)
 	for crop: String in _catalog["crops"]:
 		var picked := crop == seed_crop
@@ -3102,6 +3147,16 @@ func _number(value: int) -> String:
 	for at in range(text.length() - 3, 0, -3):
 		text = text.insert(at, ",")
 	return text
+
+
+## True while a finger is on a tile of this bar. Drawing it again now would lose the tap, so that waits for the finger.
+func _held(bar: Control, draw: Callable) -> bool:
+	for tile: Button in bar.get_children():
+		if tile.is_pressed():
+			if not tile.button_up.is_connected(draw):
+				tile.button_up.connect(draw, CONNECT_DEFERRED | CONNECT_ONE_SHOT)
+			return true
+	return false
 
 
 func _clear(node: Node) -> void:

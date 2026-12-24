@@ -225,7 +225,7 @@
     "low": 20,
     "restSeconds": 120,
     "slowBy": 0.25,
-    "costs": { "plant": 1, "harvest": 1, "feed": 1, "collect": 1, "craft": 2, "cast": 2, "plant_tree": 1, "pick": 1, "gather": 1 },
+    "costs": { "plant": 1, "harvest": 1, "feed": 1, "collect": 1, "craft": 2, "cast": 2, "plant_tree": 1, "pick": 1, "gather": 1, "help": 1 },
     "food": { "berries": 4, "mushroom_soup": 65, "berry_pie": 55, "tomato": 4, "carrot": 5, "tomato_sauce": 30, "salad": 60, "cornbread": 70, "cheese": 80, "leche_flan": 100, "grilled_fish": 40, "okoy": 60, "calamansi_juice": 35, "banana_cue": 35, "buko_pie": 70, "mango_shake": 100, "banana": 6, "coconut": 12, "mango": 18, "strawberry": 8, "watermelon": 50, "tortang_talong": 65, "arroz_caldo": 75, "strawberry_jam": 60, "salted_egg": 60, "kesong_puti": 90, "melon_shake": 100, "lumpia": 55, "bibingka": 70, "paella": 90, "fruit_cake": 90, "truffle_pasta": 100 },
     "menus": {
       "cafe": {
@@ -315,6 +315,7 @@
       { "id": "duck_egg", "text": "Collect 3 duck eggs", "event": "collect", "of": "duck_egg", "qty": 3, "reward": { "coins": 18 }, "needs": "duck" },
       { "id": "goat_milk", "text": "Collect 2 goat milk", "event": "collect", "of": "goat_milk", "qty": 2, "reward": { "coins": 28 }, "needs": "goat" },
       { "id": "truffle", "text": "Collect 2 truffles", "event": "collect", "of": "truffle", "qty": 2, "reward": { "coins": 40 }, "needs": "pig" },
+      { "id": "help", "text": "Help 5 times on a friend's farm", "event": "help", "qty": 5, "reward": { "coins": 15 }, "needs": "friend" },
       { "id": "gift", "text": "Send a gift to a friend", "event": "send_gift", "qty": 1, "reward": { "coins": 15 }, "needs": "friend" }
     ]
   },
@@ -323,6 +324,7 @@
     "sprinkler": { "decor": "sprinkler", "growth": 1.25 },
     "basket": { "item": "basket" }
   },
+  "help": { "waterSaves": 0.2, "perDay": 40, "paid": 10 },
   "festivals": {
     "giftStars": 3,
     "giftCoins": 10,

@@ -156,7 +156,12 @@ export class Ranks {
     const farm = this.game.publicFarm(owner, toFriend);
     if (!farm) return null;
     this.visiting.set(visitor, owner);
-    return { ...farm, hearted: Boolean(this.game.db.prepare('SELECT 1 FROM hearts WHERE week = ? AND owner = ? AND giver = ?').get(this.week(), owner, visitor)) };
+    return { ...farm, mayHelp: this.game.helpers.may(owner, visitor), hearted: Boolean(this.game.db.prepare('SELECT 1 FROM hearts WHERE week = ? AND owner = ? AND giver = ?').get(this.week(), owner, visitor)) };
+  }
+
+  /** Whose farm this player saw last. */
+  visitedBy(visitor: number) {
+    return this.visiting.get(visitor);
   }
 
   /** One for each farm a week, a few a day, and only from players past the first lessons, so extra accounts are little use. */

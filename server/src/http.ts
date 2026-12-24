@@ -166,7 +166,7 @@ export function createApp(game: Game, services: Services = {}) {
     if (is('GET', '/v1/state')) return game.state(game.authenticate(token));
     if (is('POST', '/v1/ping')) {
       const player = game.authenticate(token);
-      return { friendRequests: friends.waiting(player), gifts: game.giftsWaiting(player), weather: game.weather.forecast() };
+      return { friendRequests: friends.waiting(player), gifts: game.giftsWaiting(player), helped: game.helpers.waiting(player), weather: game.weather.forecast() };
     }
     if (is('GET', '/v1/post')) return post.view(game.authenticate(token));
     if (is('GET', '/v1/ranks')) return game.ranks.view(game.authenticate(token), friends, url.searchParams);

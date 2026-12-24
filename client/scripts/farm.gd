@@ -23,6 +23,7 @@ var _land_tiers: Array
 var house: Rect2i
 var market: Rect2i
 var plantings: Array = []
+var _drops: MultiMesh  # around crops that a friend watered
 var _pellets: MultiMesh  # around crops that got fertilizer
 var decor := {}  # tile -> kind
 var trees := {}  # tile -> what the server says about the tree
@@ -71,6 +72,13 @@ func build(catalog: Dictionary, first_land := 1) -> void:
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ground)
 	_pellets = ground.multimesh
+	var wet := MultiMeshInstance3D.new()
+	wet.multimesh = MultiMesh.new()
+	wet.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	wet.multimesh.mesh = Watering.drops()
+	wet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(wet)
+	_drops = wet.multimesh
 	_solid_kinds["tree"] = true
 	for kind: String in catalog["trees"]:
 		_tree_layers[kind] = []
@@ -327,6 +335,15 @@ func nearest_ripe(from: Vector3, now_ms: float) -> Vector2i:
 	return _nearest(from, tiles)
 
 
+## Nearest crop that still grows and was not watered, or (-1, -1).
+func nearest_dry(from: Vector3, now_ms: float) -> Vector2i:
+	var tiles: Array[Vector2i] = []
+	for p: Dictionary in plantings:
+		if now_ms < p["readyAt"] and not p["watered"]:
+			tiles.append(Vector2i(int(p["x"]), int(p["y"])))
+	return _nearest(from, tiles)
+
+
 ## Nearest empty field tile, or (-1, -1).
 func nearest_empty(from: Vector3) -> Vector2i:
 	var used := {}
@@ -372,13 +389,17 @@ func refresh(now_ms: float) -> void:
 				places[key] = []
 			places[key].append(center(Vector2i(int(p["x"]), int(p["y"]))))
 	var fed := plantings.filter(func(p: Dictionary) -> bool: return p["fertilized"])
-	var signature := str(places, fed.size())
+	var wet := plantings.filter(func(p: Dictionary) -> bool: return p["watered"] and now_ms < p["readyAt"])
+	var signature := str(places, fed.size(), wet.size())
 	if signature == _drawn:
 		return
 	_drawn = signature
 	_pellets.instance_count = fed.size()
 	for i in fed.size():
 		_pellets.set_instance_transform(i, Transform3D(Basis.IDENTITY, center(Vector2i(int(fed[i]["x"]), int(fed[i]["y"])))))
+	_drops.instance_count = wet.size()
+	for i in wet.size():
+		_drops.set_instance_transform(i, Transform3D(Basis(Vector3.UP, i * 1.3), center(Vector2i(int(wet[i]["x"]), int(wet[i]["y"])))))
 	for key: Array in places:
 		if not _layers.has(key):
 			var layer := MultiMeshInstance3D.new()

@@ -14,6 +14,8 @@ import { WebSocket } from 'ws';
 const ports = process.argv.slice(2).map(Number);
 const waiting: Record<string, { end(body: string): void }[]> = { '/test/ready': [], '/test/done': [] };
 let listening = 0;
+// Every run starts on the same Tuesday morning, so no test depends on the day it runs: weeks end on Mondays.
+const shift = Date.UTC(2027, 2, 2, 2) - Date.now();
 
 for (const port of ports) {
   let skipped = 0;
@@ -22,7 +24,7 @@ for (const port of ports) {
   const heard: unknown[] = [];
   const publicUrl = `http://127.0.0.1:${port}`;
   const fake = `${publicUrl}/test/fb`;
-  const game = new Game(':memory:', () => Date.now() + skipped);
+  const game = new Game(':memory:', () => Date.now() + shift + skipped);
   game.weather.fixed = 'sunny';
   game.festivals.fixed = null; // the tests must not depend on the date
   const app = createApp(game, {
