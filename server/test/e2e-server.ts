@@ -1,7 +1,7 @@
 // Throwaway in-memory servers for the client end-to-end test, one per scenario so their clocks are independent.
 // POST /test/skip?ms=N moves a server's clock forward.
 // GET /test/suspend suspends everyone. GET /test/code answers with the last emailed code. /test/fb plays the part of Facebook.
-// GET /test/rich gives everyone 500 coins, /test/coins?to=30 that many, /test/give?item=corn&qty=5 those, /test/pantry 10 of everything recipes need, /test/tired 20 energy. /test/graduate finishes everyone's first quests. /test/sick makes everyone's bought animals ill, /test/bugs puts a snail on every growing crop, /test/fur?kind=cow&fur=brown+black colors everyone's first animal of a kind, /test/album fills everyone's fish page and counts 150 caught fish. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
+// GET /test/rich gives everyone 500 coins, /test/coins?to=30 that many, /test/give?item=corn&qty=5 those, /test/pantry 10 of everything recipes need, /test/tired 20 energy. /test/graduate finishes everyone's first quests. /test/sick makes everyone's bought animals ill, /test/bugs puts a snail on every growing crop, /test/fur?kind=cow&fur=brown+black colors everyone's first animal of a kind, /test/show fills the Animal Show and its stage, /test/album fills everyone's fish page and counts 150 caught fish. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
 // GET /test/visitor?at=barangay brings them to the barangay farm instead, and /test/harvested?total=499 sets what was brought in this week.
 // No festival is held until /test/festival?id= starts one.
 // The weather stays sunny until /test/weather?kind= changes it.
@@ -120,6 +120,25 @@ for (const port of ports) {
     if (url.pathname === '/test/fur') {
       game.db.prepare('UPDATE animals SET fur = ? WHERE id IN (SELECT min(id) FROM animals WHERE kind = ? GROUP BY player_id)').run(url.searchParams.get('fur'), url.searchParams.get('kind'));
       game.db.exec('UPDATE players SET rev = rev + 1');
+      return res.end('{}');
+    }
+    if (url.pathname === '/test/show-votes') {
+      const owner = Number(game.db.prepare('SELECT id FROM players WHERE name = ?').get(url.searchParams.get('name'))!.id);
+      const givers = game.db.prepare('SELECT id FROM players WHERE id <> ? ORDER BY id DESC LIMIT ?').all(owner, Number(url.searchParams.get('votes')));
+      for (const { id } of givers) game.db.prepare('INSERT INTO show_votes (week, owner, giver, at) VALUES (?, ?, ?, ?)').run(game.ranks.week(), owner, Number(id), game.now());
+      return res.end('{}');
+    }
+    if (url.pathname === '/test/show') {
+      const week = game.ranks.week();
+      const looks = [['cow', 'golden brown'], ['sheep', 'rose plain'], ['chicken', 'black golden'], ['horse', 'plain plain'], ['llama', 'plain plain'], ['pig', 'plain gray'], ['bunny', 'cream brown'], ['goat', 'brown cream'], ['duck', 'golden black'], ['cow', 'plain rose'], ['sheep', 'black cream'], ['pig', 'golden plain']];
+      looks.forEach(([kind, fur], i) => {
+        const token = (0xf00 + i).toString(16).padStart(64, '0');
+        game.register(token, { name: ['Ana', 'Ben', 'Carlo', 'Dina', 'Elmo', 'Fe', 'Gino', 'Hana', 'Ivan', 'Joy', 'Kaloy', 'Liza'][i]!, avatar: { skin: '#b57a50', hair: '#2b1d17', shirt: '#4aa564' } });
+        const id = game.authenticate(token);
+        const look = JSON.stringify({ kind, fur, ...(kind === 'horse' ? { coat: 'golden', cloth: 1 } : {}) });
+        for (const w of [week - 1, week]) game.db.prepare('INSERT INTO show_entries (week, player_id, animal_id, look) VALUES (?, ?, 0, ?)').run(w, id, look);
+        if (i < 3) game.db.prepare("INSERT INTO trophies (player_id, week, board, place) VALUES (?, ?, 'show', ?)").run(id, week - 1, i + 1);
+      });
       return res.end('{}');
     }
     if (url.pathname === '/test/album') {

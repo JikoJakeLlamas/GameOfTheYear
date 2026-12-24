@@ -8,7 +8,7 @@ const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
 	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "shoo": "pop", "spray": "splash", "deliver": "coin", "skip_order": "pop", "buy_vehicle": "coin", "paint_vehicle": "craft", "groom": "chime", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "offer": "pop", "buy_offer": "coin", "take_back": "pop", "take_earnings": "coin", "barangay_reward": "fanfare", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
-	"wear_title": "pop", "improve": "craft", "breed": "chime", "rehome": "coin", "paint_house": "craft", "grow_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
+	"wear_title": "pop", "improve": "craft", "breed": "chime", "rehome": "coin", "enter_show": "fanfare", "vote_show": "chime", "paint_house": "craft", "grow_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
 const MESSAGES := {
 	"offline": "No connection. Please try again.",
@@ -88,6 +88,13 @@ const MESSAGES := {
 	"parents_too_young": "They are still too young.",
 	"parents_ill": "They must be well first.",
 	"parents_resting": "The parents are still resting.",
+	"too_young_for_show": "It is still too young for the show.",
+	"too_ill_for_show": "It must be well first.",
+	"already_in_show": "It is in the show already.",
+	"left_show": "That animal left the show.",
+	"own_animal": "You cannot vote for your own animal.",
+	"already_voted": "You voted for it already.",
+	"no_votes_left": "No votes left today. Come back tomorrow!",
 	"bad_pair": "Pick two animals of the same kind.",
 	"stays_with_you": "This one stays with you.",
 	"best_already": "It is already the best there is!",
@@ -205,6 +212,7 @@ func _ready() -> void:
 	hud.post_pressed.connect(_open_post)
 	hud.bazaar_pressed.connect(_open_bazaar)
 	hud.ranks_pressed.connect(_open_ranks)
+	hud.show_pressed.connect(_open_show)
 	hud.inside_pressed.connect(_go_inside)
 	hud.ride_pressed.connect(func(on: Dictionary) -> void: perform("ride", on))
 	hud.deliver_pressed.connect(_start_delivery)
@@ -432,6 +440,23 @@ func _open_ranks(board := "farming", who := "everyone") -> void:
 		_explain(reply["error"])
 
 
+func _open_show(page := 0, again := false) -> void:
+	var reply := await api.animal_show(page)
+	if again and not hud.is_show_open():
+		return
+	if reply["ok"]:
+		hud.open_show(reply["data"])
+	else:
+		_explain(reply["error"])
+
+
+## Who won last week. Nobody is there when the server does not answer.
+func _load_champions() -> void:
+	var reply := await api.animal_show(0)
+	if reply["ok"] and town:
+		town.show_champions(reply["data"]["champions"], avatar)
+
+
 ## page is "mail" or "send".
 func _open_post(page: String, again := false) -> void:
 	var reply := await api.post_office()
@@ -595,6 +620,8 @@ func _travel(their_farm := {}, wanted := "") -> void:
 			add_child(barangay)
 			barangay.fill(avatar)
 		await _load_field()
+	if wanted == "town":
+		_load_champions()
 	place = {"farm": farm, "town": town, "forest": forest, "barangay": barangay}[wanted]
 	_leave_room()
 	if visited:
@@ -948,6 +975,8 @@ func perform(action: String, params: Dictionary) -> bool:
 		_open_friends()
 	if action in ["send_gift", "open_gift"] and hud.is_post_open():
 		_open_post("mail")  # shows what is left, and what was sent
+	if action in ["enter_show", "vote_show"] and hud.is_show_open():
+		_open_show(hud.show_page, true)
 	if action == "buy_offer" and hud.is_bazaar_open():
 		_open_bazaar(hud._bazaar_item, true)
 	if action == "offer" and hud.is_bazaar_open():
@@ -1079,6 +1108,11 @@ func perform(action: String, params: Dictionary) -> bool:
 				news += "\nIt is all in your wardrobe now."
 				Sounds.play("coin", -4.0)
 			avatar.emote("wave")
+		"enter_show":
+			news = "Your %s is in the show. Good luck!" % catalog["animals"][result["kind"]]["name"].to_lower()
+		"vote_show":
+			var left := int(result["votesLeft"])
+			news = "Thank you! " + ("That was your last vote today." if left == 0 else "%d more %s today." % [left, "vote" if left == 1 else "votes"])
 		"breed":
 			news = "A baby %s is born! %s." % [catalog["animals"][result["kind"]]["name"].to_lower(), hud.fur_name(result)]
 			avatar.emote("cheer")
@@ -1357,6 +1391,9 @@ func _tap_town(from: Vector3, direction: Vector3) -> void:
 		return
 	if town.at_festival(from, direction):
 		_go(FestivalScenery.CENTER.position + Vector2i(1, 2), hud.open_festival)
+		return
+	if town.at_show(from, direction):
+		_go(Vector2i(22, 38), _open_show)
 		return
 	if town.at_pet_pen(from, direction):
 		_go(Vector2i(31, 42), hud.open_adoption)

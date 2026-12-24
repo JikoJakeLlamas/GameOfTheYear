@@ -41,6 +41,7 @@ signal inside_pressed
 signal furniture_picked(kind: String)
 signal arrange_pressed(what: String)  # turn, place, away or done
 signal ranks_pressed(board: String, who: String)
+signal show_pressed(page: int)  # of the animals in the Animal Show
 signal ranked_visit(key: String)
 signal heart_pressed
 signal post_pressed(page: String)
@@ -121,6 +122,7 @@ var _photo_layer: Control
 var _photo_tools: Control
 var _caption: Label
 var _sale := {}  # what the player is about to put on their stall
+var show_page := -1  # of the Animal Show, or -1 while it is closed
 var _post_page := ""  # of the Post Office, or empty while it is closed
 var _gift := {}  # what the player is about to send
 var _help_button: Button
@@ -291,6 +293,7 @@ func close_modal() -> void:
 	_redraw_modal = Callable()
 	_update_modal = Callable()
 	_post_page = ""
+	show_page = -1
 	_bazaar_page = ""
 	if _modal:
 		_root.remove_child(_modal)
@@ -953,6 +956,8 @@ func _family_note(a: Dictionary) -> String:
 
 ## The colors of an animal in words.
 func fur_name(a: Dictionary) -> String:
+	if a["kind"] == "llama":
+		return "Llama"
 	if a["kind"] == "horse":
 		return _catalog["horses"]["coats"].filter(func(c: Dictionary) -> bool: return c["id"] == a["coat"])[0]["name"]
 	var names: Array = Array(a["fur"].split(" ")).map(func(id: String) -> String:
@@ -975,7 +980,7 @@ func _portrait_of(a: Dictionary, holder: Node, made: Dictionary) -> Texture2D:
 		model.quiet = true
 		model.process_mode = Node.PROCESS_MODE_DISABLED
 		scene.add_child(model)
-		var tall: float = Critter.HEIGHTS[a["kind"]] * lerpf(0.62, 1.0, grown)
+		var tall: float = Critter.HEIGHTS.get(a["kind"], 1.9) * lerpf(0.62, 1.0, grown)
 		var lens := Camera3D.new()
 		lens.fov = 26.0
 		lens.position = Vector3(1.9, 1.5, 2.5) * tall * 0.72
@@ -2274,6 +2279,7 @@ func show_heart(given: bool) -> void:
 const BOARDS := {
 	"farming": {"title": "Best farmers", "one": "point", "many": "points", "how": "Harvest, collect, fish and cook to earn points."},
 	"pretty": {"title": "Prettiest farms", "one": "heart", "many": "hearts", "how": "Visitors give hearts. Decorate your farm and invite friends!"},
+	"show": {"title": "Animal Show", "one": "vote", "many": "votes", "how": "Enter an animal at the stage by the town gate."},
 }
 const PLACES: Array[String] = ["1st", "2nd", "3rd"]
 
@@ -2284,7 +2290,7 @@ func open_ranks(view: Dictionary) -> void:
 	var board: String = view["board"]
 	var who: String = view["who"]
 	for choice: Array in [
-		["Board_", [["farming", BOARDS["farming"]["title"]], ["pretty", BOARDS["pretty"]["title"]]], board, func(id: String) -> void: ranks_pressed.emit(id, who)],
+		["Board_", BOARDS.keys().map(func(id: String) -> Array: return [id, BOARDS[id]["title"]]), board, func(id: String) -> void: ranks_pressed.emit(id, who)],
 		["Who_", [["everyone", "Everyone"], ["friends", "Friends"]], who, func(id: String) -> void: ranks_pressed.emit(board, id)],
 	]:
 		var row := HBoxContainer.new()
@@ -2364,7 +2370,7 @@ func open_trophies() -> void:
 	if won.is_empty():
 		var row := _card(box)
 		row.add_child(_picture("trophy_farming_1", 90))
-		row.add_child(_label("No trophies yet.\nEvery Monday the best 3 farmers and the 3 prettiest\nfarms win one. See the lists at the Town Hall in town.", 19))
+		row.add_child(_label("No trophies yet.\nEvery Monday the 3 best farmers, the 3 prettiest farms\nand the 3 winners of the Animal Show get one.", 19))
 	else:
 		var grid := GridContainer.new()
 		grid.columns = 5
@@ -2391,6 +2397,8 @@ func open_won() -> void:
 		_trophy_card(row, trophy["board"], int(trophy["place"]), PLACES[int(trophy["place"]) - 1] + " place")
 	box.add_child(row)
 	box.add_child(_centered_line("Well done! It is on the stand next to your house."))
+	for trophy: Dictionary in _state["trophies"].filter(func(t: Dictionary) -> bool: return t["isNew"] and t["board"] == "show").slice(0, 1):
+		box.add_child(_centered_line("The Animal Show also paid you %d coins." % int(_catalog["show"]["prizes"][int(trophy["place"]) - 1])))
 	box.add_child(_button("Hooray", "Hooray!", func() -> void:
 		close_modal()
 		action_requested.emit("see_trophies", {}), GREEN))
@@ -2408,6 +2416,124 @@ func _trophy_card(parent: Container, board: String, place: int, note: String) ->
 		stack.add_child(_centered_line(line))
 	cell.add_child(stack)
 	parent.add_child(cell)
+
+
+func is_show_open() -> bool:
+	return show_page >= 0
+
+
+## Your own animal on the left, those of others to vote for on the right.
+func open_show(view: Dictionary) -> void:
+	var box := _open_panel("Animal Show")
+	show_page = int(view["page"])
+	box.add_theme_constant_override("separation", 10)
+	var left := int(view["votesLeft"])
+	box.add_child(_centered_line("Vote for the animals you like best! Votes left today: %d" % left))
+	var parts := HBoxContainer.new()
+	parts.add_theme_constant_override("separation", 16)
+	box.add_child(parts)
+	var portraits := {}
+	var mine := VBoxContainer.new()
+	mine.custom_minimum_size.x = 176
+	mine.add_theme_constant_override("separation", 8)
+	parts.add_child(mine)
+	mine.add_child(_centered_line("Your animal"))
+	if view["mine"] == null:
+		var note := _centered_line("Show your\nprettiest animal\nto the whole town!")
+		note.custom_minimum_size.y = 150
+		note.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		mine.add_child(note)
+	else:
+		var votes := int(view["mine"]["votes"])
+		var card := _show_card(view["mine"], "%d %s" % [votes, "vote" if votes == 1 else "votes"], portraits)
+		card.name = "MyEntry"
+		card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		mine.add_child(card)
+	mine.add_child(_button("EnterShow", "Join the show" if view["mine"] == null else "Change", func() -> void: open_show_pick(view), GREEN if view["mine"] == null else BLUE))
+	var others := VBoxContainer.new()
+	others.custom_minimum_size = Vector2(700, 384)
+	others.alignment = BoxContainer.ALIGNMENT_CENTER
+	parts.add_child(others)
+	if view["entries"].is_empty():
+		others.add_child(_centered_line("No animals of other players yet this week.\nCome back later!"))
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	others.add_child(grid)
+	for i in view["entries"].size():
+		var entry: Dictionary = view["entries"][i]
+		var cell := VBoxContainer.new()
+		cell.add_theme_constant_override("separation", 3)
+		cell.add_child(_show_card(entry, entry["name"], portraits))
+		var vote := _button("Vote_%d" % i, "Voted" if entry["voted"] else "Vote", func() -> void:
+			action_requested.emit("vote_show", {"key": entry["key"]}), Color("#c23b58"))
+		vote.custom_minimum_size = Vector2(132, 40)
+		vote.disabled = entry["voted"] or left == 0
+		cell.add_child(vote)
+		grid.add_child(cell)
+	box.add_child(_centered_line("The 3 best win a cup and %s coins. Ends in %s." % [" / ".join(view["prizes"].map(func(coins: float) -> String: return str(int(coins)))), duration(view["endsAt"] - clock.call())]))
+	var last := HBoxContainer.new()
+	last.alignment = BoxContainer.ALIGNMENT_CENTER
+	last.add_theme_constant_override("separation", 12)
+	if int(view["pages"]) > 1:
+		last.add_child(_button("MoreAnimals", "More animals", func() -> void: show_pressed.emit(show_page + 1), BLUE))
+	last.add_child(_button("ShowRanks", "Who is ahead?", func() -> void: ranks_pressed.emit("show", "everyone"), BLUE))
+	last.add_child(_button("Close", "Close", close_modal, BROWN))
+	box.add_child(last)
+
+
+## An animal with its colors in words and one more line.
+func _show_card(a: Dictionary, line: String, portraits: Dictionary) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 12, 4, GOLD.darkened(0.3), 2))
+	var stack := VBoxContainer.new()
+	stack.custom_minimum_size.x = 122
+	stack.add_theme_constant_override("separation", 0)
+	var picture := TextureRect.new()
+	picture.texture = _portrait_of(a.merged({"bornAt": 0.0, "grownAt": 1.0}), card, portraits)
+	stack.add_child(picture)
+	for i in 2:
+		var text := _label([line, fur_name(a)][i], 15 if i == 0 else 13)
+		text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		text.clip_text = true
+		stack.add_child(text)
+	card.add_child(stack)
+	return card
+
+
+## Which of your grown animals goes to the show.
+func open_show_pick(view: Dictionary) -> void:
+	var now: float = clock.call()
+	var able: Array = _state["animals"].filter(func(a: Dictionary) -> bool: return now >= a["grownAt"] and not is_sick(a))
+	var box := _open_panel("Who joins the show?")
+	show_page = int(view["page"])
+	var entered: int = -1 if view["mine"] == null else int(view["mine"]["animalId"])
+	var grid := GridContainer.new()
+	grid.columns = clampi(able.size(), 1, 6)
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER | Control.SIZE_EXPAND
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	var portraits := {}
+	for a: Dictionary in able:
+		var id := int(a["id"])
+		var cell := VBoxContainer.new()
+		cell.add_theme_constant_override("separation", 3)
+		cell.add_child(_show_card(a, a["name"], portraits))
+		var pick := _button("Pick_%d" % id, "In the show" if id == entered else "Pick", func() -> void:
+			action_requested.emit("enter_show", {"animalId": id}), GREEN)
+		pick.custom_minimum_size = Vector2(132, 40)
+		pick.disabled = id == entered
+		cell.add_child(pick)
+		grid.add_child(cell)
+	if able.is_empty():
+		box.add_child(_centered_line("Only grown and healthy animals can join. Come back when yours are ready!"))
+	else:
+		_scrolled(box, grid, "ShowPick", 400.0)
+		if entered >= 0:
+			box.add_child(_centered_line("Your votes start again from 0 when you change your animal."))
+	box.add_child(_button("Back", "Back", func() -> void: open_show(view), BROWN))
 
 
 func is_post_open() -> bool:

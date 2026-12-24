@@ -9,7 +9,7 @@ const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "l
 const FULL: Array[String] = ["eggplant", "strawberry", "chili", "rice", "watermelon", "duck_egg", "goat_milk", "truffle",
 		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy", "vitamins", "stethoscope", "fertilizer", "pest_spray", "crate", "basket", "wood", "mushroom", "wildflower", "berries", "mushroom_soup", "berry_pie", "flower_crown", "wooden_llama", "forest", "barangay", "work", "star", "camera", "watering_can", "cooking_pot", "lumpia", "bibingka", "paella", "fruit_cake", "truffle_pasta", "blanket",
 		"onion", "potato", "wheat", "sunflower", "kalabasa", "angora", "horseshoe", "french_fries", "onion_rings", "bread", "sunflower_snack", "ginataan", "kalabasa_pie", "sweater",
-		"trophy_farming_1", "trophy_farming_2", "trophy_farming_3", "trophy_pretty_1", "trophy_pretty_2", "trophy_pretty_3"]
+		"trophy_farming_1", "trophy_farming_2", "trophy_farming_3", "trophy_pretty_1", "trophy_pretty_2", "trophy_pretty_3", "trophy_show_1", "trophy_show_2", "trophy_show_3"]
 const Sculpt := preload("sculpt.gd")
 const LEAF := Color("#4c9a35")
 const PLATE := Color("#eef1f4")
@@ -824,7 +824,7 @@ static func mesh(part: String) -> ArrayMesh:
 			for side: float in [-1.0, 1.0]:
 				kit.ball(Vector3(side * 0.17, 0.5, 0), Vector3(0.56, 0.98, 0.42), Color("#ea3b34"), 36, Vector3(0, 0, side * -0.68))
 			_shine(kit, Vector3(-0.32, 0.72, 0.19), Vector3(0.13, 0.08, 0.05), 0.7)
-		"trophy_farming_1", "trophy_farming_2", "trophy_farming_3", "trophy_pretty_1", "trophy_pretty_2", "trophy_pretty_3":
+		"trophy_farming_1", "trophy_farming_2", "trophy_farming_3", "trophy_pretty_1", "trophy_pretty_2", "trophy_pretty_3", "trophy_show_1", "trophy_show_2", "trophy_show_3":
 			TrophyModels.cup(kit, Vector3.ZERO, 1.0, int(part.right(1)), part.get_slice("_", 1))
 		"gift":
 			# A present in warm paper, with a big red bow and a small letter.

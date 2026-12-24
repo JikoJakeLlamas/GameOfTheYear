@@ -173,6 +173,7 @@ export function createApp(game: Game, services: Services = {}) {
     if (is('GET', '/v1/barangay')) return game.barangay.field(game.authenticate(token));
     if (is('GET', '/v1/post')) return post.view(game.authenticate(token));
     if (is('GET', '/v1/ranks')) return game.ranks.view(game.authenticate(token), friends, url.searchParams);
+    if (is('GET', '/v1/show')) return game.show.view(game.authenticate(token), url.searchParams);
     if (is('POST', '/v1/ranks/farm')) return game.ranks.visitRow(game.authenticate(token), friends, await readJson(req));
     if (path === '/v1/friends' || path.startsWith('/v1/friends/')) return friendsApi(req, game.authenticate(token), path.slice('/v1/friends'.length));
     if (is('POST', '/v1/register')) return game.register(token, await readJson(req));

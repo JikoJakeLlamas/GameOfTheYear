@@ -17,6 +17,7 @@ import { Deliveries, DELIVERY_SCHEMA, type DeliveryCatalog } from './deliveries.
 import { Album, ALBUM_SCHEMA, type AlbumCatalog } from './album.ts';
 import { Ranch, RANCH_SCHEMA, type RanchCatalog } from './ranch.ts';
 import { Nursery, type NurseryCatalog } from './nursery.ts';
+import { Show, SHOW_SCHEMA, type ShowCatalog } from './show.ts';
 import { HOME_SCHEMA, Homes, type HomeTier } from './homes.ts';
 import { type PestCatalog, Pests } from './pests.ts';
 import { Forest, FOREST_SCHEMA, type ForestCatalog } from './forest.ts';
@@ -101,6 +102,7 @@ export type Catalog = {
   pests: PestCatalog;
   deliveries: DeliveryCatalog;
   room: RoomCatalog; // the inside of every house
+  show: ShowCatalog;
   heartsPerDay: number; // for farms a player likes
   /** Gifts between friends. Anything that can be sold can be given. */
   post: { perDay: number; most: number; mailbox: number; notes: Record<string, string> };
@@ -337,6 +339,7 @@ export class Game {
   readonly homes: Homes;
   readonly ranch: Ranch;
   readonly nursery: Nursery;
+  readonly show: Show;
   readonly album: Album;
   private bank: Bank;
   private health: Health;
@@ -358,7 +361,7 @@ export class Game {
     this.now = now;
     this.weather = new Weather(now);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + STABLE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA + FOREST_SCHEMA + FESTIVAL_SCHEMA + HELP_SCHEMA + BAZAAR_SCHEMA + BARANGAY_SCHEMA + DELIVERY_SCHEMA + HOME_SCHEMA + ALBUM_SCHEMA + RANCH_SCHEMA);
+    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + STABLE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA + FOREST_SCHEMA + FESTIVAL_SCHEMA + HELP_SCHEMA + BAZAAR_SCHEMA + BARANGAY_SCHEMA + DELIVERY_SCHEMA + HOME_SCHEMA + ALBUM_SCHEMA + RANCH_SCHEMA + SHOW_SCHEMA);
     this.quests = new Quests(this.db, now, (id, { coins, items }) => {
       if (coins) this.db.prepare('UPDATE players SET coins = coins + ? WHERE id = ?').run(coins, id);
       for (const [item, qty] of Object.entries(items ?? {})) if (qty) this.addItem(id, item, qty);
@@ -367,6 +370,7 @@ export class Game {
     this.homes = new Homes(this);
     this.ranch = new Ranch(this);
     this.nursery = new Nursery(this);
+    this.show = new Show(this);
     this.album = new Album(this);
     this.room = new Room(this);
     this.bank = new Bank(this);

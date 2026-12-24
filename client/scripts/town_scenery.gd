@@ -59,6 +59,11 @@ const BAZAAR_KEEPER := Vector2i(49, 40)
 ## Puppies and kittens wait here for a home, next to who looks after them.
 const PET_PEN := Rect2i(30, 39, 4, 3)
 const PET_KEEPER := Vector2i(29, 39)
+## Where last week's best animals of the Animal Show stand, next to its host.
+const STAGE := Rect2i(20, 36, 5, 2)
+const HOST := Vector2i(25, 37)
+## The middle of the steps for the first, second and third place.
+const STEPS: Array[Vector3] = [Vector3(22.5, 0.62, 36.95), Vector3(20.95, 0.44, 37.0), Vector3(24.05, 0.3, 37.0)]
 const FOUNTAIN := Rect2i(25, 22, 4, 4)
 const LAKE := Rect2i(48, 20, 6, 10)
 const DOCK := Rect2i(47, 26, 5, 2)
@@ -70,19 +75,19 @@ const CARS := {Rect2i(1, 28, 3, 2): Color("#3f7fc4"), Rect2i(9, 28, 3, 2): Color
 const TREES: Array[Vector2i] = [
 	Vector2i(10, 3), Vector2i(42, 3), Vector2i(52, 3), Vector2i(0, 21), Vector2i(12, 21), Vector2i(17, 22), Vector2i(36, 22),
 	Vector2i(17, 28), Vector2i(36, 28), Vector2i(41, 29), Vector2i(1, 38), Vector2i(1, 43), Vector2i(16, 38), Vector2i(18, 41),
-	Vector2i(22, 37), Vector2i(33, 38), Vector2i(36, 38), Vector2i(51, 39), Vector2i(52, 42), Vector2i(52, 36),
+	Vector2i(15, 36), Vector2i(33, 38), Vector2i(36, 38), Vector2i(51, 39), Vector2i(52, 42), Vector2i(52, 36),
 ]
-const BLOSSOMS: Array[Vector2i] = [Vector2i(20, 3), Vector2i(33, 3), Vector2i(0, 4), Vector2i(20, 38), Vector2i(35, 41)]
+const BLOSSOMS: Array[Vector2i] = [Vector2i(20, 3), Vector2i(33, 3), Vector2i(0, 4), Vector2i(14, 43), Vector2i(35, 41)]
 const PLASTER := Color("#f4eee2", MeshKit.PLASTERED)
 const BLUE_ROOF := Color("#4a6d9c")
 
 
 ## Everything that blocks walking, besides trees.
 static func solid() -> Array:
-	var rects: Array = [FOUNTAIN, PET_PEN] + BEDS + BENCHES + STALLS + CARS.keys()
+	var rects: Array = [FOUNTAIN, PET_PEN, STAGE] + BEDS + BENCHES + STALLS + CARS.keys()
 	for id: String in BUILDINGS:
 		rects.append(BUILDINGS[id]["rect"])
-	for tile in TABLES + MODELS + [VET, VET_TABLE, POSTMAN, CART, MAYOR, PODIUM, TELLER, PIGGY, DOCTOR, SCALE, MECHANIC, FOR_SALE, KEEPER, CRAFTSMAN, PET_KEEPER, BAZAAR_KEEPER]:
+	for tile in TABLES + MODELS + [VET, VET_TABLE, POSTMAN, CART, MAYOR, PODIUM, TELLER, PIGGY, DOCTOR, SCALE, MECHANIC, FOR_SALE, KEEPER, CRAFTSMAN, PET_KEEPER, BAZAAR_KEEPER, HOST]:
 		rects.append(Rect2i(tile, Vector2i.ONE))
 	# The dock leads over the water, so the lake is cut around it.
 	rects.append(Rect2i(LAKE.position, Vector2i(LAKE.size.x, DOCK.position.y - LAKE.position.y)))
@@ -127,6 +132,7 @@ func build() -> void:
 	_lake()
 	_details()
 	_pet_corner()
+	_show_stage()
 	_old_town()
 	_plants()
 	_light_pools()
@@ -135,6 +141,7 @@ func build() -> void:
 	for rect: Rect2i in CARS.keys() + BEDS + BENCHES + STALLS:
 		_feet.append(Rect2(rect).grow(-0.1))
 	_feet.append(Rect2(FOUNTAIN))
+	_feet.append(Rect2(STAGE))
 	_contact(0.045)
 
 
@@ -1069,9 +1076,54 @@ func _pet_corner() -> void:
 	add_child(kit.node())
 
 
+## Three steps on a wooden floor, under a sign with bunting. The animals on it are added by Town.
+func _show_stage() -> void:
+	var kit := MeshKit.new()
+	var floor_wood := Color("#c08a52", MeshKit.WOODEN)
+	var middle := Vector3(STAGE.position.x + 2.5, 0, STAGE.position.y + 1.0)
+	for i in 10:
+		kit.box(middle + Vector3(-2.25 + i * 0.5, 0.08, 0), Vector3(0.485, 0.16, 1.96), floor_wood.darkened(0.06 * (i % 3)))
+	kit.box(middle + Vector3(0, 0.07, 0.99), Vector3(5.0, 0.14, 0.05), DARK_WOOD)
+	for place in 3:
+		var at := STEPS[place]
+		var metal := TrophyModels.METALS[place]
+		var high := at.y - 0.16
+		kit.box(Vector3(at.x, 0.16 + high / 2.0, at.z), Vector3(1.46, high, 1.5), Color("#b5352c", MeshKit.CLOTH))
+		kit.box(Vector3(at.x, at.y - 0.02, at.z), Vector3(1.52, 0.05, 1.56), Color("#fff2da", MeshKit.CLOTH))
+		kit.box(Vector3(at.x, 0.19, at.z + 0.755), Vector3(1.48, 0.05, 0.03), metal)
+		kit.tube(Vector3(at.x, at.y - 0.02, at.z + 0.79), 0.13, 0.13, 0.04, metal, Vector3(PI / 2.0, 0, 0), 22)
+		kit.ring(Vector3(at.x, at.y - 0.02, at.z + 0.81), 0.12, 0.018, metal.lightened(0.3), Vector3(PI / 2.0, 0, 0), 22)
+		for i in place + 1:
+			kit.box(Vector3(at.x + (i - place / 2.0) * 0.05, at.y - 0.02, at.z + 0.82), Vector3(0.024, 0.13, 0.02), Color("#4a2c18"))
+	# Two posts with a sign between them, and bunting.
+	for side: float in [-1.0, 1.0]:
+		var foot := middle + Vector3(side * 2.38, 0, -0.86)
+		kit.tube(foot + Vector3(0, 1.4, 0), 0.06, 0.075, 2.8, Color("#fbf6ea", MeshKit.WOODEN), Vector3.ZERO, 14)
+		for i in 5:
+			kit.ring(foot + Vector3(0, 0.45 + i * 0.5, 0), 0.075, 0.025, Color("#c4402c"), Vector3(0.35, 0, 0), 16)
+		kit.ball(foot + Vector3(0, 2.86, 0), Vector3.ONE * 0.2, Color("#f0c14b"), 14)
+		# A tub of flowers in front.
+		var tub := middle + Vector3(side * 2.3, 0.16, 0.78)
+		kit.tube(tub + Vector3(0, 0.1, 0), 0.17, 0.13, 0.2, Color("#8a5630", MeshKit.WOODEN), Vector3.ZERO, 16)
+		for i in 7:
+			var turn := i * TAU / 7.0
+			kit.ball(tub + Vector3(cos(turn) * 0.1, 0.24 + 0.03 * (i % 2), sin(turn) * 0.1), Vector3.ONE * 0.11, [Color("#f07fb4"), Color("#ffd65c"), Color("#fff6fa")][i % 3], 10)
+			kit.ball(tub + Vector3(cos(turn) * 0.15, 0.19, sin(turn) * 0.15), Vector3(0.12, 0.07, 0.12), Color("#4f9a34", MeshKit.LEAFY), 8)
+	var last := middle + Vector3(-2.38, 2.7, -0.82)
+	for i in range(1, 13):
+		var p := i / 12.0
+		var next := middle + Vector3(lerpf(-2.38, 2.38, p), 2.7 - sin(p * PI) * 0.35, -0.82)
+		kit.box((last + next) / 2.0, Vector3(last.distance_to(next), 0.022, 0.022), Color("#efe4d2"), Vector3(0, 0, atan2(next.y - last.y, next.x - last.x)))
+		if i < 12:
+			kit.prism(next - Vector3(0, 0.13, 0), Vector3(0.24, 0.25, 0.03), [Color("#e2574c"), Color("#ffc84a"), Color("#3f8fd2"), Color("#4aa564")][i % 4], Vector3(0, 0, PI))
+		last = next
+	_sign(kit, middle + Vector3(0, 3.0, -0.8), "Animal Show")
+	add_child(kit.node())
+
+
 ## Too close to a pavement or a building for flowers.
 func _taken(at: Vector3) -> bool:
-	for rect: Rect2i in PAVED + [BUILDINGS["fashion"]["rect"], BUILDINGS["bazaar"]["rect"]]:
+	for rect: Rect2i in PAVED + [STAGE, BUILDINGS["fashion"]["rect"], BUILDINGS["bazaar"]["rect"]]:
 		if Rect2(rect).grow(0.45).has_point(Vector2(at.x, at.z)):
 			return true
 	return false

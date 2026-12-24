@@ -6,7 +6,7 @@ const FOLK := {
 	"Nena": "Hello! Lovely day for a walk.",
 	"Berto": "Who is the best farmer this week? Ask at the Town Hall.",
 	"Luz": "Do you have a friend? Send a gift at the Post Office!",
-	"Isko": "Save your coins at the Bank. They grow a little every night.",
+	"Isko": "Did you vote at the Animal Show today? The stage is by the gate.",
 	"Mila": "Is an animal ill? Dr. Ana at the Vet Clinic can help.",
 	"Dado": "A new sofa? Home Improvement has everything for your house.",
 }
@@ -39,6 +39,7 @@ const KEEPER_LOOK := {"body": "woman", "skin": "#b57a50", "hair": "#2b1d17", "st
 const CRAFTSMAN_LOOK := {"body": "man", "skin": "#b57a50", "hair": "#8d8d96", "style": "short", "outfit": "overalls", "shirt": "#e58a3c", "pants": "#7a5a3c", "shoes": "boots", "hat": "bandana", "accent": "#c4402c", "extra": "beard"}
 const BAZAAR_LOOK := {"body": "man", "skin": "#b57a50", "hair": "#2b1d17", "style": "curly", "outfit": "jeans", "shirt": "#3c9a52", "print": "checks", "pants": "#7a5a3c", "shoes": "boots", "hat": "straw", "accent": "#f0b63a"}
 const PET_KEEPER_LOOK := {"body": "woman", "skin": "#d9a37a", "hair": "#6b3f22", "style": "bob", "outfit": "overalls", "shirt": "#e88ab0", "pants": "#3c5488", "shoes": "sneakers", "shoe_color": "#f3ead8", "lips": "#e0795a", "accent": "#f0c14b"}
+const HOST_LOOK := {"body": "man", "skin": "#b57a50", "hair": "#2b1d17", "style": "swept", "outfit": "jeans", "shirt": "#8a63c8", "pants": "#2c3440", "shoes": "boots", "hat": "cap", "accent": "#f0c14b", "extra": "scarf"}
 const GREET_SECONDS := 4.0
 
 var to_forest: Rect2i  # the end of the road that leads there
@@ -47,6 +48,8 @@ var festival := ""  # which one is held now, or empty
 var _festival_look: FestivalScenery
 var _festival_talk := ""
 var sky_talk := ""  # a key of SKY_TALK, or empty
+var _winners := []  # of the last Animal Show
+var _champions: Node3D
 var _models: Array[Avatar] = []
 var _deals := {}
 var _folk: Array[Avatar] = []
@@ -76,7 +79,7 @@ func build(catalog: Dictionary) -> void:
 		model.set_process(false)  # they stand still
 		add_child(model)
 		_models.append(model)
-	for keeper: Array in [["DrAna", TownScenery.VET, 0.35, VET_LOOK], ["Pedring", TownScenery.POSTMAN, 0.2, POSTMAN_LOOK], ["MayorRosa", TownScenery.MAYOR, 0.2, MAYOR_LOOK], ["Ramon", TownScenery.TELLER, 0.2, TELLER_LOOK], ["DocBen", TownScenery.DOCTOR, 0.2, DOCTOR_LOOK], ["Joy", TownScenery.MECHANIC, 0.2, MECHANIC_LOOK], ["Nita", TownScenery.KEEPER, 0.2, KEEPER_LOOK], ["Tonyo", TownScenery.CRAFTSMAN, 0.2, CRAFTSMAN_LOOK], ["Lea", TownScenery.PET_KEEPER, 0.2, PET_KEEPER_LOOK], ["Kardo", TownScenery.BAZAAR_KEEPER, -0.2, BAZAAR_LOOK]]:
+	for keeper: Array in [["DrAna", TownScenery.VET, 0.35, VET_LOOK], ["Pedring", TownScenery.POSTMAN, 0.2, POSTMAN_LOOK], ["MayorRosa", TownScenery.MAYOR, 0.2, MAYOR_LOOK], ["Ramon", TownScenery.TELLER, 0.2, TELLER_LOOK], ["DocBen", TownScenery.DOCTOR, 0.2, DOCTOR_LOOK], ["Joy", TownScenery.MECHANIC, 0.2, MECHANIC_LOOK], ["Nita", TownScenery.KEEPER, 0.2, KEEPER_LOOK], ["Tonyo", TownScenery.CRAFTSMAN, 0.2, CRAFTSMAN_LOOK], ["Lea", TownScenery.PET_KEEPER, 0.2, PET_KEEPER_LOOK], ["Kardo", TownScenery.BAZAAR_KEEPER, -0.2, BAZAAR_LOOK], ["Gab", TownScenery.HOST, 0.0, HOST_LOOK]]:
 		var worker := Avatar.new()
 		worker.name = keeper[0]
 		worker.position = center(keeper[1])
@@ -125,6 +128,52 @@ func at_pet_pen(from: Vector3, direction: Vector3) -> bool:
 	var pen := Rect2(TownScenery.PET_PEN)
 	return AABB(Vector3(pen.position.x, 0, pen.position.y), Vector3(pen.size.x, 0.7, pen.size.y)).intersects_ray(from, direction) != null \
 			or AABB(Vector3(TownScenery.PET_KEEPER.x + 0.15, 0, TownScenery.PET_KEEPER.y + 0.15), Vector3(0.7, 1.7, 0.7)).intersects_ray(from, direction) != null
+
+
+## Last week's best animals stand on the stage with the names of their owners.
+func show_champions(list: Array, visitor: Node3D) -> void:
+	if list == _winners:
+		return
+	_winners = list
+	if _champions:
+		_champions.queue_free()
+	_champions = Node3D.new()
+	add_child(_champions)
+	for winner: Dictionary in list:
+		var step: Vector3 = TownScenery.STEPS[int(winner["place"]) - 1]
+		# They walk on flat ground, so the ground is lifted instead of the animal.
+		var stand := Node3D.new()
+		stand.position.y = step.y
+		_champions.add_child(stand)
+		var one := Critter.new()
+		one.kind = winner["kind"]
+		one.player = visitor
+		one.quiet = true
+		one.info = winner.merged({"bornAt": 0.0, "grownAt": 1.0, "readyAt": null})
+		one.pen = Rect2(step.x, step.z, 0, 0)
+		one.position = Vector3(step.x, 0, step.z)
+		one.rotation.y = 0.5
+		one.scale = Vector3.ONE * minf(1.0, 1.5 / Critter.HEIGHTS.get(one.kind, 2.0))
+		stand.add_child(one)
+		one.refresh(1.0, "")
+		var tag := Label3D.new()
+		tag.name = "Winner_%d" % int(winner["place"])
+		tag.text = winner["name"]
+		tag.font_size = 48
+		tag.outline_size = 14
+		tag.pixel_size = 0.0062
+		tag.outline_modulate = Color("#33241a")
+		tag.modulate = Color("#fff4dc")
+		tag.rotation.x = -CameraRig.PITCH
+		tag.position = Vector3(step.x, -step.y + 0.12, TownScenery.STAGE.end.y + 0.22)
+		stand.add_child(tag)
+
+
+## True for a tap on the stage or its host.
+func at_show(from: Vector3, direction: Vector3) -> bool:
+	var stage := Rect2(TownScenery.STAGE)
+	return AABB(Vector3(stage.position.x, 0, stage.position.y), Vector3(stage.size.x, 1.7, stage.size.y)).intersects_ray(from, direction) != null \
+			or AABB(Vector3(TownScenery.HOST.x + 0.15, 0, TownScenery.HOST.y + 0.15), Vector3(0.7, 1.7, 0.7)).intersects_ray(from, direction) != null
 
 
 ## The models at the Clothing Shop wear what is cheaper today.

@@ -629,6 +629,7 @@
     }
   },
   "heartsPerDay": 5,
+  "show": { "votesPerDay": 3, "prizes": [300, 200, 100], "perPage": 10 },
   "post": {
     "perDay": 5,
     "most": 3,

@@ -5,8 +5,8 @@ import { catalog, type Game, GameError, type Params } from './game.ts';
 const DAY = 86_400_000;
 const SHOWN = 20;
 const WINNERS = 3;
-/** Farming counts the worth of what a player grew, caught and made. Pretty counts hearts from visitors. */
-const BOARDS = ['farming', 'pretty'] as const;
+/** Farming counts the worth of what a player grew, caught and made. Pretty counts hearts from visitors, show the votes for an animal. */
+const BOARDS = ['farming', 'pretty', 'show'] as const;
 type Board = (typeof BOARDS)[number];
 
 export const RANK_SCHEMA = `
@@ -28,7 +28,7 @@ CREATE INDEX IF NOT EXISTS hearts_by_giver ON hearts (giver, at);
 CREATE TABLE IF NOT EXISTS trophies (
   player_id INTEGER NOT NULL REFERENCES players(id),
   week INTEGER NOT NULL,
-  board TEXT NOT NULL, -- 'farming' or 'pretty'
+  board TEXT NOT NULL, -- 'farming', 'pretty' or 'show'
   place INTEGER NOT NULL,
   seen INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (player_id, week, board)
@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS trophies (
 const SCORES: Record<Board, string> = {
   farming: 'SELECT player_id, points, at FROM rank_points WHERE week = ?1',
   pretty: 'SELECT owner AS player_id, count(*) AS points, max(at) AS at FROM hearts WHERE week = ?1 GROUP BY owner',
+  show: 'SELECT owner AS player_id, count(*) AS points, max(at) AS at FROM show_votes WHERE week = ?1 GROUP BY owner',
 };
 const placed = (board: Board, among = '') =>
   `SELECT p.id, p.name, p.visits_open, s.points, row_number() OVER (ORDER BY s.points DESC, s.at, p.id) AS place
@@ -84,14 +85,16 @@ export class Ranks {
     if (this.settled === now) return;
     const { db } = this.game;
     this.game.transaction(() => {
-      for (const { week } of db.prepare('SELECT week FROM rank_points WHERE week < ?1 UNION SELECT week FROM hearts WHERE week < ?1').all(now))
+      for (const { week } of db.prepare('SELECT week FROM rank_points WHERE week < ?1 UNION SELECT week FROM hearts WHERE week < ?1 UNION SELECT week FROM show_votes WHERE week < ?1').all(now))
         for (const board of BOARDS)
           for (const { id, place } of db.prepare(`SELECT * FROM (${placed(board)}) WHERE place <= ${WINNERS}`).all(Number(week))) {
             db.prepare('INSERT OR IGNORE INTO trophies (player_id, week, board, place) VALUES (?, ?, ?, ?)').run(Number(id), Number(week), board, Number(place));
-            db.prepare('UPDATE players SET rev = rev + 1 WHERE id = ?').run(Number(id));
+            const coins = board === 'show' ? catalog.show.prizes[Number(place) - 1]! : 0;
+            db.prepare('UPDATE players SET rev = rev + 1, coins = coins + ? WHERE id = ?').run(coins, Number(id));
           }
       db.prepare('DELETE FROM rank_points WHERE week < ?').run(now);
       db.prepare('DELETE FROM hearts WHERE week < ?').run(now);
+      this.game.show.tidy(now);
     });
     this.settled = now;
   }
@@ -130,12 +133,17 @@ export class Ranks {
     };
   }
 
-  private hiddenFrom(playerId: number) {
+  /** Who this player hides, or is hidden by. */
+  hiddenFrom(playerId: number) {
     const rows = this.game.db.prepare('SELECT player_id AS a, hidden_id AS b FROM hidden_players WHERE player_id = ?1 OR hidden_id = ?1').all(playerId);
     return new Set(rows.map((r) => Number(r.a === playerId ? r.b : r.a)));
   }
 
-  private key(playerId: number) {
+  playerOf(key: unknown) {
+    return typeof key === 'string' ? this.keys.get(key) : undefined;
+  }
+
+  key(playerId: number) {
     let key = this.keyOf.get(playerId);
     if (!key) {
       key = randomUUID();
@@ -147,7 +155,7 @@ export class Ranks {
 
   /** The farm behind a row of a board, or null when it is closed. */
   visitRow(playerId: number, friends: Friends, body: Params) {
-    const owner = typeof body.key === 'string' ? this.keys.get(body.key) : undefined;
+    const owner = this.playerOf(body.key);
     const gone = owner === undefined || this.hiddenFrom(playerId).has(owner) || !this.game.db.prepare('SELECT 1 FROM players WHERE id = ? AND suspended_reason IS NULL').get(owner);
     return { farm: gone ? null : this.visit(playerId, owner, friends.areFriends(playerId, owner)) };
   }

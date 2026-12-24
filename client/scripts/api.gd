@@ -40,7 +40,6 @@ func friends(path := "", body := {}) -> Dictionary:
 	return await _send(HTTPClient.METHOD_GET if path.is_empty() else HTTPClient.METHOD_POST, "/v1/friends" + path, body)
 
 
-## board is "farming" or "pretty", who is "friends" or "everyone".
 func bazaar(item: String) -> Dictionary:
 	return await _send(HTTPClient.METHOD_GET, "/v1/bazaar?item=" + item.uri_encode())
 
@@ -49,6 +48,12 @@ func barangay() -> Dictionary:
 	return await _send(HTTPClient.METHOD_GET, "/v1/barangay")
 
 
+## The Animal Show of this week, and the winners of the last one.
+func animal_show(page: int) -> Dictionary:
+	return await _send(HTTPClient.METHOD_GET, "/v1/show?page=%d" % page)
+
+
+## board is "farming", "pretty" or "show", who is "friends" or "everyone".
 func ranks(board: String, who: String) -> Dictionary:
 	return await _send(HTTPClient.METHOD_GET, "/v1/ranks?board=%s&who=%s" % [board, who])
 
