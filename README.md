@@ -20,6 +20,12 @@ The script installs `build/llama-town-test.apk`, starts the server and links bot
 
 For Wi-Fi, start the server with `HOST=0.0.0.0`, allow Node.js in the Windows firewall, and type `http://<PC address>:8787` on the game's "Can't reach the town" screen. Only test builds show that box.
 
+## Online server
+
+`render.yaml` puts the server on Render, about $7.25 a month with the disk that keeps the farms. In the Render dashboard choose **New**, **Blueprint** and this repository. Every push to `main` then updates the server, with a short break for the players. Render copies the disk every day and keeps the copies for seven days.
+
+To make the admin login there, open the service's **Shell** and run `node src/set-admin.ts`. The page is at `/admin` on the server's address. Login codes appear under **Logs** until `SMTP_URL` and `MAIL_FROM` are set under **Environment**.
+
 ## Admin page
 
 Double-click `admin.bat`. The first time, it asks you to choose the admin email and password. It then opens http://localhost:8787/admin, which shows who is playing now, every account, and each player's farm. Open a player to suspend or restore them; the player sees the reason you type, and the farm is kept. Tick **Reported names only** to see names that players reported, then replace the name or mark it as fine. Run `admin.bat reset` to set a new password.

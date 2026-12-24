@@ -23,6 +23,8 @@ export type Services = {
   adminRemote?: boolean;
   /** Set when a reverse proxy in front adds X-Forwarded-For, so limits apply per visitor. */
   trustProxy?: boolean;
+  /** A header with the visitor's address that the proxy in front always overwrites, such as cf-connecting-ip. Used instead of X-Forwarded-For. */
+  ipHeader?: string;
 };
 
 async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -80,6 +82,8 @@ export function createApp(game: Game, services: Services = {}) {
   }
 
   function address(req: IncomingMessage) {
+    const named = services.ipHeader ? req.headers[services.ipHeader.toLowerCase()] : undefined;
+    if (typeof named === 'string' && named) return named;
     const forwarded = services.trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim() : '';
     return forwarded || (req.socket.remoteAddress ?? '');
   }
@@ -140,6 +144,7 @@ export function createApp(game: Game, services: Services = {}) {
   }
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
+    if (req.url === '/health') return { ok: true }; // the host asks every few seconds
     const ip = address(req);
     limit(ip);
     const url = new URL(req.url ?? '/', 'http://localhost');
