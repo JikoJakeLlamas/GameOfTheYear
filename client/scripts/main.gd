@@ -6,7 +6,7 @@ const PING_SECONDS := 60.0
 const DRAG_LIMIT := 18.0
 const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
-	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "fertilize": "plant", "buy_vehicle": "coin", "paint_vehicle": "craft", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
+	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "buy_vehicle": "coin", "paint_vehicle": "craft", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
 	"paint_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
@@ -776,6 +776,10 @@ func perform(action: String, params: Dictionary) -> bool:
 		"sleep":
 			news = "Good morning! +%d energy" % result["energy"]
 			avatar.emote("jump")
+		"buy_spot":
+			news = "Now you can make %d things at once!" % result["spots"]
+		"buy_recipe":
+			news = "You can make %s now. Look under Craft!" % catalog["items"][result["recipe"]]["name"].to_lower()
 		"fertilize":
 			news = "%s will be ready %s sooner!" % [catalog["crops"][result["crop"]]["name"], hud.duration(result["savedMs"])]
 		"buy_vehicle":
@@ -1074,6 +1078,8 @@ func _enter_building(id: String) -> void:
 		hud.open_vet()
 	elif id == "home":
 		hud.open_home_shop()
+	elif id == "craft":
+		hud.open_craft_shop()
 	elif id == "store":
 		hud.open_store()
 	elif id == "vehicle":
@@ -1086,10 +1092,8 @@ func _enter_building(id: String) -> void:
 		_open_ranks()
 	elif id == "post":
 		_open_post("mail" if int(state["gifts"]) > 0 else "send")
-	elif catalog["energy"]["menus"].has(id):
-		hud.open_menu(id)
 	else:
-		hud.toast("The %s will open in a later version." % TownScenery.BUILDINGS[id]["name"])
+		hud.open_menu(id)  # the Cafe or the Restaurant
 
 
 ## The button casts the line, and pulls it in once it is out.

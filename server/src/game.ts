@@ -7,6 +7,7 @@ import { Bank, BANK_SCHEMA, type BankCatalog } from './bank.ts';
 import { Garage, GARAGE_SCHEMA, type VehicleCatalog } from './garage.ts';
 import { Health, HEALTH_SCHEMA, type HealthCatalog } from './health.ts';
 import { Supplies, type SuppliesCatalog } from './supplies.ts';
+import { Workshop, WORKSHOP_SCHEMA } from './workshop.ts';
 import { Room, ROOM_SCHEMA, type RoomCatalog } from './room.ts';
 import { Weather, type WeatherCatalog } from './weather.ts';
 
@@ -56,7 +57,8 @@ export type Catalog = {
   land: { rows: number; price: number; trees: number }[];
   trees: Record<string, Tree>;
   /** The key of a recipe is also the item it makes. One batch fills one spot, and takes the same time for any amount. */
-  craft: { spots: number; batch: number; recipes: Record<string, { needs: Record<string, number | undefined>; seconds: number }> };
+  /** spotPrices: for each extra spot. Recipes with a price are bought at the Craft Shop. */
+  craft: { spots: number; spotPrices: number[]; batch: number; recipes: Record<string, { needs: Record<string, number | undefined>; seconds: number; price?: number }> };
   weather: WeatherCatalog;
   energy: Energy;
   fishing: Fishing;
@@ -309,13 +311,14 @@ export class Game {
   private health: Health;
   readonly garage: Garage;
   private supplies: Supplies;
+  private workshop: Workshop;
 
   constructor(dbPath: string, now: () => number = Date.now) {
     this.db = new DatabaseSync(dbPath);
     this.now = now;
     this.weather = new Weather(now);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA);
+    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + WORKSHOP_SCHEMA);
     this.quests = new Quests(this.db, now, (id, { coins, items }) => {
       if (coins) this.db.prepare('UPDATE players SET coins = coins + ? WHERE id = ?').run(coins, id);
       for (const [item, qty] of Object.entries(items ?? {})) if (qty) this.addItem(id, item, qty);
@@ -326,6 +329,7 @@ export class Game {
     this.health = new Health(this);
     this.garage = new Garage(this);
     this.supplies = new Supplies(this);
+    this.workshop = new Workshop(this);
     this.beforeDelete.push((id) => this.ranks.forget(id));
     this.moreActions.give_heart = (id) => this.ranks.giveHeart(id);
     this.moreActions.see_trophies = (id) => this.ranks.seen(id);
@@ -396,7 +400,7 @@ export class Game {
   deletePlayer(id: number) {
     this.transaction(() => {
       for (const erase of this.beforeDelete) erase(id);
-      for (const table of ['vehicles', 'health', 'savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'animals', 'inventory'])
+      for (const table of ['workshops', 'recipes', 'vehicles', 'health', 'savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
       this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
@@ -480,6 +484,7 @@ export class Game {
       health: this.health.view(playerId),
       vehicles: this.garage.vehicles(playerId),
       ride: this.garage.riding(playerId),
+      workshop: { spots: this.workshop.spots(playerId), recipes: this.workshop.recipes(playerId) },
       visits: VISITS[Number(p.visits_open)]!,
       land: Number(p.land),
       gifts: this.giftsWaiting(playerId),
@@ -744,11 +749,12 @@ export class Game {
   private craftActions: Record<string, (playerId: number, p: Params) => object> = {
     craft: (id, p) => {
       const { item, qty } = p;
-      const { spots, batch, recipes } = catalog.craft;
+      const { batch, recipes } = catalog.craft;
       if (typeof item !== 'string' || !Object.hasOwn(recipes, item)) throw new GameError(400, 'unknown_recipe');
       if (!Number.isInteger(qty) || (qty as number) < 1 || (qty as number) > batch) throw new GameError(400, 'bad_quantity');
+      if (!this.workshop.knows(id, item)) throw new GameError(409, 'recipe_locked');
       const { n } = this.db.prepare('SELECT count(*) AS n FROM crafts WHERE player_id = ?').get(id)!;
-      if (Number(n) >= spots) throw new GameError(409, 'spots_full');
+      if (Number(n) >= this.workshop.spots(id)) throw new GameError(409, 'spots_full');
       const { needs, seconds } = recipes[item];
       for (const [need, each] of Object.entries(needs)) if (each) this.takeItem(id, need, each * (qty as number));
       this.db.prepare('INSERT INTO crafts (player_id, item, qty, ready_at) VALUES (?, ?, ?, ?)').run(id, item, qty as number, this.now() + seconds * 1000);

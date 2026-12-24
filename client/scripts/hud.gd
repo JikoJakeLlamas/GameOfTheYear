@@ -2008,7 +2008,8 @@ func open_craft() -> void:
 	spots.add_theme_constant_override("separation", 14)
 	box.add_child(spots)
 	var times: Array[Label] = []
-	for i in int(_catalog["craft"]["spots"]):
+	var room := int(_state["workshop"]["spots"])
+	for i in room:
 		var row := _card(spots)
 		row.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.custom_minimum_size.y = 56
@@ -2024,17 +2025,84 @@ func open_craft() -> void:
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 12)
-	for item: String in _catalog["craft"]["recipes"]:
+	var locked := 0
+	for item: String in _state["workshop"]["recipes"]:  # what was paid for comes first
 		_recipe(grid, item, crafts.size() < times.size())
-	_scrolled(box, grid, "Craft", 418)
+	for item: String in _catalog["craft"]["recipes"]:
+		if item in _state["workshop"]["recipes"]:
+			continue
+		if _knows(item):
+			_recipe(grid, item, crafts.size() < times.size())
+		else:
+			locked += 1
+	_scrolled(box, grid, "Craft", 418 if locked == 0 else 384)
+	if locked > 0:
+		box.add_child(_centered_line("The Craft Shop in town has %d more recipe%s." % [locked, "" if locked == 1 else "s"]))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 	_update_modal = func() -> void:
 		for i in crafts.size():
 			var left: float = crafts[i]["readyAt"] - clock.call()
-			times[i].text = "%d %s\n%s" % [crafts[i]["qty"], _catalog["items"][crafts[i]["item"]]["name"], duration(left) if left > 0.0 else "Ready!"]
+			var what := "x%d" % crafts[i]["qty"] if room > 3 else "%d %s" % [crafts[i]["qty"], _catalog["items"][crafts[i]["item"]]["name"]]
+			times[i].text = "%s\n%s" % [what, duration(left) if left > 0.0 else "Ready!"]
 			times[i].add_theme_color_override("font_color", TEXT if left > 0.0 else Color("#8fd06b"))
 		take.disabled = _finished_crafts() == 0
 	_update_modal.call()
+
+
+func _knows(item: String) -> bool:
+	return not _catalog["craft"]["recipes"][item].has("price") or item in _state["workshop"]["recipes"]
+
+
+func open_craft_shop() -> void:
+	var box := _open_panel("Craft Shop")
+	_redraw_modal = open_craft_shop
+	var rules: Dictionary = _catalog["craft"]
+	var spots := int(_state["workshop"]["spots"])
+	var extra := spots - int(rules["spots"])
+	var table := _card(box)
+	for i in int(rules["spots"]) + rules["spotPrices"].size():
+		var pot := _picture("cooking_pot", 62)
+		pot.modulate = Color.WHITE if i < spots else Color(0.12, 0.1, 0.09, 0.75)
+		table.add_child(pot)
+	var words := _label("You can make %d things at once." % spots, 19)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	table.add_child(words)
+	var full: bool = extra >= rules["spotPrices"].size()
+	var price := 0 if full else int(rules["spotPrices"][extra])
+	var more := _button("BuySpot", "All yours" if full else "One more: %d coins" % price, func() -> void: action_requested.emit("buy_spot", {"spots": spots + 1}), BLUE)
+	more.disabled = full or int(_state["coins"]) < price
+	table.add_child(more)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 10)
+	for item: String in rules["recipes"]:
+		var recipe: Dictionary = rules["recipes"][item]
+		if not recipe.has("price"):
+			continue
+		var card := _card(grid)
+		card.add_child(_picture(item, 84))
+		var side := VBoxContainer.new()
+		side.custom_minimum_size.x = 236
+		side.add_theme_constant_override("separation", 2)
+		side.add_child(_label(_catalog["items"][item]["name"], 20))
+		side.add_child(_label("Sells for %d. Takes %d min" % [_catalog["items"][item]["sellPrice"], int(recipe["seconds"]) / 60], 15))
+		var needs := HBoxContainer.new()
+		for need: String in recipe["needs"]:
+			needs.add_child(_picture(need, 28))
+			needs.add_child(_label("x%d " % recipe["needs"][need], 16))
+		side.add_child(needs)
+		card.add_child(side)
+		var cost := int(recipe["price"])
+		var buy := _button("Recipe_" + item, "Yours" if _knows(item) else "%d coins" % cost, func() -> void: action_requested.emit("buy_recipe", {"item": item}), BLUE)
+		buy.custom_minimum_size.x = 122
+		buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		buy.disabled = _knows(item) or int(_state["coins"]) < cost
+		card.add_child(buy)
+	box.add_child(grid)
+	box.add_child(_centered_line("Mang Tonyo: Learn a recipe once, then make it at home as often as you like."))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
 func _recipe(grid: GridContainer, item: String, has_spot: bool) -> void:

@@ -46,6 +46,12 @@
     "salted_egg": { "name": "Salted eggs", "sellPrice": 58 },
     "kesong_puti": { "name": "Kesong puti", "sellPrice": 90 },
     "melon_shake": { "name": "Watermelon shake", "sellPrice": 100 },
+    "lumpia": { "name": "Lumpia", "sellPrice": 48 },
+    "bibingka": { "name": "Bibingka", "sellPrice": 68 },
+    "paella": { "name": "Shrimp paella", "sellPrice": 98 },
+    "fruit_cake": { "name": "Strawberry cake", "sellPrice": 100 },
+    "truffle_pasta": { "name": "Truffle pasta", "sellPrice": 165 },
+    "blanket": { "name": "Wool blanket", "sellPrice": 200 },
     "calamansi_sapling": { "name": "Calamansi sapling", "buyPrice": 60 },
     "calamansi": { "name": "Calamansi", "sellPrice": 3 },
     "banana_sapling": { "name": "Banana sapling", "buyPrice": 100 },
@@ -129,6 +135,7 @@
   },
   "craft": {
     "spots": 3,
+    "spotPrices": [300, 800],
     "batch": 5,
     "recipes": {
       "tomato_sauce": { "needs": { "tomato": 4 }, "seconds": 300 },
@@ -149,7 +156,13 @@
       "strawberry_jam": { "needs": { "strawberry": 5 }, "seconds": 900 },
       "salted_egg": { "needs": { "duck_egg": 3 }, "seconds": 1200 },
       "kesong_puti": { "needs": { "goat_milk": 2 }, "seconds": 1200 },
-      "melon_shake": { "needs": { "watermelon": 1 }, "seconds": 300 }
+      "melon_shake": { "needs": { "watermelon": 1 }, "seconds": 300 },
+      "lumpia": { "needs": { "carrot": 2, "cabbage": 1, "egg": 1 }, "seconds": 600, "price": 100 },
+      "bibingka": { "needs": { "rice": 2, "coconut": 1, "egg": 1 }, "seconds": 900, "price": 140 },
+      "paella": { "needs": { "rice": 3, "hipon": 1, "chili": 1 }, "seconds": 900, "price": 220 },
+      "fruit_cake": { "needs": { "strawberry": 3, "egg": 2, "milk": 1 }, "seconds": 1200, "price": 220 },
+      "truffle_pasta": { "needs": { "truffle": 1, "goat_milk": 1, "tomato": 2 }, "seconds": 1200, "price": 320 },
+      "blanket": { "needs": { "wool": 4 }, "seconds": 2700, "price": 320 }
     }
   },
   "weather": {
@@ -183,7 +196,7 @@
     "restSeconds": 120,
     "slowBy": 0.25,
     "costs": { "plant": 1, "harvest": 1, "feed": 1, "collect": 1, "craft": 2, "cast": 2, "plant_tree": 1, "pick": 1 },
-    "food": { "tomato": 4, "carrot": 5, "tomato_sauce": 30, "salad": 60, "cornbread": 70, "cheese": 80, "leche_flan": 100, "grilled_fish": 40, "okoy": 60, "calamansi_juice": 35, "banana_cue": 35, "buko_pie": 70, "mango_shake": 100, "banana": 6, "coconut": 12, "mango": 18, "strawberry": 8, "watermelon": 50, "tortang_talong": 65, "arroz_caldo": 75, "strawberry_jam": 60, "salted_egg": 60, "kesong_puti": 90, "melon_shake": 100 },
+    "food": { "tomato": 4, "carrot": 5, "tomato_sauce": 30, "salad": 60, "cornbread": 70, "cheese": 80, "leche_flan": 100, "grilled_fish": 40, "okoy": 60, "calamansi_juice": 35, "banana_cue": 35, "buko_pie": 70, "mango_shake": 100, "banana": 6, "coconut": 12, "mango": 18, "strawberry": 8, "watermelon": 50, "tortang_talong": 65, "arroz_caldo": 75, "strawberry_jam": 60, "salted_egg": 60, "kesong_puti": 90, "melon_shake": 100, "lumpia": 55, "bibingka": 70, "paella": 90, "fruit_cake": 90, "truffle_pasta": 100 },
     "menus": {
       "cafe": {
         "coffee": { "name": "Coffee", "price": 8, "energy": 15 },
