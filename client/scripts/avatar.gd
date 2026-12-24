@@ -419,8 +419,15 @@ func _turn(bone: int, angles: Vector3) -> void:
 
 
 ## Player's name over the head.
-func tag(text: String) -> void:
+func tag(text: String, title := "") -> void:
 	_name_tag = _floating(text, 2.2 + _raised(), 40, Color("#fff4dc"))
+	if not title.is_empty():
+		var under := _floating(title, 0.0, 27, Color("#ffd873"))
+		under.name = "Title"
+		under.reparent(_name_tag, false)
+		_name_tag.position.y += 0.26
+		under.outline_size = 10
+		under.position.y = -0.36
 
 
 func show_tag(on: bool) -> void:

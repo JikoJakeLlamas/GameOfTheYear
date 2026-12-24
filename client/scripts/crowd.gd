@@ -98,6 +98,10 @@ func person_at(from: Vector3, direction: Vector3) -> int:
 	return 0
 
 
+func title_of(id: int) -> String:
+	return _people[id].get_meta("title") if _people.has(id) else ""
+
+
 func name_of(id: int) -> String:
 	return _people[id].get_meta("player_name") if _people.has(id) else ""
 
@@ -241,7 +245,8 @@ func _add(info: Dictionary) -> void:
 	_remove(id)
 	var person := Avatar.new()
 	person.dress(info["avatar"])
-	person.tag(info["name"])
+	person.tag(info["name"], info["title"])
+	person.set_meta("title", info["title"])
 	person.show_tag(names_shown)
 	person.set_meta("player_name", info["name"])
 	person.position = Vector3(info["x"], 0, info["z"])

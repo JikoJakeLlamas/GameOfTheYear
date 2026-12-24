@@ -120,7 +120,8 @@ test('help has a daily limit, and only the first few pay', () => {
   const { coins } = helper.state();
   const water = (i: number) => helper.act('help', { what: 'water', x: i % 20, y: 9 + Math.floor(i / 20) });
   for (let i = 0; i < perDay; i++) water(i);
-  assert.equal(helper.state().coins, coins + paid);
+  const reached = catalog.album.goals.find((g) => g.event === 'help')!.levels.filter((l) => l.qty <= perDay);
+  assert.equal(helper.state().coins, coins + paid + reached.reduce((sum, l) => sum + l.coins, 0));
   assert.throws(() => water(perDay), code('helped_enough'));
   clock.t += 86_400_000;
   helper.act('help', { what: 'harvest', x: perDay % 20, y: 9 + Math.floor(perDay / 20) });

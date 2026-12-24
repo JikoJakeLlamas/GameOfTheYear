@@ -30,6 +30,7 @@ type Person = {
   player: number;
   token: string;
   name: string;
+  title: string; // under the name, or empty
   avatar: Record<string, string>;
   ride: Vehicle | null;
   pet: SeenPet | null;
@@ -105,8 +106,10 @@ export class Town {
       person.pet = pet;
       for (const other of this.others(person)) this.send(other, { t: 'pet', id: person.id, pet });
     }
-    if (name === person.name && JSON.stringify(avatar) === JSON.stringify(person.avatar)) return;
+    const title = this.game.album.worn(playerId);
+    if (name === person.name && title === person.title && JSON.stringify(avatar) === JSON.stringify(person.avatar)) return;
     person.name = name;
+    person.title = title;
     person.avatar = avatar;
     this.reenter(person);
   }
@@ -128,7 +131,7 @@ export class Town {
       }
       const { name, avatar, ride } = this.game.state(player);
       const person: Person = {
-        spot, id: this.nextId++, player, token, name, avatar, ride, pet: this.game.pets.along(player), x: WIDTH / 2, z: DEPTH - 4, stays: '',
+        spot, id: this.nextId++, player, token, name, title: this.game.album.worn(player), avatar, ride, pet: this.game.pets.along(player), x: WIDTH / 2, z: DEPTH - 4, stays: '',
         socket: ws, room: new Set(), moved: false, alive: true, messages: 0, saidAt: 0, emotedAt: 0, visitedAt: 0,
       };
       this.enter(person);
@@ -172,7 +175,7 @@ export class Town {
   }
 
   private card(p: Person) {
-    return { id: p.id, name: p.name, avatar: p.avatar, ride: p.ride, pet: p.pet, x: p.x, z: p.z, stays: p.stays };
+    return { id: p.id, name: p.name, title: p.title, avatar: p.avatar, ride: p.ride, pet: p.pet, x: p.x, z: p.z, stays: p.stays };
   }
 
   /** Everyone else in the same copy of the town, except where one of the two hid the other. */

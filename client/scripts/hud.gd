@@ -58,6 +58,7 @@ const GREEN := Color("#4f9a3c")
 const BLUE := Color("#3778b5")
 const BROWN := Color("#7a5a3c")
 const RED := Color("#a03a2e")
+const ALBUM_ICONS := {"crops": "tomato", "wild": "mango", "animals": "egg", "fish": "tilapia", "kitchen": "paella", "handmade": "wooden_llama", "goals": "quests", "titles": "star"}
 const MARKET_ROOM := 376.0  # how tall a list in the market can be
 const HOTBAR_ROOM := 830.0  # between the joystick and the round buttons
 
@@ -108,6 +109,7 @@ var _fps: Label  # test builds on a phone only
 var _toast: Label
 var _toast_tween: Tween
 var _redraw_modal := Callable()
+var _found: PanelContainer  # says what is new in the album
 var _update_modal := Callable()  # runs every second while a panel shows a countdown
 var _state: Dictionary
 var _waiting := {"requests": 0, "gifts": 0}  # what the Social button counts
@@ -1136,11 +1138,151 @@ func open_quests() -> void:
 			var left: float = quests["nextDayAt"] - clock.call()
 			heading.text = "Today's quests. New ones in %s" % duration(left) if left > 0.0 else "New quests are ready. Play a little to see them."
 		_update_modal.call()
-	box.add_child(_button("Orders", "Deliveries for the town", func() -> void: open_orders.call_deferred(), BLUE))
+	var more := HBoxContainer.new()
+	more.add_theme_constant_override("separation", 12)
+	for button: Button in [_button("Orders", "Deliveries for the town", func() -> void: open_orders.call_deferred(), BLUE), _button("Collection", "Collection and titles", func() -> void: open_collection.call_deferred(), BLUE)]:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		more.add_child(button)
+	box.add_child(more)
 	var next: Variant = _state["festival"]["next"]
 	if _state["festival"]["now"] == null and next != null:
 		box.add_child(_centered_line("Next festival in town: %s, in %s." % [festival(next["id"])["name"], duration(next["startsAt"] - clock.call())]))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+## Everything the player ever grew, caught, found or made. The last two tabs are goals and titles.
+func open_collection(tab := "crops") -> void:
+	var box := _open_panel("My collection")
+	box.add_theme_constant_override("separation", 12)
+	_redraw_modal = open_collection.bind(tab)
+	box.custom_minimum_size.x = 850
+	var album: Dictionary = _state["album"]
+	var about: Dictionary = _catalog["album"]
+	var tabs := HBoxContainer.new()
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	tabs.add_theme_constant_override("separation", 8)
+	for page: Dictionary in about["pages"] + [{"id": "goals"}, {"id": "titles"}]:
+		var id: String = page["id"]
+		var button := _button("Page_" + id, "", func() -> void: open_collection.call_deferred(id), GREEN if id == tab else BROWN)
+		button.custom_minimum_size = Vector2(98, 62)
+		var picture := _picture(ALBUM_ICONS[id], 50)
+		picture.position = Vector2(24, 6)
+		button.add_child(picture)
+		tabs.add_child(button)
+	box.add_child(tabs)
+	if tab == "goals":
+		box.add_child(_centered_line("These count for as long as you play."))
+		var list := _list()
+		for goal: Dictionary in about["goals"]:
+			var amount := int(album["deeds"].get(goal["event"], 0))
+			var left: Array = goal["levels"].filter(func(l: Dictionary) -> bool: return amount < int(l["qty"]))
+			var level: Dictionary = goal["levels"][-1] if left.is_empty() else left[0]
+			_quest_row(list, {"text": goal["text"], "tip": "Title: %s" % level["title"], "qty": level["qty"], "reward": {"coins": int(level["coins"])}}, mini(amount, int(level["qty"])), left.is_empty())
+		list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_scrolled(box, list, "Album_goals", 356.0)
+	elif tab == "titles":
+		_title_choice(box, album)
+	else:
+		var page: Dictionary = about["pages"].filter(func(p: Dictionary) -> bool: return p["id"] == tab)[0]
+		var have: int = page["items"].filter(func(item: String) -> bool: return album["items"].has(item)).size()
+		var heading := _centered_line("%s: %d of %d" % [page["name"], have, page["items"].size()])
+		heading.add_theme_color_override("font_color", Color("#ffd873"))
+		box.add_child(heading)
+		var grid := GridContainer.new()
+		grid.columns = 7
+		grid.add_theme_constant_override("h_separation", 8)
+		grid.add_theme_constant_override("v_separation", 8)
+		for item: String in page["items"]:
+			_album_tile(grid, item, int(album["items"].get(item, 0)))
+		_scrolled(box, grid, "Album_" + tab, 300.0).custom_minimum_size.x = 850
+		box.add_child(_centered_line("This page is full. Well done, %s!" % page["title"] if have == page["items"].size() else "Fill the page for %d coins and the title %s." % [int(page["coins"]), page["title"]]))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+## What is still missing is shown in the dark.
+func _album_tile(grid: GridContainer, item: String, count: int) -> void:
+	var cell := PanelContainer.new()
+	cell.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12) if count > 0 else Color(0.15, 0.115, 0.08), 12, 6, GOLD.darkened(0.3) if count > 0 else Color(0.3, 0.24, 0.17), 2))
+	var stack := VBoxContainer.new()
+	stack.custom_minimum_size.x = 100
+	stack.add_theme_constant_override("separation", 0)
+	var picture := _picture(item, 66)
+	picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	picture.modulate = Color.WHITE if count > 0 else Color(0.3, 0.27, 0.24, 0.75)
+	stack.add_child(picture)
+	var hint: String = _catalog["fishing"]["fish"].get(item, {}).get("hint", "")
+	for line: String in [_catalog["items"][item]["name"], "x%s" % _number(count) if count > 0 else hint if hint else "Not yet"]:
+		var text := _label(line, 14)
+		text.custom_minimum_size.x = 100
+		text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		if count == 0:
+			text.modulate = Color(1, 1, 1, 0.6)
+		stack.add_child(text)
+	cell.add_child(stack)
+	grid.add_child(cell)
+
+
+## The title that other players see under the name.
+func _title_choice(box: VBoxContainer, album: Dictionary) -> void:
+	if album["titles"].is_empty():
+		box.add_child(_centered_line("No titles yet. Reach a goal or fill a page to earn one."))
+		return
+	box.add_child(_centered_line("Pick a title. Other players see it under your name in town."))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	for id: Variant in [null] + album["titles"]:
+		var worn: bool = album["worn"] == id
+		var button := _button("Title_" + (str(id).replace(":", "_") if id != null else "none"), ("Wearing: " if worn else "") + (title_name(id) if id != null else "no title" if worn else "No title"), func() -> void:
+			if not worn:
+				action_requested.emit("wear_title", {"title": id}), GREEN if worn else BROWN)
+		button.custom_minimum_size = Vector2(276, 52)
+		grid.add_child(button)
+	_scrolled(box, grid, "Album_titles", 356.0)
+
+
+func title_name(id: String) -> String:
+	var about: Dictionary = _catalog["album"]
+	var parts := id.split(":")
+	if id == "full":
+		return about["full"]["title"]
+	if parts[0] == "page":
+		return about["pages"].filter(func(p: Dictionary) -> bool: return p["id"] == parts[1])[0]["title"]
+	return about["goals"].filter(func(g: Dictionary) -> bool: return g["event"] == parts[0])[0]["levels"][int(parts[1]) - 1]["title"]
+
+
+## A small card above the seeds when something is the first of its kind. It never catches a tap.
+func show_found(items: Array) -> void:
+	if items.is_empty():
+		return
+	if is_instance_valid(_found):
+		_found.free()
+	_found = PanelContainer.new()
+	_found.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_found.add_theme_stylebox_override("panel", _box(DARK, 16, 10, GOLD, 2))
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 12)
+	for item: String in items.slice(0, 4):
+		row.add_child(_picture(item, 56))
+	var names := items.map(func(item: String) -> String: return _catalog["items"][item]["name"])
+	var text := _label("New in your collection!\n%s" % (", ".join(names) if items.size() < 4 else "%d things" % items.size()), 18)
+	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(text)
+	_found.add_child(row)
+	_found.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_found.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_found.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_found.offset_bottom = -124
+	_root.add_child(_found)
+	var tween := _found.create_tween()
+	tween.tween_property(_found, "modulate:a", 1.0, 0.2).from(0.0)
+	tween.tween_interval(3.0)
+	tween.tween_property(_found, "modulate:a", 0.0, 0.4)
+	tween.tween_callback(_found.queue_free)
 
 
 func _quest_row(box: VBoxContainer, quest: Dictionary, amount: int, done: bool) -> void:
@@ -1651,8 +1793,10 @@ func open_album() -> void:
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
-func open_player(id: int, player_name: String) -> void:
+func open_player(id: int, player_name: String, title := "") -> void:
 	var box := _open_panel(player_name)
+	if not title.is_empty():
+		box.add_child(_centered_line(title))
 	var choose := func(report: bool) -> void:
 		close_modal()
 		hide_chosen.emit(id, report)

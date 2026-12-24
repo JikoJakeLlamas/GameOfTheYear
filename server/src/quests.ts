@@ -19,7 +19,7 @@ export type QuestCatalog = {
   dailyAfter: string; // guide quest that opens the daily ones
   dayOffsetHours: number; // days change at midnight in this time zone
 };
-export type Finished = { text: string; reward: Quest['reward'] };
+export type Finished = { text: string; reward: Quest['reward']; title?: string }; // title: for the album
 
 const DAY = 86_400_000;
 const GUIDE = 0; // the `day` of guide quests

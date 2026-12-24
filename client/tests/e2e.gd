@@ -72,6 +72,8 @@ func _ready() -> void:
 	elif scenario == "ranks":
 		await run_ranks()
 		await run_hospital()
+	elif scenario == "album":
+		await run_album()
 	elif scenario == "homes":
 		await run_homes()
 	elif scenario == "house":
@@ -1337,6 +1339,71 @@ func run_ranks() -> void:
 	await click_stand()
 	check(panel_fits() and game.state["trophies"].size() == 1, "the stand shows what was won")
 	await shot("87-my-trophies")
+
+
+func run_album() -> void:
+	await call_test("visitor")
+	await call_test("graduate")
+	await game._connect_again()
+	for x in [9, 10]:
+		await game.perform("plant", {"x": x, "y": 9, "crop": "tomato"})
+	await skip(300_000)
+	await game._connect_again()
+	await game.perform("harvest", {"x": 9, "y": 9})
+	check(is_instance_valid(game.hud._found), "the first tomato is new in the collection")
+	await wait(0.4)
+	await shot("270-new")
+	game.hud._found.free()
+	await game.perform("harvest", {"x": 10, "y": 9})
+	check(not is_instance_valid(game.hud._found), "the second one is not")
+	await press(find("Quests"))
+	await until(func() -> bool: return find("Collection") != null)
+	check(panel_fits(), "the quests still fit the screen")
+	await shot("271-quests")
+	await press(find("Collection"))
+	await until(func() -> bool: return find("Page_fish") != null)
+	await wait(0.2)
+	check(panel_fits(), "the collection fits the screen")
+	await shot("272-album")
+	for page: Dictionary in game.catalog["album"]["pages"]:
+		game.hud.open_collection(page["id"])
+		await wait(0.1)
+		check(panel_fits(), "the page %s fits" % page["id"])
+		for item: String in page["items"]:
+			if not ResourceLoader.exists("res://art/%s.png" % item):
+				check(false, "a picture of " + item)
+	await press(find("Page_titles"))
+	await wait(0.2)
+	check(find("Title_none") == null and panel_fits(), "no titles yet")
+	await press(find("Close"))
+
+	var before := coins()
+	await call_test("album")
+	await game._connect_again()
+	check(coins() == before + 300 + 50 + 200, "a full page and two goals are paid")
+	for page: String in ["fish", "kitchen", "goals", "titles"]:
+		game.hud.open_collection(page)
+		await wait(0.3)
+		check(panel_fits(), "%s fits with things in it" % page)
+		await shot("273-" + page)
+	await press(find("Title_reel_2"))
+	await until(func() -> bool: return game.state["album"]["worn"] == "reel:2")
+	check(game.hud.title_name("reel:2") == "River Expert" and (find("Title_reel_2") as Button).text == "Wearing: River Expert", "the title is worn")
+	await press(find("Close"))
+
+	await visitor_acts({"action": "wear_title", "title": "page:fish"})
+	await press(find("Town"))
+	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
+	await until(func() -> bool: return not game.crowd._people.is_empty() and game.crowd.title_of(game.crowd._people.keys()[0]) == "Golden Angler")
+	check(true, "others wear their titles in town")
+	await wait(0.4)
+	await shot("274-town")
+	var kiko: Avatar = game.crowd._people.values()[0]
+	await click(game.camera.unproject_position(kiko.position + Vector3(0, 0.9, 0)))
+	await until(func() -> bool: return find("Visit") != null)
+	check(panel_fits(), "the player panel fits with a title")
+	await shot("275-player")
+	await press(find("Close"))
 
 
 func run_homes() -> void:

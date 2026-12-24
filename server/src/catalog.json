@@ -308,6 +308,27 @@
     "ghost": { "solid": true },
     "cauldron": { "solid": true }
   },
+  "album": {
+    "pages": [
+      { "id": "crops", "name": "Crops", "title": "Crop Collector", "coins": 150, "items": ["tomato","carrot","corn","cabbage","eggplant","strawberry","chili","rice","watermelon","onion","potato","wheat","sunflower","kalabasa"] },
+      { "id": "wild", "name": "Fruit and forest", "title": "Forest Friend", "coins": 150, "items": ["calamansi","banana","coconut","mango","wood","mushroom","wildflower","berries"] },
+      { "id": "animals", "name": "From the animals", "title": "Animal Lover", "coins": 250, "items": ["wool","egg","milk","duck_egg","goat_milk","truffle","angora","horseshoe"] },
+      { "id": "fish", "name": "Fish", "title": "Golden Angler", "coins": 300, "items": ["tilapia","bangus","hito","hipon","golden_fish"] },
+      { "id": "kitchen", "name": "Kitchen", "title": "Master Chef", "coins": 600, "items": ["tomato_sauce","salad","cornbread","cheese","leche_flan","grilled_fish","okoy","calamansi_juice","banana_cue","buko_pie","mango_shake","tortang_talong","arroz_caldo","chili_sauce","strawberry_jam","salted_egg","kesong_puti","melon_shake","french_fries","onion_rings","bread","sunflower_snack","lumpia","bibingka","paella","fruit_cake","truffle_pasta","ginataan","kalabasa_pie","mushroom_soup","berry_pie"] },
+      { "id": "handmade", "name": "Handmade", "title": "Clever Hands", "coins": 300, "items": ["scarf","blanket","sweater","flower_crown","wooden_llama","birdhouse","campfire","flower_arch"] }
+    ],
+    "goals": [
+      { "event": "harvest", "text": "Harvest crops", "levels": [{"qty":200,"coins":50,"title":"Gardener"},{"qty":2000,"coins":200,"title":"Farmer"},{"qty":10000,"coins":600,"title":"Master Farmer"}] },
+      { "event": "pick", "text": "Pick fruit", "levels": [{"qty":100,"coins":50,"title":"Fruit Picker"},{"qty":800,"coins":200,"title":"Orchard Keeper"},{"qty":4000,"coins":600,"title":"King of the Orchard"}] },
+      { "event": "collect", "text": "Collect from animals", "levels": [{"qty":50,"coins":50,"title":"Animal Friend"},{"qty":500,"coins":200,"title":"Rancher"},{"qty":2500,"coins":600,"title":"Master Rancher"}] },
+      { "event": "reel", "text": "Catch fish", "levels": [{"qty":20,"coins":50,"title":"Fisher"},{"qty":150,"coins":200,"title":"River Expert"},{"qty":600,"coins":600,"title":"Legend of the Lake"}] },
+      { "event": "craft", "text": "Make things", "levels": [{"qty":30,"coins":50,"title":"Maker"},{"qty":250,"coins":200,"title":"Skilled Maker"},{"qty":1000,"coins":600,"title":"Master Maker"}] },
+      { "event": "gather", "text": "Gather in the forest", "levels": [{"qty":60,"coins":50,"title":"Explorer"},{"qty":500,"coins":200,"title":"Forest Guide"},{"qty":2500,"coins":600,"title":"Guardian of the Forest"}] },
+      { "event": "deliver", "text": "Deliver goods", "levels": [{"qty":100,"coins":50,"title":"Helper of the Town"},{"qty":800,"coins":200,"title":"Courier"},{"qty":3000,"coins":600,"title":"Star Courier"}] },
+      { "event": "help", "text": "Help friends", "levels": [{"qty":30,"coins":50,"title":"Good Neighbor"},{"qty":200,"coins":200,"title":"True Friend"},{"qty":800,"coins":600,"title":"Heart of Gold"}] }
+    ],
+    "full": { "title": "Llama Town Legend", "coins": 1000 }
+  },
   "house": {
     "paintPrice": 30,
     "tiers": [

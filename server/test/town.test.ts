@@ -60,7 +60,7 @@ test('players see each other arrive, walk, greet and leave', async () => {
   const a = await visit(1);
   const b = await visit(2);
   assert.equal(b.welcome.people[0].name, 'Player 1');
-  assert.deepEqual(Object.keys(b.welcome.people[0]).sort(), ['avatar', 'id', 'name', 'pet', 'ride', 'stays', 'x', 'z']);
+  assert.deepEqual(Object.keys(b.welcome.people[0]).sort(), ['avatar', 'id', 'name', 'pet', 'ride', 'stays', 'title', 'x', 'z']);
   assert.equal((await a.next('join')).person.id, b.welcome.you);
   b.send({ t: 'move', x: 10.123, z: 900 });
   assert.deepEqual((await a.next('moves')).list, [[b.welcome.you, 10.12, 45]]);

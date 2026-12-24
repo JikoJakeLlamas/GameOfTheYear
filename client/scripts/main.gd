@@ -8,7 +8,7 @@ const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
 	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "shoo": "pop", "spray": "splash", "deliver": "coin", "skip_order": "pop", "buy_vehicle": "coin", "paint_vehicle": "craft", "groom": "chime", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "offer": "pop", "buy_offer": "coin", "take_back": "pop", "take_earnings": "coin", "barangay_reward": "fanfare", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
-	"paint_house": "craft", "grow_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
+	"wear_title": "pop", "paint_house": "craft", "grow_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
 const MESSAGES := {
 	"offline": "No connection. Please try again.",
@@ -1070,6 +1070,8 @@ func perform(action: String, params: Dictionary) -> bool:
 				news += "\nIt is all in your wardrobe now."
 				Sounds.play("coin", -4.0)
 			avatar.emote("wave")
+		"wear_title":
+			news = "%s, %s. Other players see it in town." % [state["name"], result["title"]] if result["title"] else "No title now."
 		"grow_house":
 			news = "The builders have started! Your %s will be ready in %s." % [catalog["house"]["tiers"][int(result["tier"]) - 1]["name"].to_lower(), hud.duration(state["house"]["doneAt"] - now_ms())]
 		"paint_house":
@@ -1083,6 +1085,7 @@ func perform(action: String, params: Dictionary) -> bool:
 	if hud.is_tired() and not was_tired:
 		news = (news + "\nYou are getting tired. Eat something, or rest a while.").strip_edges()
 	_celebrate(news, result.get("quests", []))
+	hud.show_found(result.get("found", []))
 	return true
 
 
@@ -1113,7 +1116,10 @@ func _celebrate(news: String, finished: Array) -> void:
 	if not news.is_empty():
 		lines.append(news)
 	for quest: Dictionary in finished:
-		lines.append("Quest done: %s! %s" % [quest["text"], hud.reward_text(quest["reward"])])
+		if quest.has("title"):
+			lines.append("%s: done! %s\nYour new title: %s" % [quest["text"], hud.reward_text(quest["reward"]), quest["title"]])
+		else:
+			lines.append("Quest done: %s! %s" % [quest["text"], hud.reward_text(quest["reward"])])
 	if not lines.is_empty():
 		hud.toast("\n".join(lines), 2.2 if finished.is_empty() else 4.0)
 	if not finished.is_empty():
@@ -1323,7 +1329,7 @@ func _build_on(tile: Vector2i) -> void:
 func _tap_town(from: Vector3, direction: Vector3) -> void:
 	var other := crowd.person_at(from, direction)
 	if other != 0:
-		hud.open_player(other, crowd.name_of(other))
+		hud.open_player(other, crowd.name_of(other), crowd.title_of(other))
 		return
 	var person := town.person_at(from, direction)
 	if person:
@@ -1544,7 +1550,7 @@ func _gather(spot: int) -> void:
 func _tap_barangay(from: Vector3, direction: Vector3) -> void:
 	var other := crowd.person_at(from, direction)
 	if other != 0:
-		hud.open_player(other, crowd.name_of(other))
+		hud.open_player(other, crowd.name_of(other), crowd.title_of(other))
 		return
 	if barangay.at_hall(from, direction):
 		_open_goal()

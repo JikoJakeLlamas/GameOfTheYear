@@ -1,7 +1,7 @@
 // Throwaway in-memory servers for the client end-to-end test, one per scenario so their clocks are independent.
 // POST /test/skip?ms=N moves a server's clock forward.
 // GET /test/suspend suspends everyone. GET /test/code answers with the last emailed code. /test/fb plays the part of Facebook.
-// GET /test/rich gives everyone 500 coins, /test/coins?to=30 that many, /test/give?item=corn&qty=5 those, /test/pantry 10 of everything recipes need, /test/tired 20 energy. /test/graduate finishes everyone's first quests. /test/sick makes everyone's bought animals ill, /test/bugs puts a snail on every growing crop. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
+// GET /test/rich gives everyone 500 coins, /test/coins?to=30 that many, /test/give?item=corn&qty=5 those, /test/pantry 10 of everything recipes need, /test/tired 20 energy. /test/graduate finishes everyone's first quests. /test/sick makes everyone's bought animals ill, /test/bugs puts a snail on every growing crop, /test/album fills everyone's fish page and counts 150 caught fish. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
 // GET /test/visitor?at=barangay brings them to the barangay farm instead, and /test/harvested?total=499 sets what was brought in this week.
 // No festival is held until /test/festival?id= starts one.
 // The weather stays sunny until /test/weather?kind= changes it.
@@ -114,6 +114,14 @@ for (const port of ports) {
     }
     if (url.pathname === '/test/bugs') {
       game.db.prepare("UPDATE plantings SET pest = 'snail', pest_at = ? WHERE ready_at > ?").run(game.now(), game.now());
+      game.db.exec('UPDATE players SET rev = rev + 1');
+      return res.end('{}');
+    }
+    if (url.pathname === '/test/album') {
+      for (const p of game.db.prepare('SELECT id FROM players').all()) {
+        game.album.add(Number(p.id), Object.fromEntries(Object.keys(catalog.fishing.fish).map((f) => [f, 30])));
+        game.album.record(Number(p.id), 'reel', 150);
+      }
       game.db.exec('UPDATE players SET rev = rev + 1');
       return res.end('{}');
     }
