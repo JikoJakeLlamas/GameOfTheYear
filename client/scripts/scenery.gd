@@ -2,7 +2,7 @@ class_name Scenery
 extends Landscape
 ## Everything around the plantable field: ground, buildings, fence and plants. Decoration only.
 
-const YARD := Rect2i(-9, -7, 59, 33)
+const YARD := Rect2i(-9, -7, 71, 33)
 const FIRST_ROWS := 20  # of the field. Everything south of it moves when the land grows.
 const SALE := Vector2i(14, 23)
 const MAILBOX := Vector2i(-1, 4)
@@ -19,10 +19,11 @@ const SOLID := {
 const PENS := {
 	"chicken": Rect2i(23, 7, 8, 5), "cow": Rect2i(23, 13, 10, 7),
 	"duck": Rect2i(41, -3, 8, 7), "goat": Rect2i(41, 5, 8, 7), "pig": Rect2i(41, 13, 8, 7),
+	"sheep": Rect2i(52, -3, 9, 7), "bunny": Rect2i(52, 5, 9, 7), "horse": Rect2i(52, 13, 9, 7),
 }
 const POOL := Vector3(45.3, 1.55, 1.3)  # the ducks' own water: middle in x and z, radius in y
-const TREES: Array[Vector2i] = [Vector2i(40, 23), Vector2i(48, 24), Vector2i(40, -6), Vector2i(0, -5), Vector2i(12, -5), Vector2i(18, -5), Vector2i(2, 23), Vector2i(-6, 22), Vector2i(37, 8), Vector2i(37, 21), Vector2i(27, 22)]
-const BLOSSOMS: Array[Vector2i] = [Vector2i(44, 23), Vector2i(9, -4), Vector2i(-3, 21), Vector2i(17, 23)]
+const TREES: Array[Vector2i] = [Vector2i(40, 23), Vector2i(48, 24), Vector2i(40, -6), Vector2i(0, -5), Vector2i(12, -5), Vector2i(18, -5), Vector2i(2, 23), Vector2i(-6, 22), Vector2i(37, 8), Vector2i(37, 21), Vector2i(27, 22), Vector2i(51, -6), Vector2i(60, -6), Vector2i(53, 23), Vector2i(60, 24)]
+const BLOSSOMS: Array[Vector2i] = [Vector2i(44, 23), Vector2i(9, -4), Vector2i(-3, 21), Vector2i(17, 23), Vector2i(56, 23), Vector2i(56, -5)]
 
 var _rotor: Node3D
 var _wheel: Node3D
@@ -116,10 +117,11 @@ func _farm_ground(house: Rect2i) -> void:
 		[Vector2(10, 34 + _more), Vector2(10, 21.6 + _more)], [Vector2(-1.6, 21.4 + _more), Vector2(21.6, 21.4 + _more)],
 		[Vector2(-1.4, 21.4 + _more), Vector2(-1.4, 5.8)], [Vector2(21.6, 21.4 + _more), Vector2(21.6, 5.0)],
 		[Vector2(-1.4, 5.8), Vector2(21.6, 5.4)], [door, door + Vector2(0, 1)],
-		[Vector2(21.6, 5.0), Vector2(26, 4.8)], [Vector2(-40, 30 + _more), Vector2(80, 30 + _more)],
+		[Vector2(21.6, 5.0), Vector2(26, 4.8)], [Vector2(-40, 30 + _more), Vector2(92, 30 + _more)],
 		[Vector2(26, 4.8), Vector2(31, 6.3)], [Vector2(31, 6.3), Vector2(39.6, 6.3)], [Vector2(39.6, 0.2), Vector2(39.6, 16.6)],
+		[Vector2(39.6, 12.5), Vector2(50.6, 12.5)], [Vector2(50.6, 0.2), Vector2(50.6, 16.6)],
 	]
-	_ground(Rect2(-40, -32, 120, 72 + _more), 0.5, paths)
+	_ground(Rect2(-40, -32, 132, 72 + _more), 0.5, paths)
 	var kit := MeshKit.new()
 	# Stepping stones from the door.
 	for i in 6:
@@ -742,7 +744,7 @@ func _fence() -> void:
 	for run in runs:
 		_rail(kit, run[0], run[1], 0.8)
 	_arch(kit, Vector3(10, 0, b.y), "Town")
-	for at: Vector3 in [Vector3(-2.4, 0, 6.8), Vector3(20.6, 0, 6.8), Vector3(-2.4, 0, 20 + _more), Vector3(22.6, 0, 20 + _more), Vector3(38.3, 0, 5.0), Vector3(40.3, 0, 12.5)]:
+	for at: Vector3 in [Vector3(-2.4, 0, 6.8), Vector3(20.6, 0, 6.8), Vector3(-2.4, 0, 20 + _more), Vector3(22.6, 0, 20 + _more), Vector3(38.3, 0, 5.0), Vector3(40.3, 0, 11.6), Vector3(51.4, 0, 4.5), Vector3(51.4, 0, 12.5)]:
 		_lamp(kit, at)
 	if _more >= 10:
 		for x: float in [-2.4, 22.6]:
@@ -806,6 +808,9 @@ func _pens() -> void:
 	_duck_home(kit)
 	_goat_home(kit)
 	_pig_home(kit)
+	_sheep_home(kit)
+	_bunny_home(kit)
+	_stable(kit)
 	add_child(kit.node())
 
 
@@ -903,6 +908,132 @@ func _pig_home(kit: MeshKit) -> void:
 		kit.leaf(apple + Vector3(0, 0.08, 0), Vector3(0.05, 0.05, 0.02), 0.04, Color("#4d8f35"))
 
 
+## A red shelter with straw, and baskets full of fleece beside it.
+func _sheep_home(kit: MeshKit) -> void:
+	var at := Vector3(PENS["sheep"].end.x - 2.0, 0, PENS["sheep"].position.y + 1.05)
+	var red := Color("#a83a2e", MeshKit.WOODEN)
+	for i in 8:
+		kit.box(at + Vector3(0, 0.16 + i * 0.18, -0.7), Vector3(2.9, 0.17, 0.08), red.darkened(0.06 * (i % 3)))
+	for side: float in [-1.42, 1.42]:
+		for i in 6:
+			kit.box(at + Vector3(side, 0.16 + i * 0.18, 0), Vector3(0.08, 0.17, 1.4), red.darkened(0.06 * (i % 2)))
+		kit.box(at + Vector3(side, 0.82, 0.72), Vector3(0.18, 1.64, 0.18), TRIM)
+		kit.box(at + Vector3(side * 0.86, 1.45, 0.72), Vector3(0.08, 0.5, 0.1), TRIM, Vector3(0, 0, 0.75 * signf(side)))
+	kit.box(at + Vector3(0, 0.03, 0), Vector3(2.8, 0.06, 1.5), Color("#d8b45c", MeshKit.BARK))
+	for i in 34:
+		kit.leaf(at + Vector3(-1.3 + fposmod(i * 0.618, 1.0) * 2.6, 0.06, -0.5 + fposmod(i * 0.37, 1.0) * 1.2), Vector3(cos(i * 2.4) * 0.2, 0.05, sin(i * 2.4) * 0.14), 0.045, Color("#f0cd66").darkened(0.08 * (i % 3)))
+	kit.roof(at + Vector3(0, 1.62, 0), 1.8, 0.66, 3.3, Color("#6d7480"), TRIM, PI / 2.0)
+	# Its sign: a woolly sheep of balls.
+	var plate := at + Vector3(0, 1.52, 0.86)
+	kit.ball(plate, Vector3(0.62, 0.5, 0.08), Color("#6fae5a"), 18)
+	for i in 6:
+		kit.ball(plate + Vector3(cos(i * 1.05) * 0.1, sin(i * 1.05) * 0.065, 0.05), Vector3(0.14, 0.13, 0.06), Color("#fff8ea"), 8)
+	kit.ball(plate + Vector3(0.18, 0.03, 0.075), Vector3(0.11, 0.13, 0.05), Color("#54423b"), 8)
+	for basket: Array in [[-2.35, 0.15, 0.36], [-3.15, -0.1, 0.42], [-2.75, 0.75, 0.32]]:
+		var spot := at + Vector3(basket[0], 0, basket[1])
+		var size: float = basket[2]
+		kit.tube(spot + Vector3(0, size * 0.55, 0), size * 0.82, size, size * 1.1, Color("#b98548", MeshKit.BARK), Vector3.ZERO, 16)
+		for y: float in [0.25, 0.65, 1.08]:
+			kit.ring(spot + Vector3(0, size * y, 0), size * (0.84 + 0.15 * y), 0.025, Color("#d9ab6a"), Vector3.ZERO, 16)
+		for i in 7:
+			var turn := i * 2.4
+			kit.ball(spot + Vector3(cos(turn) * size * 0.5, size * 1.15 + size * 0.28 * (1.0 if i == 6 else 0.0), sin(turn) * size * 0.5) * Vector3(1, 1, 1), Vector3.ONE * size * 0.72, Color("#fbf5e8", MeshKit.FUR), 10)
+
+
+## A hutch on legs, a carrot patch, and a log to hop through.
+func _bunny_home(kit: MeshKit) -> void:
+	var at := Vector3(PENS["bunny"].end.x - 2.1, 0, PENS["bunny"].position.y + 1.0)
+	var blue := Color("#5f9fb0", MeshKit.WOODEN)
+	for x: float in [-1.3, 1.3]:
+		for z: float in [-0.45, 0.45]:
+			kit.box(at + Vector3(x, 0.55, z), Vector3(0.13, 1.1, 0.13), TRIM)
+	kit.box(at + Vector3(0, 0.45, 0), Vector3(2.7, 0.1, 1.05), WOOD)
+	kit.box(at + Vector3(0, 0.85, -0.12), Vector3(2.55, 0.75, 0.7), Color("#5a3d28"))
+	# Left a room with a round door, right a run behind wire.
+	for i in 4:
+		kit.box(at + Vector3(-0.72, 0.57 + i * 0.185, 0.42), Vector3(1.06, 0.18, 0.07), blue.darkened(0.06 * (i % 2)))
+	kit.tube(at + Vector3(-0.72, 0.79, 0.45), 0.25, 0.25, 0.06, Color("#3a261a"), Vector3(PI / 2.0, 0, 0), 20)
+	kit.ring(at + Vector3(-0.72, 0.79, 0.48), 0.26, 0.03, TRIM, Vector3(PI / 2.0, 0, 0), 20)
+	kit.box(at + Vector3(0.55, 0.53, 0.3), Vector3(1.4, 0.07, 0.3), Color("#e0b647", MeshKit.BARK))
+	for i in 9:
+		kit.box(at + Vector3(-0.12 + i * 0.168, 0.85, 0.44), Vector3(0.014, 0.72, 0.014), Color("#c9ced2"))
+	for i in 4:
+		kit.box(at + Vector3(0.55, 0.6 + i * 0.17, 0.44), Vector3(1.4, 0.014, 0.014), Color("#c9ced2"))
+	for y: float in [0.5, 1.22]:
+		kit.box(at + Vector3(0, y, 0.45), Vector3(2.7, 0.08, 0.09), TRIM)
+	kit.box(at + Vector3(-0.17, 0.85, 0.45), Vector3(0.09, 0.75, 0.09), TRIM)
+	kit.box(at + Vector3(-0.72, 0.25, 0.9), Vector3(0.44, 0.05, 1.0), WOOD, Vector3(0.48, 0, 0))
+	for i in 5:
+		kit.box(at + Vector3(-0.72, 0.1 + i * 0.09, 1.25 - i * 0.17), Vector3(0.44, 0.04, 0.05), WOOD.lightened(0.25), Vector3(0.48, 0, 0))
+	kit.roof(at + Vector3(0, 1.24, 0), 1.5, 0.5, 3.0, Color("#d9744a"), TRIM, PI / 2.0)
+	_flower_box(kit, at + Vector3(0.55, 0.42, 0.58), 1.1)
+	# Carrots of their own, a few already pulled out.
+	var bed := Vector3(PENS["bunny"].position.x + 2.0, 0, PENS["bunny"].position.y + 1.0)
+	kit.box(bed + Vector3(0, 0.1, 0), Vector3(2.3, 0.2, 1.1), WOOD.darkened(0.1))
+	kit.box(bed + Vector3(0, 0.16, 0), Vector3(2.14, 0.14, 0.94), Color("#6d4428", MeshKit.SCUFFED))
+	for i in 12:
+		var spot := bed + Vector3(-0.88 + (i % 6) * 0.35, 0.23, -0.22 + (i / 6) * 0.44)
+		kit.ball(spot, Vector3(0.12, 0.07, 0.12), Color("#f28a2c"), 9)
+		for k in 5:
+			var turn := k * 1.257 + i
+			kit.leaf(spot, Vector3(cos(turn) * 0.1, 0.24 + 0.05 * (k % 2), sin(turn) * 0.1), 0.06, Color("#5da43c").lightened(0.1 * (k % 2)))
+	for i in 3:
+		var spot := bed + Vector3(-0.3 + i * 0.42, 0.06, 0.78 + 0.06 * (i % 2))
+		kit.tube(spot, 0.008, 0.055, 0.26, Color("#f28a2c"), Vector3(PI / 2.0, 0.6 + i * 0.7, 0), 10)
+	var log := Vector3(PENS["bunny"].position.x + 4.5, 0.24, PENS["bunny"].position.y + 3.6)
+	kit.tube(log, 0.32, 0.3, 1.5, Color(DARK_WOOD.lightened(0.1), MeshKit.BARK), Vector3(0, 0.35, PI / 2.0), 18)
+	var along := Basis(Vector3.UP, 0.35).x
+	for side: float in [-1.0, 1.0]:
+		kit.tube(log + along * side * 0.752, 0.25, 0.25, 0.012, Color("#33221a"), Vector3(0, 0.35, PI / 2.0), 18)
+		kit.ring(log + along * side * 0.752, 0.275, 0.03, Color("#dcb582"), Vector3(0, 0.35, PI / 2.0), 18)
+	for i in 7:  # moss
+		kit.ball(log + along * (-0.55 + i * 0.18) + Vector3(0, 0.28, 0.05 * (i % 3 - 1)), Vector3(0.24, 0.09, 0.2), Color("#6da048").lightened(0.06 * (i % 2)), 7)
+
+
+## A stable with two half doors, hay, and a pole to jump over.
+func _stable(kit: MeshKit) -> void:
+	var at := Vector3(PENS["horse"].end.x - 2.3, 0, PENS["horse"].position.y + 0.95)
+	kit.box(at + Vector3(0, 0.95, -0.1), Vector3(3.5, 1.9, 1.1), Color("#3d2a1e"))
+	for i in 15:
+		var x := -1.72 + i * 0.246
+		var high := absf(absf(x) - 0.82) < 0.46
+		kit.box(at + Vector3(x, 1.76 if high else 0.95, 0.5), Vector3(0.235, 0.3 if high else 1.9, 0.09), Color("#c08a4e", MeshKit.WOODEN).darkened(0.07 * (i % 3)))
+	for side: float in [-1.0, 1.0]:
+		for i in 8:
+			kit.box(at + Vector3(side * 1.77, 0.13 + i * 0.235, -0.08), Vector3(0.09, 0.22, 1.2), Color("#c08a4e", MeshKit.WOODEN).darkened(0.07 * (i % 2)))
+		var door := at + Vector3(side * 0.82, 0, 0.56)
+		kit.box(door + Vector3(0, 0.45, 0), Vector3(0.94, 0.86, 0.08), Color("#3f7f6a", MeshKit.WOODEN))
+		for y: float in [0.07, 0.84]:
+			kit.box(door + Vector3(0, y, 0.05), Vector3(0.96, 0.1, 0.05), TRIM)
+		for x: float in [-0.44, 0.44]:
+			kit.box(door + Vector3(x, 0.45, 0.05), Vector3(0.09, 0.86, 0.05), TRIM)
+		kit.box(door + Vector3(0, 0.45, 0.05), Vector3(1.08, 0.08, 0.045), TRIM, Vector3(0, 0, side * 0.72))
+		for i in 10:  # hay looks out over the door
+			kit.leaf(door + Vector3(-0.36 + i * 0.08, 0.86, -0.02), Vector3(0.05 * (i % 3 - 1), 0.13, 0.08), 0.05, Color("#f0cd66").darkened(0.08 * (i % 2)))
+		# A horseshoe above each door.
+		for i in 9:
+			var turn := PI * 1.5 + (i - 4) * 0.56
+			kit.ball(door + Vector3(cos(turn) * 0.12, 1.76 + sin(turn) * 0.13, 0.02), Vector3(0.06, 0.06, 0.04), Color("#e2b53e"), 7)
+	kit.roof(at + Vector3(0, 1.92, -0.05), 1.9, 0.72, 3.9, Color("#8a4b32"), TRIM, PI / 2.0)
+	for bale: Array in [[-2.6, 0.27, 0.1, 0.1], [-2.55, 0.8, 0.05, -0.15], [-3.6, 0.27, 0.3, -0.2]]:
+		var spot := at + Vector3(bale[0], bale[1], bale[2])
+		var turn := Vector3(0, bale[3], 0)
+		kit.box(spot, Vector3(0.95, 0.52, 0.6), Color("#e0b647", MeshKit.BARK), turn)
+		for x: float in [-0.24, 0.24]:
+			kit.box(spot + Basis(Vector3.UP, bale[3]) * Vector3(x, 0, 0), Vector3(0.045, 0.54, 0.62), Color("#a8532e"), turn)
+		for i in 12:
+			kit.leaf(spot + Vector3(-0.4 + i * 0.07, 0.25, 0.22 - 0.1 * (i % 3)), Vector3(0.09 * (i % 3 - 1), 0.08, 0.1), 0.045, Color("#f0cd66"))
+	# The jump, in red and white.
+	var jump := Vector3(PENS["horse"].position.x + 3.9, 0, PENS["horse"].position.y + 4.1)
+	for side: float in [-1.0, 1.0]:
+		kit.box(jump + Vector3(side * 0.95, 0.42, 0), Vector3(0.14, 0.84, 0.14), TRIM)
+		kit.box(jump + Vector3(side * 0.95, 0.05, 0), Vector3(0.18, 0.1, 0.7), TRIM)
+		kit.ball(jump + Vector3(side * 0.95, 0.89, 0), Vector3.ONE * 0.17, Color("#e2574c"), 9)
+	for y: float in [0.28, 0.55]:
+		for i in 7:
+			kit.tube(jump + Vector3(-0.8 + i * 0.266, y, 0.09), 0.045, 0.045, 0.266, Color("#d9402f") if i % 2 else Color("#fff8ec"), Vector3(0, 0, PI / 2.0), 10)
+
+
 func _plants(house: Rect2i) -> void:
 	var greens: Array[Vector3] = []
 	var pines: Array[Vector3] = []
@@ -913,8 +1044,8 @@ func _plants(house: Rect2i) -> void:
 	for tile: Vector2i in planted[0]:
 		greens.append(Vector3(tile.x + 0.5, 0, tile.y + 0.5))
 	# Woods outside the fence, leaving the road clear.
-	for i in 1220 + _more * 21:
-		var at := Vector2(_random.randf_range(-22, 63), _random.randf_range(-20, 38 + _more))
+	for i in 1380 + _more * 24:
+		var at := Vector2(_random.randf_range(-22, 75), _random.randf_range(-20, 38 + _more))
 		if yard.grow(1.6).has_point(at) or (at.x > -19.0 and at.x < -10.5 and at.y < 22.0) or absf(at.y - 30.0 - _more) < 2.4 or (absf(at.x - 10.0) < 3.0 and at.y > 20.0):
 			continue
 		var spot := Vector3(at.x, 0, at.y)
@@ -925,7 +1056,7 @@ func _plants(house: Rect2i) -> void:
 				break
 		if free:
 			(pines if _random.randf() < 0.25 else greens).append(spot)
-	for i in 40:
+	for i in 48:
 		bushes.append(Vector3(yard.position.x + 0.8 + i * 1.45, 0, yard.position.y + 0.7))
 	for i in 78 + _more * 2:
 		var side := i % 3
@@ -967,17 +1098,17 @@ func _plants(house: Rect2i) -> void:
 	_stands_at(pines, 1.3)
 	_stands_at(bushes, 1.0)
 	var low: Array = [[], [], [], []]
-	var covered: Array = SOLID.values() + [PENS["chicken"], PENS["pig"], house, Rect2i(43, -1, 5, 5), Rect2i(41, -3, 8, 2), Rect2i(41, 5, 8, 2)]
-	for i in 1380 + _more * 38:
-		var spot := Vector3(_random.randf_range(-8.5, 49.5), 0, _random.randf_range(-6.5, 25.5 + _more))
-		var on_path := absf(spot.z - 5.6) < 1.2 or absf(spot.z - 21.4 - _more) < 1.2 or absf(spot.x + 1.4) < 1.2 or absf(spot.x - 21.6) < 1.2 or (absf(spot.x - 39.6) < 1.2 and spot.z < 17.5) or (absf(spot.z - 6.3) < 1.0 and spot.x > 26.0 and spot.x < 40.0)
+	var covered: Array = SOLID.values() + [PENS["chicken"], PENS["pig"], house, Rect2i(43, -1, 5, 5), Rect2i(41, -3, 8, 2), Rect2i(41, 5, 8, 2), Rect2i(52, -3, 9, 2), Rect2i(52, 5, 9, 2), Rect2i(52, 13, 9, 2)]
+	for i in 1650 + _more * 46:
+		var spot := Vector3(_random.randf_range(-8.5, 61.5), 0, _random.randf_range(-6.5, 25.5 + _more))
+		var on_path := absf(spot.z - 5.6) < 1.2 or absf(spot.z - 21.4 - _more) < 1.2 or absf(spot.x + 1.4) < 1.2 or absf(spot.x - 21.6) < 1.2 or ((absf(spot.x - 39.6) < 1.2 or absf(spot.x - 50.6) < 1.2) and spot.z < 17.5) or (absf(spot.z - 12.5) < 0.9 and spot.x > 39.0 and spot.x < 51.0) or (absf(spot.z - 6.3) < 1.0 and spot.x > 26.0 and spot.x < 40.0)
 		var tile := Vector2i(floori(spot.x), floori(spot.z))
 		if on_path or covered.any(func(rect: Rect2i) -> bool: return rect.has_point(tile)):
 			continue
 		var in_field := Rect2(0, 0, 20, FIRST_ROWS + _more).has_point(Vector2(spot.x, spot.z))
 		low[3 if in_field and i % 18 in [1, 2] else mini(3, i % 18)].append(spot)
 	_low_plants(low)
-	var places: Array[Vector3] = [Vector3(1, 0, 6), Vector3(7, 0, 6), Vector3(-5, 0, 11), Vector3(-5, 0, 14), Vector3(-7, 0, 19), Vector3(11, 0, 0), Vector3(20, 0, 2), Vector3(28, 0, 16), Vector3(35, 0, 9), Vector3(42, 0, 10), Vector3(44, 0, 21)]
+	var places: Array[Vector3] = [Vector3(1, 0, 6), Vector3(7, 0, 6), Vector3(-5, 0, 11), Vector3(-5, 0, 14), Vector3(-7, 0, 19), Vector3(11, 0, 0), Vector3(20, 0, 2), Vector3(28, 0, 16), Vector3(35, 0, 9), Vector3(42, 0, 10), Vector3(44, 0, 21), Vector3(50, 0, 9), Vector3(54, 0, 7)]
 	for z in range(23, 25 + _more, 5):
 		places.append_array([Vector3(5, 0, z), Vector3(18, 0, z), Vector3(-5, 0, z), Vector3(28, 0, z)])
 	_flutter(places)

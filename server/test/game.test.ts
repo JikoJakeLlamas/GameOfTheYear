@@ -415,6 +415,30 @@ test('new crops and animals: rice, duck, goat and pig', () => {
   assert.equal(act('sell', { item: 'truffle', qty: 1 }).result.coins, 64);
 });
 
+test('the newest crops and animals: kalabasa, sheep, rabbit and horse', () => {
+  const { act, game, clock } = setup();
+  game.db.exec('UPDATE players SET coins = 5000');
+  const crops = ['onion', 'potato', 'wheat', 'sunflower', 'kalabasa'];
+  crops.forEach((crop, x) => {
+    act('buy', { item: `${crop}_seed`, qty: 1 });
+    act('plant', { x, y: 8, crop });
+  });
+  act('buy', { item: 'feed', qty: 13 });
+  for (const kind of ['sheep', 'bunny', 'horse']) act('buy_animal', { kind });
+  for (let i = 0; i < 3; i++) act('buy_animal', { kind: 'sheep' });
+  assert.throws(() => act('buy_animal', { kind: 'sheep' }), code('pen_full'));
+  clock.t += 5 * 3_600_000;
+  assert.throws(() => act('harvest', { x: 4, y: 8 }), code('not_ready'));
+  clock.t += 3_600_000;
+  crops.forEach((crop, x) => assert.equal(act('harvest', { x, y: 8 }).state.inventory[crop], catalog.crops[crop]!.yield));
+  for (const kind of ['horse', 'bunny', 'sheep']) act('feed', { kind });
+  clock.t += 7_200_000;
+  for (const [kind, item] of [['sheep', 'wool'], ['bunny', 'angora'], ['horse', 'horseshoe']]) assert.equal(act('collect', { kind }).state.inventory[item!], 1);
+  // Something that takes six hours to grow can still be cooked into something better.
+  act('buy_recipe', { item: 'kalabasa_pie' });
+  assert.ok(catalog.items.kalabasa_pie!.sellPrice! > catalog.items.kalabasa!.sellPrice! + 2 * catalog.items.wheat!.sellPrice! + 2 * catalog.items.egg!.sellPrice!);
+});
+
 test('sick animals: never for newcomers or the llama, one at a time, and three ways to get well', () => {
   const { act, game, id, clock } = setup();
   const HOUR = 3_600_000;

@@ -848,7 +848,7 @@ func _crop_rows(panel: VBoxContainer) -> void:
 		var seed_item: String = _catalog["crops"][crop]["seed"]
 		var produce: String = _catalog["crops"][crop]["produce"]
 		var minutes := int(_catalog["crops"][crop]["growSeconds"]) / 60
-		var row := _row(box, crop, "%s\nGrows in %s" % [_catalog["crops"][crop]["name"], "%d min" % minutes if minutes < 60 else "%d h" % (minutes / 60)])
+		var row := _row(box, crop, "%s\nGrows in %s" % [_catalog["crops"][crop]["name"], "%d min" % minutes if minutes < 60 else "%s h" % String.num(minutes / 60.0, 1).trim_suffix(".0")])
 		var price := int(_catalog["items"][seed_item]["buyPrice"])
 		_trade_buttons(row, "Seed: %d coins\nYou have %d" % [price, owned(seed_item)], "buy", seed_item, [["1", 1], ["5", 5]], int(_state["coins"]) / price)
 		_sell_buttons(row, produce)
@@ -928,7 +928,7 @@ func stop_building() -> void:
 
 
 func _show_building(on: bool) -> void:
-	_build_bar.visible = on
+	(_build_bar.get_parent() as Control).visible = on
 	_show_buttons()
 	_draw_hotbar()
 	_draw_build_bar()
@@ -2888,7 +2888,7 @@ func open_craft_shop() -> void:
 		buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		buy.disabled = _knows(item) or int(_state["coins"]) < cost
 		card.add_child(buy)
-	box.add_child(grid)
+	_scrolled(box, grid, "CraftShop", 336.0)
 	box.add_child(_centered_line("Mang Tonyo: Learn a recipe once, then make it at home as often as you like."))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
@@ -3292,13 +3292,7 @@ func _build_controls() -> void:
 	joystick.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_play.add_child(joystick)
 
-	_hotbar = HBoxContainer.new()
-	_hotbar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 16)
-	_hotbar.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_hotbar.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_hotbar.add_theme_constant_override("separation", 8)
-	_hotbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_play.add_child(_hotbar)
+	_hotbar = _bar()
 
 	var actions := {
 		"shop": [Vector2(-114, -228), func() -> void: shop_pressed.emit()],
@@ -3345,7 +3339,7 @@ func _build_controls() -> void:
 		if id == "fish":
 			_fish_label = button.get_child(1)
 		_shown_in[button] = {"shop": ["farm", "town", "room"], "gather": ["forest"], "work": ["barangay"], "goal": ["barangay"], "help": ["visit"], "ride": ["farm", "town", "visit", "forest", "barangay"], "outside": ["room", "guest"], "arrange": ["room"], "town": ["farm", "visit", "forest", "barangay"], "greet": ["town", "barangay"], "farm": ["town"], "fish": ["town"], "heart": ["visit"], "photo": ["farm", "town", "visit", "forest", "barangay", "room", "guest"]}.get(id, ["farm"])
-	_shown_in[_hotbar] = ["farm"]
+	_shown_in[_hotbar.get_parent()] = ["farm"]
 	_show_buttons()
 	_arrange_bar = HBoxContainer.new()
 	_arrange_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 24)
@@ -3357,9 +3351,25 @@ func _build_controls() -> void:
 			["ArrangeAway", "Put away", arrange_pressed.emit.bind("away"), BROWN], ["ArrangeDone", "Done", arrange_pressed.emit.bind("done"), BROWN]]:
 		_arrange_bar.add_child(_button(choice[0], choice[1], choice[2], choice[3]))
 	_play.add_child(_arrange_bar)
-	_build_bar = _hotbar.duplicate()
-	_build_bar.visible = false
-	_play.add_child(_build_bar)
+	_build_bar = _bar()
+	(_build_bar.get_parent() as Control).visible = false
+
+
+## A row of tiles at the bottom. The finger slides it when there are more than fit.
+func _bar() -> HBoxContainer:
+	var slider := ScrollContainer.new()
+	slider.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	slider.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	slider.scroll_deadzone = 12
+	slider.mouse_filter = Control.MOUSE_FILTER_STOP  # a tap on a tile is not also a tap on the field behind it
+	slider.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 16)
+	slider.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	slider.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_play.add_child(slider)
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 8)
+	slider.add_child(bar)
+	return bar
 
 
 func _draw_hotbar() -> void:
@@ -3384,16 +3394,18 @@ func _draw_hotbar() -> void:
 	_fit_bar(_hotbar)
 
 
-## Between the joystick and the buttons. A bar full of kinds gets smaller tiles.
+## Between the joystick and the buttons. A bar full of kinds gets smaller tiles,
+## and at the smallest size half a tile at the end shows that there is more.
 func _fit_bar(bar: HBoxContainer) -> void:
-	var most := (HOTBAR_ROOM + 8.0) / bar.get_child_count() - 8.0
-	if most >= 84.0:
-		return
+	var count := bar.get_child_count()
+	var wide := clampf((HOTBAR_ROOM + 8.0) / count - 8.0, 72.0, 84.0)
+	(bar.get_parent() as Control).custom_minimum_size = Vector2(minf((wide + 8.0) * count - 8.0, HOTBAR_ROOM), 84)
 	for tile: Button in bar.get_children():
-		tile.custom_minimum_size = Vector2(most, 84)
+		tile.mouse_filter = Control.MOUSE_FILTER_PASS
+		tile.custom_minimum_size = Vector2(wide, 84)
 		if tile.name != "Build_done":
-			(tile.get_child(0) as Control).position.x = (most - 60.0) / 2.0
-			(tile.get_child(1) as Control).offset_right = -5
+			(tile.get_child(0) as Control).position.x = (wide - 60.0) / 2.0
+			(tile.get_child(1) as Control).offset_right = -9 if wide > 80.0 else -5
 
 
 func _draw_fertilizer() -> void:

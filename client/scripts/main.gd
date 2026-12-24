@@ -1665,7 +1665,7 @@ func _use_tile(tile: Vector2i) -> void:
 		if left > 0 and hud.fertilizing:
 			perform("fertilize", where)
 		elif left > 0:
-			hud.toast("%s ready in %d:%02d" % [catalog["crops"][planting["crop"]]["name"], left / 60, left % 60])
+			hud.toast("%s ready in %s" % [catalog["crops"][planting["crop"]]["name"], hud.duration(left * 1000.0)])
 		else:
 			perform("harvest", where)
 	elif not hud.seed_crop.is_empty() and farm.is_field(tile):

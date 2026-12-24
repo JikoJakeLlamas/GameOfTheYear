@@ -12,8 +12,10 @@ static func stages(crop: String) -> Array[ArrayMesh]:
 		var kit := MeshKit.new()
 		_soil(kit)
 		var spots: Array[Vector2] = [Vector2(-0.23, -0.24), Vector2(-0.23, 0.24), Vector2(0.23, -0.24), Vector2(0.23, 0.24)]
-		if crop == "watermelon":
+		if crop in ["watermelon", "kalabasa"]:
 			spots = [Vector2.ZERO]  # it needs the whole tile
+		elif crop == "sunflower":
+			spots = [Vector2(-0.22, -0.16), Vector2(0.22, 0.16)]
 		for spot in spots:
 			var first := kit.size_now()
 			_plant(kit, crop, stage, Vector3(spot.x, 0.14, spot.y))
@@ -189,6 +191,113 @@ static func _plant(kit: MeshKit, crop: String, stage: int, at: Vector3) -> void:
 				_melon(kit, at + Vector3(0.06, 0.05, 0.1), 0.11, 0.4)
 				for i in 3:
 					_flower(kit, at + Vector3(cos(i * 2.2 + 2.0) * 0.2, 0.11, sin(i * 2.2 + 2.0) * 0.2), 0.05, Color("#ffd83c"))
+		"onion":
+			for i in 9:
+				var angle := spin + i * 2.4
+				var lean := (0.05 + 0.02 * (i % 4)) * grown
+				var tall := (0.3 + 0.05 * (i % 3)) * grown
+				var tone := Color("#4f9a4a") if i % 3 else Color("#7dbb58")
+				var bend := at + Vector3(cos(angle) * lean, tall, sin(angle) * lean)
+				kit.leaf(at + Vector3(0, 0.04, 0), bend - at, 0.042, tone)
+				if ripe:  # the tips hang over and turn yellow
+					kit.leaf(bend, Vector3(cos(angle) * 0.13, -0.05, sin(angle) * 0.13), 0.036, tone.lerp(Color("#d8c04e"), 0.55))
+			if ripe:
+				kit.ball(at + Vector3(0, 0.055, 0.02), Vector3(0.2, 0.165, 0.2), Color("#a3355f"), 11)
+				for i in 6:  # papery skin
+					var angle := TAU * i / 6.0
+					kit.ball(at + Vector3(cos(angle) * 0.045, 0.057, 0.02 + sin(angle) * 0.045), Vector3(0.105, 0.155, 0.105), Color("#b84a74") if i % 2 else Color("#93294f"), 7)
+				kit.tube(at + Vector3(0, 0.15, 0.02), 0.05, 0.024, 0.07, Color("#dcc7a0"), Vector3.ZERO, 8)
+				kit.ball(at + Vector3(-0.04, 0.1, 0.095), Vector3(0.035, 0.05, 0.018), Color("#f0b9cd"), 4)  # shine
+			else:
+				kit.ball(at + Vector3(0, 0.025, 0), Vector3(0.09, 0.08, 0.09), Color("#e6d9b8"), 7)
+		"potato":
+			kit.ball(at + Vector3(0, 0.13, 0) * grown, Vector3(0.24, 0.24, 0.24) * grown, LEAF.darkened(0.28), 6)
+			for i in 11:
+				var angle := spin + i * 2.4
+				var out := Vector3(cos(angle), 0, sin(angle))
+				var root := at + (out * 0.05 + Vector3(0, 0.07 + 0.021 * i, 0)) * grown
+				var tone := Color("#3f8a38") if i % 3 else Color("#62a948")
+				kit.leaf(root, (out * (0.19 - 0.008 * i) + Vector3(0, 0.05, 0)) * grown, 0.11 * grown, tone)
+				for turn: float in [-0.9, 0.9] if i % 3 else []:  # leaflets along the stalk
+					kit.leaf(root + out * 0.06 * grown, (out.rotated(Vector3.UP, turn) * 0.11 + Vector3(0, 0.035, 0)) * grown, 0.075 * grown, tone.lightened(0.06))
+			if ripe:
+				for i in 4:
+					var angle := spin + i * 1.57 + 0.6
+					var spud := at + Vector3(cos(angle) * 0.15, 0.012 + 0.012 * (i % 2), sin(angle) * 0.14)
+					kit.ball(spud, Vector3(0.15, 0.095, 0.11), Color("#d6a765") if i % 2 else Color("#c79352"), 9, Vector3(0, angle, 0.1))
+					for k in 3:  # eyes
+						kit.ball(spud + Vector3(-0.035 + k * 0.034, 0.042 - 0.006 * k, 0.012 * (k - 1)), Vector3(0.016, 0.009, 0.012), Color("#8f6433"), 4)
+			else:
+				for i in 3:
+					_flower(kit, at + Vector3(cos(i * 2.1 + spin) * 0.08, 0.24 + 0.015 * i, sin(i * 2.1 + spin) * 0.08), 0.045, Color("#e9dcf6"))
+		"wheat":
+			var green := Color("#8dba48")
+			var straw := Color("#dcae4a") if ripe else green
+			for i in 11:
+				var angle := spin + i * 2.4
+				var out := Vector3(cos(angle), 0, sin(angle))
+				var root := at + out * 0.085 * sqrt(i / 11.0)
+				var tall := (0.42 + 0.09 * fposmod(i * 0.618, 1.0)) * (1.0 if ripe else 0.78)
+				var top := root + out * 0.055 + Vector3(0, tall, 0)
+				kit.leaf(root, top - root, 0.022, straw.darkened(0.08 * (i % 3)))
+				if i % 3 == 0:
+					kit.leaf(root + (top - root) * 0.3, out * 0.12 + Vector3(0, 0.08, 0), 0.032, straw.lerp(green, 0.45))
+				if i % 2 == 0 or ripe:
+					# An ear stands up straight, with grains on both sides and long hairs.
+					var gold := Color("#efc65e") if ripe else Color("#a8cc62")
+					kit.tube(top + Vector3(0, 0.07, 0), 0.026, 0.011, 0.15, gold.darkened(0.1), Vector3.ZERO, 5)
+					for k in 4:  # grains
+						kit.leaf(top + Vector3(0, 0.01 + k * 0.032, 0), Vector3(0.04 if k % 2 else -0.04, 0.05, 0.018), 0.04, gold.lightened(0.12 * (k % 2)))
+					for side: float in [-1.0, 1.0]:
+						kit.leaf(top + Vector3(0, 0.08, 0), Vector3(side * 0.045, 0.12, 0.01), 0.011, gold.lightened(0.15))
+		"sunflower":
+			var tall := 0.8 * grown
+			kit.tube(at + Vector3(0, tall / 2.0, 0), 0.026, 0.019, tall, Color("#6ea23f"), Vector3.ZERO, 6)
+			for i in 7:
+				var angle := spin + i * 2.4
+				var root := at + Vector3(0, tall * (0.14 + 0.1 * i), 0)
+				var bend := Vector3(cos(angle) * 0.14, 0.05, sin(angle) * 0.14) * (0.65 + 0.35 * grown)
+				var tone := Color("#4a9438") if i % 2 else Color("#69b048")
+				kit.leaf(root, bend, 0.05, tone)
+				kit.leaf(root + bend * 0.55, Vector3(bend.x * 0.9, -0.045, bend.z * 0.9), 0.15 * (0.65 + 0.35 * grown), tone)
+			# Its face looks up at the sun, and at the player.
+			var face := Basis(Vector3.RIGHT, 0.95) * Basis(Vector3.UP, spin)
+			var head := at + Vector3(0, tall + 0.02, 0.03)
+			if ripe:
+				for ring in 2:
+					for i in 14:
+						var angle := TAU * (i + 0.5 * ring) / 14.0
+						var out := face * Vector3(cos(angle), 0.12 + 0.12 * ring, sin(angle))
+						kit.leaf(head + out * 0.075, out * (0.135 - 0.02 * ring), 0.062, Color("#ffc21f") if ring else Color("#f5a516"))
+				kit.tube(head + face * Vector3(0, 0.012, 0), 0.085, 0.095, 0.03, Color("#6b3d1d"), Vector3(0.95, 0, 0), 14)
+				for i in 16:
+					kit.ball(head + face * Vector3(cos(i * 2.4) * 0.021 * sqrt(i), 0.03, sin(i * 2.4) * 0.021 * sqrt(i)), Vector3.ONE * 0.024, Color("#3f2413") if i % 3 else Color("#a86a2a"), 4)
+			else:  # a bud
+				kit.ball(head, Vector3(0.12, 0.13, 0.12), Color("#7cb84a"), 8)
+				for i in 8:
+					var out := face * Vector3(cos(i * 0.785), 0.9, sin(i * 0.785))
+					kit.leaf(head + out * 0.03, out * 0.09, 0.045, Color("#8fc957") if i % 2 else Color("#f2c53a"))
+		"kalabasa":
+			for arm in 5:
+				var angle := arm * TAU / 5.0 + 0.2
+				var out := Vector3(cos(angle), 0, sin(angle))
+				var side := out.cross(Vector3.UP)
+				kit.leaf(at + Vector3(0, 0.02, 0), out * 0.32 * (0.7 + 0.3 * grown), 0.026, Color("#8cc04e"))
+				for k in 3:
+					var root := at + out * (0.13 + 0.09 * k) + side * 0.05 * (1.0 if k % 2 else -1.0) + Vector3(0, 0.1 + 0.02 * k, 0)
+					var tone := Color("#4a8f3c") if (arm + k) % 2 else Color("#66a94a")
+					kit.leaf(at + out * (0.1 + 0.08 * k), root - at - out * (0.1 + 0.08 * k), 0.014, Color("#8cc04e"))
+					for lobe in 5:  # round leaves
+						var way := out.rotated(Vector3.UP, (lobe - 2) * 1.05)
+						kit.leaf(root, way * 0.095 + Vector3(0, 0.022, 0), 0.105, tone.lightened(0.04 * (lobe % 2)))
+			if ripe:
+				_kalabasa(kit, at + Vector3(-0.08, 0.1, 0.02), 0.36, 0.3)
+				_kalabasa(kit, at + Vector3(0.2, 0.06, 0.15), 0.22, -0.6)
+			else:
+				_kalabasa(kit, at + Vector3(0.05, 0.04, 0.1), 0.12, 0.4)
+				for i in 3:
+					var spot := at + Vector3(cos(i * 2.2 + 2.0) * 0.2, 0.15, sin(i * 2.2 + 2.0) * 0.2)
+					_flower(kit, spot, 0.075, Color("#ffae1f"))
 		_:
 			# A tomato plant tied to its stake.
 			kit.tube(at + Vector3(0, 0.3 * grown + 0.05, -0.02), 0.018, 0.018, 0.62 * grown + 0.1, Color("#c79a5c"), Vector3.ZERO, 5)
@@ -212,6 +321,18 @@ static func _flower(kit: MeshKit, at: Vector3, size: float, color: Color) -> voi
 	for i in 5:
 		kit.leaf(at, Vector3(cos(i * 1.257) * size, size * 0.3, sin(i * 1.257) * size), size * 0.8, color)
 	kit.ball(at + Vector3(0, size * 0.2, 0), Vector3.ONE * size * 0.5, Color("#ffcf3a"), 4)
+
+
+## Flat and round with deep ribs, still a little green around the stem.
+static func _kalabasa(kit: MeshKit, at: Vector3, size: float, yaw: float) -> void:
+	kit.ball(at, Vector3(size * 0.9, size * 0.6, size * 0.9), Color("#c9691c"), 12)
+	for i in 9:
+		var angle := TAU * i / 9.0 + yaw
+		var out := Vector3(cos(angle), 0, sin(angle))
+		kit.ball(at + out * size * 0.25, Vector3(size * 0.52, size * 0.64, size * 0.37), Color("#e88a2a") if i % 2 else Color("#f0a03c"), 10, Vector3(0, -angle, 0))
+		kit.ball(at + out * size * 0.17 + Vector3(0, size * 0.27, 0), Vector3(size * 0.24, size * 0.06, size * 0.13), Color("#8f9c3a"), 5, Vector3(0, -angle, 0))
+	kit.tube(at + Vector3(0, size * 0.35, 0), size * 0.09, size * 0.06, size * 0.2, Color("#77883a"), Vector3(0.25, yaw, 0.2), 7)
+	kit.ball(at + Vector3(-size * 0.2, size * 0.24, size * 0.28), Vector3(0.12, 0.05, 0.08) * size, Color("#ffd9a0"), 5)  # shine
 
 
 ## Light green with dark stripes from stem to end, lying a little on its side.

@@ -58,6 +58,12 @@ static func animal(look: String, growth: float, distance: float) -> void:
 			it._play(["quack_1", "quack_2"].pick_random(), volume, 0.08)
 		"goat", "kid":
 			it._play(["bleat_1", "bleat_2"].pick_random(), volume, 0.08, pitch)
+		"sheep", "lamb":
+			it._play(["baa_1", "baa_2"].pick_random(), volume, 0.07, pitch)
+		"bunny", "baby_bunny":
+			it._play(["purr_1", "purr_2"].pick_random(), volume - 2.0, 0.08, pitch)
+		"horse", "foal":
+			it._play(["neigh", "snort"].pick_random(), volume, 0.05, lerpf(1.35, 1.0, growth))
 		"dog":
 			it._play(["bark_1", "bark_2"].pick_random(), volume, 0.08, lerpf(1.4, 1.0, growth))
 		"cat":

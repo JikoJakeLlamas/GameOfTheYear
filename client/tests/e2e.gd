@@ -187,10 +187,10 @@ func run_camera() -> void:
 
 	touch(0, Vector2(500, 360), true)
 	touch(1, Vector2(700, 360), true)
-	var drag := InputEventScreenDrag.new()
-	drag.index = 1
-	drag.position = to_window(Vector2(740, 360))
-	Input.parse_input_event(drag)
+	var pinch := InputEventScreenDrag.new()
+	pinch.index = 1
+	pinch.position = to_window(Vector2(740, 360))
+	Input.parse_input_event(pinch)
 	await wait(0.2)
 	check(is_equal_approx(game.camera.zoom, 0.96), "pinch zooms by finger distance")
 	var stood := game.avatar.position
@@ -201,6 +201,8 @@ func run_camera() -> void:
 
 	var screen := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
 	for node in game.find_children("*", "Button", true, false):
+		if game.hud._hotbar.is_ancestor_of(node):
+			continue  # these slide
 		if not screen.encloses((node as Button).get_global_rect()):
 			check(false, "%s is on screen" % node.name)
 	var stick := game.hud.joystick.get_global_rect().get_center()
@@ -326,7 +328,7 @@ func _voices_heard() -> int:
 ## The crops and animals that came after the first ones.
 func run_pasture() -> void:
 	var screen := Rect2(0, 0, 1280, 720)
-	await call_test("coins?to=5000")
+	await call_test("coins?to=9000")
 	await game._connect_again()
 	var x := 6
 	for crop: String in game.catalog["crops"]:
@@ -336,32 +338,48 @@ func run_pasture() -> void:
 		x += 1
 	var bar: Control = game.hud._hotbar
 	var right: Control = find("Town")
-	check(bar.get_child_count() == 9 and bar.get_global_rect().position.x > 184 and bar.get_global_rect().end.x < right.get_global_rect().position.x, "nine seeds fit at the bottom")
+	var slider: ScrollContainer = bar.get_parent()
+	check(bar.get_child_count() == 14 and slider.get_global_rect().position.x > 184 and slider.get_global_rect().end.x < right.get_global_rect().position.x, "the seed bar stays between the joystick and the buttons")
+	await shot("139-seed-bar")
+	await drag(slider.get_global_rect().get_center() + Vector2(300, 0), Vector2(-600, 0))
+	check(slider.scroll_horizontal > 150 and game.hud.seed_crop.is_empty(), "a finger slides the seeds, and picks none on the way")
+	slider.scroll_horizontal = 9999
+	var planted: int = game.state["plantings"].size()
+	await wait(0.1)
+	await press(find("Seed_kalabasa"))
+	await until(func() -> bool: return game.hud.seed_crop == "kalabasa")
+	await wait(0.1)
+	check(slider.scroll_horizontal > 150 and slider.get_global_rect().encloses((find("Seed_kalabasa") as Control).get_global_rect()), "the bar stays where it was after a tap")
+	await press(find("Seed_kalabasa"))
+	await until(func() -> bool: return game.hud.seed_crop.is_empty())
+	check(game.state["plantings"].size() == planted and game.hud.owned("kalabasa_seed") == 3, "a tap on a seed plants nothing behind it")
 	for kind: String in game.catalog["trees"]:
 		await game.perform("buy", {"item": kind + "_sapling", "qty": 1})
 	await wait(0.2)
-	check(bar.get_child_count() == 13 and bar.get_global_rect().position.x > 184 and bar.get_global_rect().end.x < right.get_global_rect().position.x, "and four saplings next to them")
+	check(bar.get_child_count() == 18 and slider.get_global_rect().end.x < right.get_global_rect().position.x, "with four saplings too")
+	slider.scroll_horizontal = 0
 	await shot("140-all-seeds")
 	for tab: String in ["crops", "crafts", "animals"]:
 		game.hud.open_market(tab)
 		await wait(0.2)
 		check(screen.encloses(game.hud._modal.get_child(0).get_child(0).get_global_rect()), "the %s market fits the screen" % tab)
 		await shot("141-market-" + tab)
-	for kind: String in ["duck", "goat", "pig"]:
+	for kind: String in ["duck", "goat", "pig", "sheep", "bunny", "horse"]:
 		await see("buy_" + kind)
 		await press(find("buy_" + kind))
 		await until(func() -> bool: return game.state["animals"].any(func(a: Dictionary) -> bool: return a["kind"] == kind))
 	await see("buy_10_feed")
-	await press(find("buy_10_feed"))
-	await until(func() -> bool: return game.hud.owned("feed") >= 10)
+	for i in 3:
+		await press(find("buy_10_feed"))
+		await until(func() -> bool: return game.hud.owned("feed") >= 10 * (i + 1))
 	await shot("142-animals-bought")
 	await press(find("Close"))
 	for kind: String in Scenery.PENS:
 		check(not game.farm.path(game.farm.center(game.farm.arrival), Scenery.gate(kind)).is_empty(), "there is a way to the %s pen" % kind)
-	await skip(3_600_000)
+	await skip(7_200_000)
 	await game._connect_again()
 	await wait(0.3)
-	for kind: String in ["duck", "goat", "pig"]:
+	for kind: String in ["duck", "goat", "pig", "sheep", "bunny", "horse"]:
 		var animal: Critter = game.herd.get_children().filter(func(c: Critter) -> bool: return c.kind == kind)[0]
 		check(animal._look == kind and is_equal_approx(animal._body.scale.x, 1.0), "the %s grew up" % kind)
 		var pen: Rect2i = Scenery.PENS[kind]
@@ -377,10 +395,10 @@ func run_pasture() -> void:
 		await until(func() -> bool: return game.herd._catalog != null and game.state["animals"].any(func(a: Dictionary) -> bool: return a["kind"] == kind and a["readyAt"] != null))
 		await shot("144-panel-" + kind)
 		await press(find("Close"))
-	await skip(3_600_000)
+	await skip(7_200_000)
 	await game._connect_again()
 	await wait(1.1)
-	for kind: String in ["duck", "goat", "pig"]:
+	for kind: String in ["duck", "goat", "pig", "sheep", "bunny", "horse"]:
 		game.hud.open_animals(kind)
 		await wait(0.1)
 		await press(find("Collect"))
@@ -428,14 +446,21 @@ func run_pasture() -> void:
 	await wait(0.1)
 	var had := coins()
 	await press(find("VetVisit"))
-	await until(func() -> bool: return coins() == had - 2 * int(game.catalog["vet"]["visitPrice"]))
+	await until(func() -> bool: return coins() == had - 5 * int(game.catalog["vet"]["visitPrice"]))
 	check(not game.state["animals"].any(game.hud.is_sick), "the vet heals everyone else")
 	await press(find("Close"))
 	var heard := game.sounds.played
-	for pair: Array in [["duck", "quack"], ["goat", "bleat"], ["pig", "oink"]]:
+	for pair: Array in [["duck", "quack"], ["goat", "bleat"], ["pig", "oink"], ["sheep", "baa"], ["bunny", "purr"]]:
 		Sounds.it._animal_wait = 0.0
 		Sounds.animal(pair[0], 1.0, 3.0)
 		check(heard.get(pair[1] + "_1", 0) + heard.get(pair[1] + "_2", 0) > 0, "the %s has a voice" % pair[0])
+	await skip(21_600_000)
+	await game._connect_again()
+	await wait(0.6)
+	game.avatar.position = game.farm.center(Vector2i(13, 11))
+	game.camera.snap()
+	await wait(0.4)
+	await shot("150-all-ripe")
 	for crop: String in game.catalog["crops"]:
 		var at := Vector2i(6 + game.catalog["crops"].keys().find(crop), 8)
 		await game.perform("harvest", {"x": at.x, "y": at.y})
@@ -845,7 +870,7 @@ func run_build() -> void:
 	await wait(0.3)
 	await shot("50-decorate")
 	await press(find("Build_done"))
-	check(find("Harvest").visible and not game.hud._build_bar.visible and not game.farm._overlay.visible, "done brings the normal buttons back")
+	check(find("Harvest").visible and not game.hud._build_bar.is_visible_in_tree() and game.hud._hotbar.is_visible_in_tree() and not game.farm._overlay.visible, "done brings the normal buttons back")
 	await press(find("Seed_tomato"))
 	await tap_tile(Vector2i(11, 10))
 	await wait(1.0)
@@ -1030,15 +1055,7 @@ func run_trees() -> void:
 	check(screen.encloses(game.hud._modal.get_child(0).get_child(0).get_global_rect()), "the craft panel fits the screen")
 	var scroll: ScrollContainer = find("Scroll")
 	var from := (find("Make_1_cheese") as Button).get_global_rect().get_center()
-	touch(0, from, true)
-	for i in 12:
-		var drag := InputEventScreenDrag.new()
-		drag.position = to_window(from - Vector2(0, 14 * (i + 1)))
-		drag.relative = to_window(from - Vector2(0, 14)) - to_window(from)
-		Input.parse_input_event(drag)
-		await get_tree().process_frame
-	touch(0, from - Vector2(0, 168), false)
-	await wait(0.3)
+	await drag(from, Vector2(0, -168))
 	check(scroll.scroll_vertical > 80 and game.state["crafts"].is_empty(), "a finger scrolls the recipes")
 	scroll.scroll_vertical = 1000
 	await wait(0.2)
@@ -2405,11 +2422,29 @@ func press(target: Control) -> void:
 	if not is_instance_valid(target):
 		check(false, "the button is still there")
 		return
+	# Tiles of a long bar may lie beyond its end.
+	var slider := target.get_parent().get_parent() as ScrollContainer
+	if slider and slider.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_SHOW_NEVER:
+		slider.ensure_control_visible(target)
+		await get_tree().process_frame
 	await click(target.get_global_rect().get_center())
 
 
 func tap_tile(tile: Vector2i) -> void:
 	await click(game.camera.unproject_position(game.farm.center(tile)))
+
+
+## A finger that slides over the screen.
+func drag(from: Vector2, by: Vector2) -> void:
+	touch(0, from, true)
+	for i in 12:
+		var event := InputEventScreenDrag.new()
+		event.position = to_window(from + by * (i + 1) / 12.0)
+		event.relative = to_window(by / 12.0) - to_window(Vector2.ZERO)
+		Input.parse_input_event(event)
+		await get_tree().process_frame
+	touch(0, from + by, false)
+	await wait(0.3)
 
 
 func to_window(at: Vector2) -> Vector2:

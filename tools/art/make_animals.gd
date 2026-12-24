@@ -11,7 +11,7 @@ const PINK := Color("#f2a9a2")
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
-	for animal: String in args[0].split(",") if args.size() else ["llama", "cow", "carabao", "chicken", "chick", "duck", "duckling", "goat", "pig", "pond_duck", "mallard", "dogs", "cats", "deer", "rabbit"]:
+	for animal: String in args[0].split(",") if args.size() else ["llama", "cow", "carabao", "chicken", "chick", "duck", "duckling", "goat", "pig", "pond_duck", "mallard", "dogs", "cats", "deer", "rabbit", "sheep", "bunny", "horse"]:
 		call(animal)
 	quit()
 
@@ -824,6 +824,221 @@ func rabbit() -> void:
 		for i in 2:
 			kit.pipe(Vector3(side * 0.04, 0.335 - i * 0.008, 0.262), Vector3(side * 0.14, 0.345 - i * 0.025, 0.25), 0.0018, Color("#fffdf8"))
 	save(kit, "rabbit_head")
+
+
+# ---------------------------------------------------------------- sheep
+
+const FLEECE := Color("#f8f1e2")
+const FACE := Color("#54423b")
+
+
+func sheep() -> void:
+	var clay := Sculpt.new()
+	clay.cell = 0.036
+	clay.lump_size = 0.135
+	clay.lump_depth = 0.05
+	clay.ball(Vector3(0, 0.76, -0.06), Vector3(0.82, 0.74, 1.12), fur(FLEECE), 0.1, Vector3.ZERO, true)
+	clay.ball(Vector3(0, 0.82, 0.28), Vector3(0.68, 0.68, 0.52), fur(FLEECE), 0.12, Vector3.ZERO, true)
+	clay.ball(Vector3(0, 0.8, -0.4), Vector3(0.74, 0.68, 0.52), fur(FLEECE), 0.12, Vector3.ZERO, true)
+	for side: float in [-1.0, 1.0]:
+		clay.ball(Vector3(side * 0.19, 0.54, 0.28), Vector3(0.28, 0.34, 0.32), fur(FLEECE), 0.09, Vector3.ZERO, true)
+		clay.ball(Vector3(side * 0.2, 0.54, -0.36), Vector3(0.3, 0.36, 0.36), fur(FLEECE), 0.09, Vector3.ZERO, true)
+	clay.paint(Vector3(0, 0.42, -0.04), Vector3(0.7, 0.24, 1.0), fur(FLEECE.darkened(0.12)), 0.4)
+	save(clay.skin(), "sheep")
+
+	clay = Sculpt.new()
+	clay.cell = 0.024
+	clay.lump_size = 0.09
+	clay.lump_depth = 0.032
+	clay.limb(Vector3(0, 0.88, 0.36), Vector3(0, 1.06, 0.54), 0.23, 0.17, fur(FLEECE), 0.05, true)
+	clay.ball(Vector3(0, 1.1, 0.6), Vector3(0.3, 0.32, 0.32), fur(FACE), 0.05)
+	clay.limb(Vector3(0, 1.07, 0.68), Vector3(0, 0.98, 0.83), 0.115, 0.085, fur(FACE), 0.05)
+	clay.ball(Vector3(0, 1.255, 0.55), Vector3(0.34, 0.2, 0.3), fur(FLEECE), 0.03, Vector3(0.25, 0, 0), true)  # a woolly cap
+	clay.ball(Vector3(0, 1.225, 0.67), Vector3(0.2, 0.13, 0.14), fur(FLEECE), 0.03, Vector3(0.4, 0, 0), true)
+	for side: float in [-1.0, 1.0]:
+		clay.limb(Vector3(side * 0.13, 1.16, 0.55), Vector3(side * 0.26, 1.13, 0.55), 0.036, 0.056, fur(FACE), 0.03)
+		clay.limb(Vector3(side * 0.26, 1.13, 0.55), Vector3(side * 0.36, 1.05, 0.57), 0.054, 0.02, fur(FACE), 0.03)
+		clay.paint(Vector3(side * 0.28, 1.105, 0.605), Vector3(0.17, 0.09, 0.07), fur(Color("#c98f82")), 0.25)
+		clay.paint(Vector3(side * 0.036, 0.995, 0.91), Vector3(0.036, 0.028, 0.07), fur(Color("#231815")), 0.2)
+	clay.paint(Vector3(0, 0.945, 0.9), Vector3(0.12, 0.014, 0.1), fur(Color("#231815")), 0.4)
+	clay.paint(Vector3(0, 0.96, 0.86), Vector3(0.17, 0.09, 0.14), fur(FACE.lightened(0.16)), 0.4)
+	var kit := clay.skin()
+	for side: float in [-1.0, 1.0]:
+		kit.ball(Vector3(side * 0.118, 1.105, 0.7), Vector3(0.07, 0.1, 0.072), Color("#efe2cf"), 9)
+		eye(kit, Vector3(side * 0.124, 1.105, 0.712), 0.082, side)
+	var blue := Color("#3f7fae", MeshKit.CLOTH)
+	kit.tube(Vector3(0, 0.93, 0.46), 0.238, 0.222, 0.06, blue, Vector3(0.75, 0, 0), 18)
+	kit.ring(Vector3(0, 0.936, 0.466), 0.236, 0.009, Color("#f0c14b"), Vector3(0.75, 0, 0), 18)
+	kit.tube(Vector3(0, 0.75, 0.66), 0.062, 0.034, 0.09, Color("#eab93c"), Vector3.ZERO, 12)
+	kit.ball(Vector3(0, 0.7, 0.66), Vector3.ONE * 0.04, Color("#8f6417"), 6)
+	save(kit, "sheep_head")
+
+	clay = Sculpt.new()
+	clay.cell = 0.026
+	clay.lump_size = 0.08
+	clay.lump_depth = 0.025
+	clay.limb(Vector3(0, 0.88, -0.6), Vector3(0, 0.72, -0.7), 0.075, 0.06, fur(FLEECE), 0.03, true)
+	save(clay.skin(), "sheep_tail")
+
+	leg("sheep_leg", Vector3.ZERO, func(foot: Sculpt, _at: Vector3) -> void:
+		foot.cell = 0.024
+		foot.limb(Vector3(0, 0.46, 0), Vector3(0, 0.26, 0.01), 0.085, 0.06, fur(FACE), 0.04)
+		foot.ball(Vector3(0, 0.25, 0.012), Vector3(0.125, 0.12, 0.125), fur(FACE), 0.03)
+		foot.limb(Vector3(0, 0.25, 0.01), Vector3(0, 0.09, 0), 0.052, 0.05, fur(FACE), 0.03)
+		foot.ball(Vector3(0, 0.042, 0.018), Vector3(0.13, 0.1, 0.16), fur(Color("#2a1f1c")), 0.01)
+		foot.paint(Vector3(0, 0.04, 0.1), Vector3(0.016, 0.2, 0.1), fur(Color("#0f0b0a")), 0.3))
+
+
+# ---------------------------------------------------------------- angora rabbit
+
+## The rabbit of the farm is a ball of long wool, unlike the brown one in the forest.
+func bunny() -> void:
+	var white := fur(Color("#fbf5ec"))
+	var gray := fur(Color("#b9a79c"))
+	var clay := Sculpt.new()
+	clay.cell = 0.022
+	clay.lump_size = 0.075
+	clay.lump_depth = 0.03
+	clay.ball(Vector3(0, 0.29, -0.08), Vector3(0.52, 0.5, 0.6), white, 0.08, Vector3.ZERO, true)
+	clay.ball(Vector3(0, 0.27, 0.14), Vector3(0.42, 0.42, 0.36), white, 0.08, Vector3.ZERO, true)
+	for side: float in [-1.0, 1.0]:
+		clay.ball(Vector3(side * 0.18, 0.17, -0.16), Vector3(0.22, 0.3, 0.34), white, 0.05, Vector3.ZERO, true)
+		clay.limb(Vector3(side * 0.16, 0.045, -0.12), Vector3(side * 0.165, 0.04, 0.12), 0.05, 0.048, gray, 0.02)
+		clay.limb(Vector3(side * 0.085, 0.16, 0.2), Vector3(side * 0.085, 0.04, 0.27), 0.055, 0.046, gray, 0.02)
+	clay.ball(Vector3(0, 0.32, -0.4), Vector3(0.21, 0.21, 0.18), white, 0.02, Vector3.ZERO, true)
+	# Its wool is darker along the back.
+	clay.paint(Vector3(0, 0.56, -0.14), Vector3(0.42, 0.26, 0.6), gray, 0.35, 0.1)
+	save(clay.skin(), "bunny")
+
+	clay = Sculpt.new()
+	clay.cell = 0.019
+	clay.lump_size = 0.06
+	clay.lump_depth = 0.018
+	clay.ball(Vector3(0, 0.4, 0.2), Vector3(0.36, 0.3, 0.26), white, 0.05, Vector3.ZERO, true)  # ruff
+	clay.ball(Vector3(0, 0.53, 0.27), Vector3(0.31, 0.29, 0.31), gray, 0.05)
+	for side: float in [-1.0, 1.0]:
+		clay.ball(Vector3(side * 0.085, 0.485, 0.32), Vector3(0.15, 0.14, 0.17), gray, 0.03)
+		clay.ball(Vector3(side * 0.036, 0.485, 0.4), Vector3(0.092, 0.08, 0.08), white, 0.02)
+		clay.limb(Vector3(side * 0.075, 0.64, 0.23), Vector3(side * 0.12, 0.82, 0.18), 0.042, 0.054, gray, 0.02)
+		clay.limb(Vector3(side * 0.12, 0.82, 0.18), Vector3(side * 0.145, 0.95, 0.14), 0.054, 0.018, gray, 0.02)
+		clay.paint(Vector3(side * 0.115, 0.79, 0.235), Vector3(0.056, 0.3, 0.08), fur(Color("#f3b1a6")), 0.25, 0.0, Vector3(0, 0, -side * 0.18))
+		clay.ball(Vector3(side * 0.14, 0.93, 0.13), Vector3(0.1, 0.11, 0.08), white, 0.02, Vector3.ZERO, true)  # tassels
+	clay.ball(Vector3(0, 0.67, 0.27), Vector3(0.19, 0.11, 0.17), white, 0.03, Vector3.ZERO, true)
+	clay.paint(Vector3(0, 0.55, 0.42), Vector3(0.09, 0.22, 0.12), white, 0.3)
+	var kit := clay.skin()
+	kit.prism(Vector3(0, 0.52, 0.442), Vector3(0.042, 0.03, 0.022), Color("#e58d8c"), Vector3(0, 0, PI))
+	kit.box(Vector3(0, 0.443, 0.42), Vector3(0.034, 0.034, 0.012), Color("#fffdf6"))
+	for side: float in [-1.0, 1.0]:
+		eye(kit, Vector3(side * 0.122, 0.565, 0.355), 0.076, side)
+		for i in 3:
+			kit.pipe(Vector3(side * 0.06, 0.49 - i * 0.012, 0.425), Vector3(side * 0.2, 0.51 - i * 0.03, 0.4), 0.0022, Color("#fffdf8"))
+	# A green bow, tied under its chin.
+	var bow := Color("#4fa36a", MeshKit.CLOTH)
+	for side: float in [-1.0, 1.0]:
+		kit.ball(Vector3(side * 0.062, 0.365, 0.37), Vector3(0.11, 0.075, 0.035), bow, 10, Vector3(0, 0, side * 0.3))
+		kit.leaf(Vector3(side * 0.01, 0.36, 0.375), Vector3(side * 0.05, -0.1, 0.01), 0.045, bow)
+	kit.ball(Vector3(0, 0.365, 0.382), Vector3(0.045, 0.045, 0.035), bow.lightened(0.15), 8)
+	save(kit, "bunny_head")
+
+
+# ---------------------------------------------------------------- horse
+
+const CHESTNUT := Color("#a4602f")
+const MANE := Color("#4a2a1c")
+const SOCK := Color("#f5ecdd")
+
+
+func horse() -> void:
+	var coat := fur(CHESTNUT)
+	var clay := Sculpt.new()
+	clay.cell = 0.04
+	clay.ball(Vector3(0, 1.17, -0.08), Vector3(0.62, 0.66, 1.24), coat, 0.1)
+	clay.ball(Vector3(0, 1.2, 0.36), Vector3(0.58, 0.72, 0.58), coat, 0.14)
+	clay.ball(Vector3(0, 1.24, -0.5), Vector3(0.64, 0.66, 0.62), coat, 0.14)
+	clay.ball(Vector3(0, 1.45, 0.24), Vector3(0.26, 0.2, 0.42), coat, 0.12)  # withers
+	for side: float in [-1.0, 1.0]:
+		clay.ball(Vector3(side * 0.17, 1.0, 0.4), Vector3(0.25, 0.52, 0.34), coat, 0.1)
+		clay.ball(Vector3(side * 0.19, 1.03, -0.52), Vector3(0.28, 0.58, 0.46), coat, 0.1)
+	clay.paint(Vector3(0, 0.88, -0.05), Vector3(0.5, 0.2, 1.0), fur(CHESTNUT.lightened(0.14)), 0.4)
+	clay.paint(Vector3(0, 1.58, -0.2), Vector3(0.36, 0.2, 1.1), fur(CHESTNUT.darkened(0.14)), 0.5)
+	var kit := clay.skin()
+	# A woven blanket on its back.
+	var cloth := Sculpt.new()
+	cloth.cell = 0.03
+	cloth.puff = 0.03
+	cloth.clip = AABB(Vector3(-0.6, 1.08, -0.36), Vector3(1.2, 0.8, 0.56))
+	cloth.ball(Vector3(0, 1.17, -0.08), Vector3(0.62, 0.66, 1.24), coat, 0.1)
+	cloth.ball(Vector3(0, 1.2, 0.36), Vector3(0.58, 0.72, 0.58), coat, 0.14)
+	cloth.ball(Vector3(0, 1.24, -0.5), Vector3(0.64, 0.66, 0.62), coat, 0.14)
+	cloth.ball(Vector3(0, 1.45, 0.24), Vector3(0.26, 0.2, 0.42), coat, 0.12)
+	cloth.tint = func(p: Vector3, _color: Color) -> Color:
+		var edge := absf(p.z + 0.08)
+		var tone := Color("#2f6f8f")
+		if edge > 0.24:
+			tone = Color("#f3e6cc")
+		elif edge > 0.19:
+			tone = Color("#d9553c")
+		elif edge < 0.03:
+			tone = Color("#f0c14b")
+		return Color(tone, MeshKit.CLOTH)
+	add(kit, cloth.skin())
+	save(kit, "horse")
+
+	clay = Sculpt.new()
+	clay.cell = 0.03
+	clay.limb(Vector3(0, 1.28, 0.46), Vector3(0, 1.62, 0.7), 0.25, 0.18, coat, 0.06)
+	clay.limb(Vector3(0, 1.62, 0.7), Vector3(0, 1.88, 0.86), 0.18, 0.135, coat, 0.06)
+	clay.ball(Vector3(0, 1.92, 0.93), Vector3(0.31, 0.34, 0.38), coat, 0.06)
+	clay.limb(Vector3(0, 1.9, 0.98), Vector3(0, 1.68, 1.24), 0.135, 0.092, coat, 0.06)
+	clay.ball(Vector3(0, 1.65, 1.27), Vector3(0.21, 0.2, 0.19), fur(CHESTNUT.darkened(0.3)), 0.05)
+	clay.paint(Vector3(0, 1.88, 1.16), Vector3(0.095, 0.44, 0.3), fur(SOCK), 0.14)  # blaze
+	for side: float in [-1.0, 1.0]:
+		clay.limb(Vector3(side * 0.08, 2.05, 0.86), Vector3(side * 0.105, 2.15, 0.85), 0.045, 0.044, coat, 0.02)
+		clay.limb(Vector3(side * 0.105, 2.15, 0.85), Vector3(side * 0.1, 2.25, 0.87), 0.044, 0.01, coat, 0.02)
+		clay.paint(Vector3(side * 0.105, 2.14, 0.9), Vector3(0.05, 0.16, 0.05), fur(Color("#e0b195")), 0.3)
+		clay.ball(Vector3(side * 0.095, 1.84, 0.95), Vector3(0.14, 0.24, 0.24), coat, 0.04)  # cheeks
+		clay.paint(Vector3(side * 0.062, 1.68, 1.345), Vector3(0.046, 0.056, 0.09), fur(Color("#1b1110")), 0.2)
+	clay.paint(Vector3(0, 1.595, 1.33), Vector3(0.19, 0.016, 0.16), fur(Color("#1b1110")), 0.4)
+	# Its mane falls to both sides, lock by lock.
+	for i in 18:
+		var along := i / 17.0
+		var way := 1.0 if i % 2 else -1.0
+		var root := Vector3(0, 1.5, 0.46).lerp(Vector3(0, 2.07, 0.8), along)
+		var tone := fur(MANE.lightened(0.04 * (i % 4)))
+		clay.ball(root, Vector3(0.12, 0.17, 0.13), tone, 0.03)
+		clay.limb(root + Vector3(way * 0.03, 0.04, 0), root + Vector3(way * (0.185 - 0.04 * along), -0.1, 0.05), 0.058, 0.054, tone, 0.02)
+		clay.limb(root + Vector3(way * (0.185 - 0.04 * along), -0.1, 0.05), root + Vector3(way * (0.225 - 0.04 * along), -0.29 - 0.03 * (i % 3), 0.08), 0.054, 0.014, tone, 0.02)
+	for i in 4:  # forelock
+		clay.limb(Vector3((i - 1.5) * 0.03, 2.1, 0.92), Vector3((i - 1.5) * 0.05, 1.99 - 0.02 * (i % 2), 1.075), 0.034, 0.014, fur(MANE.lightened(0.07 * (i % 2))), 0.02)
+	kit = clay.skin()
+	for side: float in [-1.0, 1.0]:
+		eye(kit, Vector3(side * 0.142, 1.925, 1.02), 0.09, side)
+	# A red halter with brass rings.
+	var strap := Color("#b8372f", MeshKit.CLOTH)
+	kit.tube(Vector3(0, 1.755, 1.155), 0.122, 0.13, 0.035, strap, Vector3(-0.85, 0, 0), 18)
+	for side: float in [-1.0, 1.0]:
+		var mouth := Vector3(side * 0.122, 1.76, 1.13)
+		kit.pipe(mouth, Vector3(side * 0.158, 1.88, 0.93), 0.013, strap)
+		kit.pipe(Vector3(side * 0.158, 1.88, 0.93), Vector3(side * 0.12, 2.05, 0.83), 0.013, strap)
+		kit.ring(mouth, 0.026, 0.009, Color("#eab93c"), Vector3(0, 0, PI / 2.0), 12)
+	save(kit, "horse_head")
+
+	clay = Sculpt.new()
+	clay.cell = 0.03
+	clay.limb(Vector3(0, 1.42, -0.76), Vector3(0, 1.36, -0.92), 0.075, 0.085, fur(MANE), 0.04)
+	clay.limb(Vector3(0, 1.36, -0.92), Vector3(0, 0.95, -1.0), 0.085, 0.1, fur(MANE), 0.04)
+	clay.limb(Vector3(0, 0.95, -1.0), Vector3(0, 0.52, -0.97), 0.1, 0.025, fur(MANE), 0.04)
+	for i in 5:
+		clay.limb(Vector3((i - 2) * 0.03, 1.3, -0.95), Vector3((i - 2) * 0.05, 0.62 + 0.05 * (i % 2), -1.03 + 0.03 * (i % 3)), 0.04, 0.012, fur(MANE.lightened(0.08 * (i % 2))), 0.015)
+	save(clay.skin(), "horse_tail")
+
+	leg("horse_leg", Vector3.ZERO, func(foot: Sculpt, _at: Vector3) -> void:
+		foot.limb(Vector3(0, 0.96, 0), Vector3(0, 0.55, 0.012), 0.15, 0.08, coat, 0.05)
+		foot.ball(Vector3(0, 0.53, 0.018), Vector3(0.165, 0.18, 0.17), coat, 0.04)
+		foot.limb(Vector3(0, 0.52, 0.01), Vector3(0, 0.19, 0), 0.066, 0.06, coat, 0.04)
+		foot.ball(Vector3(0, 0.17, 0.008), Vector3(0.15, 0.13, 0.16), coat, 0.03)
+		foot.limb(Vector3(0, 0.15, 0.01), Vector3(0, 0.03, 0.035), 0.066, 0.094, fur(MANE.darkened(0.2)), 0.01)
+		foot.paint(Vector3(0, 0.24, 0), Vector3(0.3, 0.24, 0.3), fur(SOCK), 0.12, 0.06))
 
 
 # ---------------------------------------------------------------- pig

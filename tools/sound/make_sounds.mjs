@@ -418,3 +418,40 @@ const shutter = make(0.26, () => 0);
 for (const [at, tone, gain] of [[0, 2400, 1], [0.012, 1500, 0.7], [0.11, 1900, 0.8], [0.125, 1100, 0.6]])
   add(shutter, make(0.05, (t) => (noise() * 0.6 + Math.sin(TAU * tone * t)) * Math.exp(-t * 170)), at, gain);
 save('shutter', shutter, 0.4);
+
+// The voices of the newer animals: a low, wobbling baa, a horse that neighs or blows, and a rabbit that hums.
+const baa = (long, from) => {
+  const cry = voice(long, {
+    pitch: (t) => curve([[0, from * 0.96], [long * 0.2, from * 1.05], [long, from * 0.84]])(t) * (1 + 0.03 * Math.sin(TAU * 6.5 * t)),
+    first: curve([[0, 420], [0.09, 720], [long, 680]]),
+    second: () => 1380,
+    loud: curve([[0, 0], [0.06, 0.8], [long * 0.65, 0.85], [long, 0]]),
+    breath: 0.08,
+    rough: 0.04,
+  });
+  return cry.map((v, i) => v * (0.72 + 0.28 * Math.sin((TAU * 6.5 * i) / RATE)));
+};
+save('baa_1', baa(1.05, 215), 0.45);
+save('baa_2', baa(0.75, 240), 0.45);
+const neigh = voice(1.5, {
+  pitch: (t) => curve([[0, 520], [0.18, 980], [0.6, 820], [1.1, 520], [1.5, 300]])(t) * (1 + 0.07 * Math.sin(TAU * 11 * t)),
+  first: curve([[0, 700], [0.3, 1100], [1.5, 600]]),
+  second: () => 2100,
+  loud: curve([[0, 0], [0.08, 0.8], [0.5, 1], [1.1, 0.6], [1.5, 0]]),
+  breath: 0.12,
+  rough: 0.05,
+});
+save('neigh', neigh.map((v, i) => v * (0.68 + 0.32 * Math.sin((TAU * 11 * i) / RATE))), 0.42);
+save('snort', lowpass(make(0.7, (t) => noise() * smooth(t / 0.03) * Math.exp(-t * 5) * (0.55 + 0.45 * Math.sin(TAU * 27 * t))), 1500), 0.4);
+const purr = (long, from) => voice(long, {
+  pitch: curve([[0, from], [long * 0.4, from * 1.25], [long, from * 0.95]]),
+  first: () => 520,
+  second: () => 1900,
+  loud: curve([[0, 0], [0.03, 1], [long * 0.6, 0.6], [long, 0]]),
+  breath: 0.12,
+});
+for (const [name, pitch] of [['purr_1', 430], ['purr_2', 500]]) {
+  const hums = make(0.5, () => 0);
+  for (const [at, gain] of [[0, 1], [0.2, 0.8]]) add(hums, purr(0.18, pitch), at, gain);
+  save(name, hums, 0.3);
+}

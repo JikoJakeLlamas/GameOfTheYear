@@ -18,6 +18,12 @@ const HABITS := {
 	"kid": {"idle": ["frolic", "look", "graze"], "greet": "frolic", "near": ["frolic", "spin", "nuzzle"], "hurry": 2.6},
 	"deer": {"idle": ["graze", "graze", "look", "swish"], "greet": "look", "near": ["look", "nod", "swish"], "hurry": 3.4},
 	"rabbit": {"idle": ["sniff", "sniff", "graze", "look", "hops"], "greet": "sniff", "near": ["sniff", "look"], "hurry": 4.2},
+	"sheep": {"idle": ["graze", "graze", "look", "shake"], "greet": "hops", "near": ["nod", "nuzzle", "look", "shake"], "hurry": 1.4},
+	"lamb": {"idle": ["frolic", "look", "graze", "hops"], "greet": "frolic", "near": ["frolic", "hops", "nuzzle"], "hurry": 2.4},
+	"bunny": {"idle": ["sniff", "sniff", "graze", "look", "hops"], "greet": "binky", "near": ["sniff", "binky", "look", "hops"], "hurry": 2.6},
+	"baby_bunny": {"idle": ["sniff", "hops", "binky", "look"], "greet": "binky", "near": ["binky", "hops", "spin", "sniff"], "hurry": 3.0},
+	"horse": {"idle": ["graze", "graze", "look", "swish", "paw"], "greet": "rear", "near": ["nod", "nuzzle", "paw", "swish", "trot"], "hurry": 2.6},
+	"foal": {"idle": ["frolic", "look", "graze", "trot"], "greet": "frolic", "near": ["frolic", "trot", "nuzzle", "swish"], "hurry": 3.2},
 	"dog": {"idle": ["look", "sit", "wag", "bow"], "greet": "wag", "near": ["wag", "bow", "sit", "chase", "nuzzle"], "hurry": 2.6},
 	"cat": {"idle": ["sit", "groom", "look", "stretch"], "greet": "rub", "near": ["rub", "groom", "sit", "stretch", "pounce"], "hurry": 1.8},
 	"pig": {"idle": ["root", "root", "look", "roll"], "greet": "trot", "near": ["root", "look", "roll", "trot"], "hurry": 1.5},
@@ -28,14 +34,15 @@ const LENGTHS := {
 	"frolic": 1.5, "peck": 1.6, "flutter": 1.3, "hops": 1.4, "spin": 0.9,
 	"dabble": 2.4, "wiggle": 1.2, "flap": 1.5, "rear": 1.8, "root": 3.0, "roll": 3.2, "trot": 1.6,
 	"sniff": 2.2, "sit": 3.4, "wag": 1.8, "bow": 1.8, "chase": 1.7, "groom": 3.0, "stretch": 2.4, "rub": 2.0, "pounce": 1.4,
+	"binky": 1.5, "paw": 2.2,
 }
 
 ## What an animal is called until it is half grown.
-const YOUNG := {"cow": "calf", "chicken": "chick", "duck": "duckling", "goat": "kid", "pig": "piglet"}
+const YOUNG := {"cow": "calf", "chicken": "chick", "duck": "duckling", "goat": "kid", "pig": "piglet", "sheep": "lamb", "bunny": "baby_bunny", "horse": "foal"}
 ## The young that look like small adults. The others have a shape of their own.
-const LIKE := {"calf": "cow", "kid": "goat", "piglet": "pig"}
+const LIKE := {"calf": "cow", "kid": "goat", "piglet": "pig", "lamb": "sheep", "baby_bunny": "bunny", "foal": "horse"}
 ## How far above the ground hearts appear.
-const HEIGHTS := {"chicken": 0.95, "chick": 0.6, "duck": 1.1, "duckling": 0.6, "cow": 2.0, "carabao": 2.0, "goat": 1.75, "pig": 1.2, "dog": 1.15, "cat": 0.95}
+const HEIGHTS := {"chicken": 0.95, "chick": 0.6, "duck": 1.1, "duckling": 0.6, "cow": 2.0, "carabao": 2.0, "goat": 1.75, "pig": 1.2, "dog": 1.15, "cat": 0.95, "sheep": 1.6, "bunny": 1.15, "horse": 2.5}
 const ROLL := {"pig": 0.75, "dog": 0.56, "cat": 0.45}  # how high it lies on its back
 const WATERLINE := 0.2  # how deep a swimming duck lies
 
@@ -51,6 +58,9 @@ const JOINTS := {
 	"goat": {"head": Vector3(0, 0.86, 0.32), "tail": Vector3(0, 0.86, -0.52), "legs": [Vector3(-0.16, 0.5, 0.28), Vector3(0.16, 0.5, 0.28), Vector3(-0.17, 0.5, -0.34), Vector3(0.17, 0.5, -0.34)]},
 	"deer": {"head": Vector3(0, 1.02, 0.36), "tail": Vector3(0, 1.04, -0.5), "legs": [Vector3(-0.13, 0.72, 0.28), Vector3(0.13, 0.72, 0.28), Vector3(-0.14, 0.72, -0.34), Vector3(0.14, 0.72, -0.34)]},
 	"rabbit": {"head": Vector3(0, 0.27, 0.13)},
+	"sheep": {"head": Vector3(0, 0.86, 0.36), "tail": Vector3(0, 0.88, -0.58), "legs": [Vector3(-0.17, 0.46, 0.28), Vector3(0.17, 0.46, 0.28), Vector3(-0.18, 0.46, -0.36), Vector3(0.18, 0.46, -0.36)]},
+	"bunny": {"head": Vector3(0, 0.38, 0.2)},
+	"horse": {"head": Vector3(0, 1.32, 0.5), "tail": Vector3(0, 1.42, -0.78), "legs": [Vector3(-0.17, 0.96, 0.4), Vector3(0.17, 0.96, 0.4), Vector3(-0.19, 0.96, -0.54), Vector3(0.19, 0.96, -0.54)]},
 	"dog": {"head": Vector3(0, 0.68, 0.29), "tail": Vector3(0, 0.6, -0.4), "legs": [Vector3(-0.11, 0.38, 0.2), Vector3(0.11, 0.38, 0.2), Vector3(-0.12, 0.38, -0.28), Vector3(0.12, 0.38, -0.28)]},
 	"cat": {"head": Vector3(0, 0.5, 0.23), "tail": Vector3(0, 0.44, -0.32), "legs": [Vector3(-0.08, 0.28, 0.14), Vector3(0.08, 0.28, 0.14), Vector3(-0.09, 0.28, -0.22), Vector3(0.09, 0.28, -0.22)]},
 	"pig": {"head": Vector3(0, 0.64, 0.4), "tail": Vector3(0, 0.7, -0.6), "legs": [Vector3(-0.21, 0.36, 0.3), Vector3(0.21, 0.36, 0.3), Vector3(-0.22, 0.36, -0.4), Vector3(0.22, 0.36, -0.4)]},
@@ -301,7 +311,7 @@ func _pose(delta: float, moved: bool) -> void:
 		lift = absf(sin(_phase)) * 0.05
 		tilt.z = sin(_phase) * (0.13 if kind == "duck" else 0.04)  # ducks waddle
 		stride = sin(_phase) * 0.5
-		if kind == "rabbit":
+		if kind in ["rabbit", "bunny"]:
 			lift = absf(sin(_phase * 0.8)) * 0.16
 			tilt = Vector3(-cos(_phase * 0.8 * 2.0) * 0.16, 0, 0)
 		head.x += sin(_phase * 2.0) * (0.12 if kind == "chicken" else 0.04)
@@ -321,6 +331,13 @@ func _pose(delta: float, moved: bool) -> void:
 				lift = 0.03 * ease_in_out
 				head.x += (0.25 + sin(t * 26.0) * 0.05) * ease_in_out
 				head.y += sin(t * 2.5) * 0.4 * ease_in_out
+			"binky":  # happy rabbits leap and twist in the air
+				lift = absf(sin(p * PI * 2.0)) * 0.55
+				tilt = Vector3(-cos(p * TAU * 2.0) * 0.25, sin(p * TAU) * 0.9, sin(p * TAU * 2.0) * 0.35)
+			"paw":  # scrapes the ground with one hoof
+				paw = (-0.55 + sin(t * 9.0) * 0.45) * ease_in_out
+				head.x += 0.25 * ease_in_out
+				tail += sin(t * 6.0) * 0.5 * ease_in_out
 			"nuzzle":
 				head += Vector3(0.45, 0, sin(t * 5.0) * 0.3) * ease_in_out
 			"pronk":  # llamas really do bounce on stiff legs when happy

@@ -8,6 +8,7 @@ const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "l
 ## These fill their picture from edge to edge.
 const FULL: Array[String] = ["eggplant", "strawberry", "chili", "rice", "watermelon", "duck_egg", "goat_milk", "truffle",
 		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy", "vitamins", "stethoscope", "fertilizer", "basket", "wood", "mushroom", "wildflower", "berries", "mushroom_soup", "berry_pie", "flower_crown", "wooden_llama", "forest", "barangay", "work", "star", "camera", "watering_can", "cooking_pot", "lumpia", "bibingka", "paella", "fruit_cake", "truffle_pasta", "blanket",
+		"onion", "potato", "wheat", "sunflower", "kalabasa", "angora", "horseshoe", "french_fries", "onion_rings", "bread", "sunflower_snack", "ginataan", "kalabasa_pie", "sweater",
 		"trophy_farming_1", "trophy_farming_2", "trophy_farming_3", "trophy_pretty_1", "trophy_pretty_2", "trophy_pretty_3"]
 const Sculpt := preload("sculpt.gd")
 const LEAF := Color("#4c9a35")
@@ -521,6 +522,242 @@ static func mesh(part: String) -> ArrayMesh:
 			kit.box(Vector3(0, 0.55, 0.5), Vector3(1.24, 0.05, 0.02), Color("#f0b63a", MeshKit.CLOTH))
 			for i in 21:
 				kit.capsule(Vector3(-0.6 + i * 0.06, 0.42, 0.48), 0.018, 0.15, Color("#fff0d8"), Vector3.ZERO, 7)
+		"onion":
+			var clay := _clay()
+			for one: Array in [[Vector3(-0.17, 0.36, 0.0), 1.0, Color("#a02f5b"), 0.12], [Vector3(0.34, 0.25, 0.26), 0.68, Color("#b23f6b"), -0.3]]:
+				var size: float = one[1]
+				var lean := Basis(Vector3.BACK, one[3])
+				clay.ball(one[0], Vector3(0.78, 0.68, 0.78) * size, one[2], 0.02)
+				for i in 10:  # the skin runs from top to root in stripes
+					var turn := TAU * i / 10.0
+					clay.paint(one[0] + lean * Vector3(cos(turn) * 0.36, 0, sin(turn) * 0.36) * size, Vector3(0.07, 0.9, 0.07) * size, (one[2] as Color).lightened(0.18), 0.6)
+				clay.limb(one[0] + lean * Vector3(0, 0.26, 0) * size, one[0] + lean * Vector3(0, 0.46, 0) * size, 0.14 * size, 0.06 * size, Color("#d8b98e"), 0.08)
+				for i in 5:
+					var turn := i * 1.257
+					clay.limb(one[0] + lean * Vector3(0, 0.44, 0) * size, one[0] + lean * Vector3(cos(turn) * 0.12, 0.68 + 0.06 * (i % 2), sin(turn) * 0.12) * size, 0.045 * size, 0.014 * size, Color("#e6cda2").darkened(0.08 * (i % 2)), 0.02)
+			kit = clay.skin()
+			for i in 14:
+				var turn := i * 2.4
+				kit.pipe(Vector3(-0.17, 0.04, 0.02), Vector3(-0.17 + cos(turn) * 0.13, -0.03, 0.02 + sin(turn) * 0.13), 0.008, Color("#e9dcc0"))
+			_shine(kit, Vector3(-0.36, 0.48, 0.32), Vector3(0.08, 0.2, 0.03), -0.45)
+			_shine(kit, Vector3(0.23, 0.34, 0.49), Vector3(0.05, 0.13, 0.03), -0.45)
+		"potato":
+			var clay := _clay()
+			for one: Array in [[Vector3(-0.2, 0.3, -0.12), Vector3(0.82, 0.58, 0.6), 0.25, Color("#d2a263")], [Vector3(0.36, 0.24, 0.02), Vector3(0.62, 0.46, 0.5), -0.3, Color("#c4914f")], [Vector3(0.0, 0.2, 0.38), Vector3(0.56, 0.4, 0.42), 0.1, Color("#dcb175")]]:
+				clay.ball(one[0], one[1], one[3], 0.01, Vector3(0, 0, one[2]))
+				clay.ball(one[0] + Vector3(0.13, 0.04, 0.02) * one[1], one[1] * 0.86, one[3], 0.06, Vector3(0, 0, one[2]))
+				for i in 6:  # eyes
+					var turn := i * 2.4
+					clay.paint(one[0] + Vector3(cos(turn) * 0.36, 0.3 * sin(i * 1.7), 0.38) * one[1], Vector3(0.075, 0.04, 0.2), (one[3] as Color).darkened(0.34), 0.35, 0.0, Vector3(0, 0, turn * 0.2))
+			kit = clay.skin()
+			_shine(kit, Vector3(-0.32, 0.49, 0.13), Vector3(0.2, 0.05, 0.03), 0.25)
+			for i in 5:
+				kit.leaf(Vector3(0.02, 0.56, -0.2), Vector3(cos(i * 1.257) * 0.24, 0.17, sin(i * 1.257) * 0.2), 0.19, LEAF.lightened(0.12 * (i % 2)))
+		"wheat":
+			# A sheaf with a blue ribbon. The ears stand up and carry long hairs.
+			for i in 24:
+				var turn := i * 2.4
+				var out := Vector3(cos(turn), 0, sin(turn)) * sqrt(i / 24.0)
+				kit.leaf(out * 0.05 + Vector3(0, 0.34, 0), out * 0.2 + Vector3(0, -0.36, 0), 0.05, Color("#d2a53f").darkened(0.1 * (i % 3)))
+			for i in 13:
+				var turn := i * 2.4
+				var out := Vector3(cos(turn), 0, sin(turn) * 0.7) * sqrt(i / 12.0)
+				var root := out * 0.05 + Vector3(0, 0.34, 0)
+				var top := out * 0.3 + Vector3(0, 0.74 - 0.12 * out.length() + 0.04 * (i % 2), 0)
+				var way := (top - root).normalized()
+				kit.pipe(root, top, 0.013, Color("#dcb24c"))
+				for k in 5:
+					for side: float in [-1.0, 1.0]:
+						var grain := top + way * (k * 0.066) + Vector3(side * 0.034, 0, 0.012)
+						kit.ball(grain, Vector3(0.062, 0.1, 0.06) * (1.0 - 0.07 * k), Color("#f3cb62") if (k + i) % 2 else Color("#dda53a"), 8, Vector3(0, 0, -side * 0.4 - out.x * 0.5))
+						kit.pipe(grain, grain + way * 0.17 + Vector3(side * 0.045, 0, 0.0), 0.004, Color("#ffe39a"))
+			kit.tube(Vector3(0, 0.34, 0), 0.095, 0.095, 0.1, Color("#2f6f9f"), Vector3.ZERO, 14)
+			for side: float in [-1.0, 1.0]:
+				kit.ball(Vector3(side * 0.12, 0.35, 0.1), Vector3(0.2, 0.12, 0.05), Color("#3f86b8"), 10, Vector3(0, 0, side * 0.35))
+				kit.leaf(Vector3(side * 0.02, 0.33, 0.12), Vector3(side * 0.13, -0.22, 0.03), 0.09, Color("#3f86b8"))
+			kit.ball(Vector3(0, 0.345, 0.12), Vector3(0.08, 0.08, 0.06), Color("#2f6f9f"), 8)
+		"sunflower":
+			var middle := Vector3(0, 0.62, 0.05)
+			var face := Basis(Vector3.RIGHT, 1.05)
+			kit.pipe(Vector3(0.05, -0.12, -0.05), middle, 0.045, Color("#5f9a3a"))
+			for side: float in [-1.0, 1.0]:
+				var root := Vector3(0.03, 0.05, -0.03)
+				kit.leaf(root, Vector3(side * 0.38, 0.16, 0.08), 0.3, Color("#4f9a3a") if side < 0.0 else Color("#6cb44a"))
+				kit.leaf(root + Vector3(0, 0.006, 0.01), Vector3(side * 0.34, 0.145, 0.075), 0.03, Color("#a5d272"))
+			for ring in 3:
+				for i in 18:
+					var turn := TAU * (i + ring / 3.0) / 18.0
+					var out := face * Vector3(cos(turn), 0.08 + 0.12 * ring, sin(turn))
+					kit.leaf(middle + out * 0.17, out * (0.34 - 0.05 * ring), 0.13, [Color("#f09a12"), Color("#ffb51c"), Color("#ffd042")][ring])
+			kit.tube(middle + face * Vector3(0, 0.03, 0), 0.22, 0.24, 0.07, Color("#7a451f"), Vector3(1.05, 0, 0), 28)
+			for i in 90:
+				var out := 0.0225 * sqrt(i)
+				kit.ball(middle + face * Vector3(cos(i * 2.4) * out, 0.075 - out * 0.05, sin(i * 2.4) * out), Vector3.ONE * 0.036, Color("#3a2112") if i < 36 else Color("#8f5524") if i % 2 else Color("#c98a34"), 6)
+		"kalabasa":
+			for i in 11:
+				var turn := TAU * i / 11.0
+				var out := Vector3(cos(turn), 0, sin(turn))
+				var tone := Color("#e58628") if i % 2 else Color("#ef9c3a")
+				kit.ball(Vector3(0, 0.36, 0) + out * 0.27, Vector3(0.58, 0.68, 0.36), tone, 18, Vector3(0, -turn, 0))
+				for k in 3:  # pale green flecks
+					kit.ball(Vector3(0, 0.36, 0) + out * (0.27 + 0.262 * cos(k * 0.55 + 0.25)) + Vector3(0, 0.32 * sin(k * 0.55 + 0.25), 0), Vector3(0.035, 0.1, 0.07), Color("#b9b24a"), 7, Vector3(0, -turn, 0))
+			kit.tube(Vector3(0, 0.72, 0), 0.12, 0.06, 0.14, Color("#6f8436"), Vector3(0.1, 0, 0.1), 10)
+			kit.tube(Vector3(-0.05, 0.84, 0.01), 0.06, 0.075, 0.16, Color("#87994a"), Vector3(0, 0, 0.45), 10)
+			for i in 5:
+				kit.leaf(Vector3(0.09, 0.71, 0.06), Vector3(cos(i * 0.7 - 1.0) * 0.36, 0.1 - 0.03 * (i % 2), sin(i * 0.7 - 1.0) * 0.36), 0.2, LEAF.lightened(0.1 * (i % 2)))
+			_shine(kit, Vector3(-0.27, 0.56, 0.4), Vector3(0.07, 0.15, 0.03), -0.4)
+		"angora":
+			# A soft gray and white ball with a loose end, and two needles.
+			var clay := _clay()
+			clay.lump_size = 0.12
+			clay.lump_depth = 0.03
+			clay.ball(Vector3(0, 0.42, 0), Vector3(0.92, 0.84, 0.86), Color("#f7efe6", MeshKit.FUR), 0.03, Vector3.ZERO, true)
+			clay.paint(Vector3(0.26, 0.66, 0.1), Vector3(0.6, 0.4, 0.8), Color("#c9b8ad", MeshKit.FUR), 0.4)
+			kit = clay.skin()
+			for i in 5:
+				kit.ring(Vector3(0, 0.42, 0), 0.43 - 0.012 * (i % 2), 0.018, Color("#fffaf2") if i % 2 else Color("#d9cbc0"), Vector3(0.5 + i * 0.32, i * 0.5, 0.4), 28)
+			for side: float in [-1.0, 1.0]:
+				var tip := Vector3(side * 0.5, 0.98, 0.12)
+				kit.pipe(Vector3(-side * 0.32, 0.06, 0.3), tip, 0.022, Color("#d79a4e"))
+				kit.ball(tip, Vector3.ONE * 0.1, Color("#4fa36a"), 12)
+			var last := Vector3(0.3, 0.1, 0.3)
+			for i in 9:
+				var next := last + Vector3(0.055, -0.03 + 0.03 * sin(i * 1.4), 0.03 * cos(i * 1.3))
+				kit.pipe(last, next, 0.02, Color("#f7efe6"))
+				last = next
+		"horseshoe":
+			var clay := _clay()
+			var last := Vector3.ZERO
+			for i in 15:
+				var turn := PI * 1.5 + (i - 7) * 0.36
+				var next := Vector3(cos(turn) * 0.42, 0.52 + sin(turn) * 0.47, 0)
+				if i:
+					clay.limb(last, next, 0.105, 0.105, Color("#e6b63c"), 0.01)
+				last = next
+			for side: float in [-1.0, 1.0]:
+				clay.ball(Vector3(side * 0.25, 0.92, 0.02), Vector3(0.27, 0.16, 0.24), Color("#f2ca58"), 0.03)
+			kit = clay.skin()
+			for i in 7:
+				var turn := PI * 1.5 + (i - 3) * 0.62
+				kit.ball(Vector3(cos(turn) * 0.42, 0.52 + sin(turn) * 0.47, 0.1), Vector3(0.075, 0.075, 0.03), Color("#7a5418"), 9)
+			_shine(kit, Vector3(-0.36, 0.42, 0.11), Vector3(0.035, 0.2, 0.02), 0.1)
+			# A clover for even more luck.
+			for i in 4:
+				var turn := i * PI / 2.0 + 0.4
+				for side: float in [-0.35, 0.35]:
+					kit.ball(Vector3(cos(turn + side) * 0.11, 0.1 + sin(turn + side) * 0.11, 0.18), Vector3(0.15, 0.15, 0.05), Color("#4fa844").lightened(0.08 if side > 0.0 else 0.0), 12)
+			kit.pipe(Vector3(0, 0.1, 0.17), Vector3(0.12, -0.1, 0.19), 0.016, Color("#3f8a38"))
+		"french_fries":
+			for i in 22:
+				var x := -0.3 + (i % 8) * 0.086
+				var tall := 0.58 + 0.24 * fposmod(i * 0.618, 1.0)
+				kit.box(Vector3(x * 1.15, 0.3 + tall / 2.0, -0.12 + (i / 8) * 0.12), Vector3(0.078, tall, 0.078), Color("#ffd257").darkened(0.08 * (i % 3)), Vector3(0.12 - (i / 8) * 0.1, 0, -x * 0.6 + 0.12 * sin(i * 2.4)))
+			var red := Color("#d8382c")
+			for i in 9:  # a cup that is wider at the top
+				var y := 0.05 + i * 0.065
+				kit.box(Vector3(0, y, 0), Vector3(0.6 + i * 0.024, 0.068, 0.36 + i * 0.01), red)
+			for x: float in [-0.24, 0.0, 0.24]:
+				kit.box(Vector3(x * 1.1, 0.32, 0.215), Vector3(0.085, 0.58, 0.02), Color("#fff3df"), Vector3(-0.07, 0, -x * 0.35))
+			kit.ball(Vector3(0, 0.33, 0.23), Vector3(0.3, 0.3, 0.04), Color("#ffd257"), 20)
+		"onion_rings":
+			kit.tube(Vector3(0, 0.05, 0), 0.66, 0.76, 0.08, PLATE, Vector3.ZERO, 32)
+			for one: Array in [[-0.28, 0.17, 0.12, 0.27, 0.1], [0.3, 0.17, 0.14, 0.25, -0.1], [0.0, 0.18, -0.26, 0.27, 0.05], [-0.1, 0.34, 0.0, 0.26, 0.25], [0.2, 0.36, -0.08, 0.22, -0.3], [0.03, 0.52, 0.03, 0.2, 0.15]]:
+				var at := Vector3(one[0], one[1], one[2])
+				var tilt := Vector3(one[4], 0, one[4])
+				kit.ring(at, one[3], 0.078, Color("#dc9a3c"), tilt, 26)
+				for i in 16:  # crumbs
+					var turn := TAU * i / 16.0
+					kit.ball(at + Basis.from_euler(tilt) * Vector3(cos(turn) * one[3], 0.045 + 0.02 * (i % 2), sin(turn) * one[3]), Vector3(0.095, 0.075, 0.085), Color("#f2bd5e") if i % 3 else Color("#c67c28"), 8)
+				kit.ring(at + Basis.from_euler(tilt) * Vector3(0, 0.0, 0), one[3] - 0.07, 0.02, Color("#fff1cf"), tilt, 22)
+			kit.tube(Vector3(0.52, 0.15, 0.36), 0.12, 0.17, 0.14, Color("#fffaf0"), Vector3.ZERO, 22)
+			kit.tube(Vector3(0.52, 0.215, 0.36), 0.145, 0.145, 0.02, Color("#d8401f"), Vector3.ZERO, 22)
+		"bread":
+			var clay := _clay()
+			clay.ball(Vector3(-0.08, 0.32, -0.06), Vector3(1.2, 0.62, 0.66), Color("#c9803a"), 0.05)
+			for i in 4:
+				var x := -0.45 + i * 0.25
+				clay.ball(Vector3(x, 0.5, -0.06), Vector3(0.32, 0.36, 0.6), Color("#d8933f"), 0.05)
+				clay.paint(Vector3(x + 0.12, 0.62, -0.04), Vector3(0.08, 0.3, 0.5), Color("#f8dfa8"), 0.35, 0.0, Vector3(0, 0.35, 0))
+			clay.paint(Vector3(-0.08, 0.04, -0.06), Vector3(1.3, 0.24, 0.8), Color("#a5632a"), 0.4)
+			kit = clay.skin()
+			for i in 2:  # slices in front
+				var at := Vector3(0.3 + i * 0.13, 0.27 - i * 0.04, 0.36 + i * 0.09)
+				var turn := Vector3(-0.22, 0.3, 0)
+				kit.box(at, Vector3(0.46, 0.4, 0.07), Color("#c9803a"), turn)
+				kit.ball(at + Vector3(0, 0.2, -0.02), Vector3(0.5, 0.22, 0.08), Color("#c9803a"), 18, turn)
+				kit.box(at + Vector3(0.012, 0, 0.036), Vector3(0.39, 0.36, 0.03), Color("#fbe8bf"), turn)
+				kit.ball(at + Vector3(0.012, 0.185, 0.008), Vector3(0.42, 0.17, 0.05), Color("#fbe8bf"), 18, turn)
+			for i in 12:
+				kit.ball(Vector3(-0.5 + fposmod(i * 0.618, 1.0) * 0.8, 0.665, -0.15 + fposmod(i * 0.37, 1.0) * 0.2), Vector3(0.035, 0.016, 0.022), Color("#fff3d2"), 6, Vector3(0, i, 0))
+		"sunflower_snack":
+			_bowl(kit, Color("#c98a4a"), Color("#6b4a2a"))
+			for i in 58:
+				var out := 0.066 * sqrt(i)
+				var at := Vector3(cos(i * 2.4) * out, 0.6 - out * 0.22 + 0.02 * (i % 3), sin(i * 2.4) * out)
+				var turn := Vector3(0.3 * sin(i), i * 1.7, 0.3 * cos(i * 1.3))
+				kit.ball(at, Vector3(0.1, 0.05, 0.2), Color("#3a302b") if i % 3 else Color("#f0e2c4"), 9, turn)
+				if i % 3:
+					for side: float in [-1.0, 1.0]:
+						kit.ball(at + Basis.from_euler(turn) * Vector3(side * 0.02, 0.016, 0), Vector3(0.014, 0.024, 0.17), Color("#efe6d6"), 6, turn)
+			for i in 10:
+				var turn := i * 0.628
+				kit.leaf(Vector3(0.5, 0.5, 0.36) + Vector3(cos(turn), sin(turn), 0) * 0.06, Vector3(cos(turn) * 0.15, sin(turn) * 0.15, 0.03), 0.09, Color("#ffc42a"))
+			kit.ball(Vector3(0.5, 0.5, 0.39), Vector3(0.17, 0.17, 0.06), Color("#6b3d1d"), 14)
+		"ginataan":
+			_bowl(kit, Color("#3f7f9f"), Color("#fbe9c0"))
+			for i in 8:
+				var turn := i * 2.4
+				var at := Vector3(cos(turn) * 0.15 * sqrt(i), 0.55 + 0.02 * (i % 2), sin(turn) * 0.15 * sqrt(i))
+				kit.box(at, Vector3(0.2, 0.13, 0.17), Color("#ef942c") if i % 2 else Color("#f7ab42"), Vector3(0.15 * sin(i), turn, 0.1))
+				kit.box(at + Vector3(0, -0.005, 0), Vector3(0.205, 0.03, 0.175), Color("#4f8a3f"), Vector3(0.15 * sin(i), turn, 0.1))
+			for i in 3:  # shrimp
+				var at := Vector3([-0.18, 0.24, 0.02][i], 0.64, [0.14, 0.05, -0.2][i])
+				for k in 7:
+					var turn := k * 0.55 + i * 2.0
+					kit.ball(at + Vector3(cos(turn) * 0.095, 0.01, sin(turn) * 0.095), Vector3.ONE * (0.105 - 0.009 * k), Color("#f2835a") if k % 2 else Color("#ffb08a"), 9)
+			for i in 5:  # green beans
+				kit.capsule(Vector3(cos(i * 1.9 + 0.7) * 0.26, 0.62, sin(i * 1.9 + 0.7) * 0.24), 0.026, 0.24, Color("#4f9a3a"), Vector3(PI / 2.0, i * 1.1, 0), 8)
+		"kalabasa_pie":
+			kit.tube(Vector3(0, 0.05, 0), 0.66, 0.76, 0.08, PLATE, Vector3.ZERO, 32)
+			kit.tube(Vector3(0, 0.2, 0), 0.5, 0.6, 0.24, Color("#c98432"), Vector3.ZERO, 32)
+			kit.tube(Vector3(0, 0.32, 0), 0.55, 0.55, 0.05, Color("#dc7f26"), Vector3.ZERO, 32)
+			for i in 24:
+				var turn := TAU * i / 24.0
+				kit.ball(Vector3(cos(turn) * 0.57, 0.36, sin(turn) * 0.57), Vector3(0.17, 0.13, 0.16), Color("#e0a552").lightened(0.08 * (i % 2)), 10, Vector3(0, -turn, 0))
+			for i in 8:  # leaves of pastry
+				var turn := TAU * i / 8.0
+				kit.leaf(Vector3(cos(turn) * 0.27, 0.36, sin(turn) * 0.27), Vector3(cos(turn) * 0.19, 0.03, sin(turn) * 0.19), 0.13, Color("#f3cd86"))
+			for k in 4:
+				kit.ball(Vector3(0, 0.38 + k * 0.075, 0), Vector3(0.42 - k * 0.1, 0.13, 0.42 - k * 0.1), Color("#fffaf0"), 16)
+			kit.ball(Vector3(0.02, 0.68, 0), Vector3(0.05, 0.09, 0.05), Color("#fffaf0"), 8)
+			for i in 9:
+				kit.ball(Vector3(cos(i * 2.4) * 0.14, 0.5 + 0.02 * (i % 3), sin(i * 2.4) * 0.14), Vector3(0.03, 0.02, 0.03), Color("#a8622a"), 5)
+		"sweater":
+			var wool := Color("#e9ddd3", MeshKit.CLOTH)
+			var clay := _clay()
+			clay.limb(Vector3(0, 0.2, 0), Vector3(0, 0.72, 0), 0.31, 0.28, wool, 0.04)
+			clay.ball(Vector3(0, 0.42, 0), Vector3(0.8, 0.84, 0.4), wool, 0.08)
+			for side: float in [-1.0, 1.0]:
+				clay.limb(Vector3(side * 0.26, 0.8, 0), Vector3(side * 0.5, 0.5, 0.03), 0.15, 0.13, wool, 0.05)
+				clay.limb(Vector3(side * 0.5, 0.5, 0.03), Vector3(side * 0.56, 0.2, 0.08), 0.13, 0.115, wool, 0.04)
+				clay.ball(Vector3(side * 0.565, 0.13, 0.09), Vector3(0.26, 0.13, 0.26), Color("#b0705f", MeshKit.CLOTH), 0.01)
+			kit = clay.skin()
+			var rose := Color("#b0705f", MeshKit.CLOTH)
+			kit.tube(Vector3(0, -0.06, 0), 0.34, 0.33, 0.13, rose, Vector3.ZERO, 26)
+			for i in 3:
+				kit.ring(Vector3(0, 0.99 + i * 0.045, 0), 0.165 - 0.004 * i, 0.034, rose.lightened(0.05 * (i % 2)), Vector3.ZERO, 24)
+			kit.tube(Vector3(0, 1.06, 0), 0.13, 0.13, 0.04, Color("#6d4338"), Vector3.ZERO, 20)
+			# A row of hearts across the chest, and stitches above and below.
+			for i in 5:
+				var x := -0.26 + i * 0.13
+				var at := Vector3(x, 0.52, 0.325 - absf(x) * absf(x) * 1.2)
+				for side: float in [-1.0, 1.0]:
+					kit.ball(at + Vector3(side * 0.02, 0.018, 0), Vector3(0.055, 0.055, 0.03), Color("#cf4f5a"), 8)
+				kit.prism(at + Vector3(0, -0.022, 0), Vector3(0.086, 0.06, 0.022), Color("#cf4f5a"), Vector3(0, 0, PI))
+			for y: float in [0.4, 0.64]:
+				for i in 11:
+					var x := -0.3 + i * 0.06
+					kit.ball(Vector3(x, y + 0.018 * (i % 2), 0.322 - x * x * 1.2), Vector3(0.042, 0.03, 0.03), rose, 6)
 		"vitamins":
 			# An orange jar with a white lid, and a few round vitamins in front.
 			kit.tube(Vector3(0, 0.36, 0), 0.34, 0.34, 0.66, Color("#ff9a2e"), Vector3.ZERO, 30)

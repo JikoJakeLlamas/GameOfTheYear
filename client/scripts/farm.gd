@@ -121,6 +121,7 @@ func map_patches() -> Array:
 		[Rect2(-1.8, 5, 23.8, 1.2), sand], [Rect2(-1.8, rows + 0.8, 23.8, 1.2), sand], [Rect2(-2, 5, 1.2, rows - 3), sand],
 		[Rect2(21, 5, 1.2, rows - 3), sand], [Rect2(9.4, rows + 2, 1.2, 12), sand],
 		[Rect2(22, 5.6, 18.2, 1.2), sand], [Rect2(39, 0, 1.2, 17), sand],
+		[Rect2(40, 12.0, 10, 1), sand], [Rect2(50, 0, 1.2, 17), sand],
 		[Rect2(house), Scenery.ROOF], [Rect2(market), Color("#f1b13c")],
 	]
 	for name_of: String in Scenery.SOLID:
