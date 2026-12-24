@@ -33,6 +33,9 @@ const MODELS: Array[Vector2i] = [Vector2i(7, 40), Vector2i(11, 40)]
 ## The vet waits by the door of the clinic, next to a table with two small patients.
 const VET := Vector2i(14, 6)
 const VET_TABLE := Vector2i(16, 6)
+## The postman stands by the door of the Post Office, next to his cart with parcels.
+const POSTMAN := Vector2i(45, 6)
+const CART := Vector2i(44, 6)
 const FOUNTAIN := Rect2i(25, 22, 4, 4)
 const LAKE := Rect2i(48, 20, 6, 10)
 const DOCK := Rect2i(47, 26, 5, 2)
@@ -56,7 +59,7 @@ static func solid() -> Array:
 	var rects: Array = [FOUNTAIN] + BEDS + BENCHES + STALLS + CARS.keys()
 	for id: String in BUILDINGS:
 		rects.append(BUILDINGS[id]["rect"])
-	for tile in TABLES + MODELS + [VET, VET_TABLE]:
+	for tile in TABLES + MODELS + [VET, VET_TABLE, POSTMAN, CART]:
 		rects.append(Rect2i(tile, Vector2i.ONE))
 	# The dock leads over the water, so the lake is cut around it.
 	rects.append(Rect2i(LAKE.position, Vector2i(LAKE.size.x, DOCK.position.y - LAKE.position.y)))
@@ -277,6 +280,45 @@ func _goods(kit: MeshKit, id: String, left: Vector3, right: Vector3) -> void:
 			_planter(kit, right, 0.95)
 
 
+## A box in brown paper, tied with a ribbon.
+func _parcel(kit: MeshKit, at: Vector3, size: Vector3, paper: Color, ribbon: Color, turn := 0.0) -> void:
+	kit.box(at + Vector3(0, size.y / 2.0, 0), size, paper, Vector3(0, turn, 0))
+	kit.box(at + Vector3(0, size.y / 2.0, 0), Vector3(size.x * 0.16, size.y + 0.015, size.z + 0.015), ribbon, Vector3(0, turn, 0))
+	kit.box(at + Vector3(0, size.y / 2.0, 0), Vector3(size.x + 0.015, size.y + 0.015, size.z * 0.16), ribbon, Vector3(0, turn, 0))
+	for side: float in [-1.0, 1.0]:
+		kit.ball(at + Vector3(side * 0.06, size.y + 0.04, 0), Vector3(0.13, 0.08, 0.07), ribbon.lightened(0.1), 8, Vector3(0, 0, side * 0.5))
+
+
+func _parcels(kit: MeshKit, at: Vector3) -> void:
+	_parcel(kit, at + Vector3(-0.18, 0, 0), Vector3(0.5, 0.36, 0.42), Color("#c89a62"), Color("#e2574c"))
+	_parcel(kit, at + Vector3(0.32, 0, 0.06), Vector3(0.36, 0.28, 0.34), Color("#e9dcc0"), Color("#3f8fd2"), 0.3)
+	_parcel(kit, at + Vector3(-0.14, 0.36, 0), Vector3(0.34, 0.24, 0.3), Color("#8fc3d6"), Color("#fffaf0"), -0.25)
+
+
+## A red hand cart on two wheels, full of parcels and letters.
+func _mail_cart(kit: MeshKit, at: Vector3) -> void:
+	var red := Color("#c4402c")
+	kit.box(at + Vector3(0, 0.34, 0), Vector3(0.8, 0.06, 0.56), red.darkened(0.15))
+	for side: float in [-1.0, 1.0]:
+		kit.box(at + Vector3(0, 0.46, side * 0.27), Vector3(0.8, 0.22, 0.04), red)
+		kit.box(at + Vector3(side * 0.39, 0.46, 0), Vector3(0.04, 0.22, 0.56), red)
+		var hub := at + Vector3(0.05, 0.2, side * 0.33)
+		kit.ring(hub, 0.18, 0.035, Color("#2b2b30"), Vector3(PI / 2.0, 0, 0), 20)
+		kit.tube(hub, 0.045, 0.045, 0.06, Color("#d9b36c"), Vector3(PI / 2.0, 0, 0), 10)
+		for i in 4:
+			kit.box(hub, Vector3(0.025, 0.34, 0.02), Color("#d9b36c"), Vector3(0, 0, PI * i / 4.0))
+		kit.box(at + Vector3(-0.5, 0.5, side * 0.2), Vector3(0.36, 0.04, 0.04), WOOD, Vector3(0, 0, -0.5))
+	kit.box(at + Vector3(-0.64, 0.58, 0), Vector3(0.05, 0.05, 0.46), WOOD.lightened(0.1))
+	# An envelope on the side that faces the camera.
+	kit.box(at + Vector3(0.05, 0.46, 0.295), Vector3(0.24, 0.15, 0.012), Color("#fffaf0"))
+	for side: float in [-1.0, 1.0]:
+		kit.box(at + Vector3(0.05 + side * 0.055, 0.49, 0.304), Vector3(0.13, 0.015, 0.01), red, Vector3(0, 0, side * 0.6))
+	_parcel(kit, at + Vector3(-0.2, 0.38, -0.02), Vector3(0.32, 0.36, 0.36), Color("#c89a62"), Color("#2f8f5b"), 0.15)
+	_parcel(kit, at + Vector3(0.2, 0.38, -0.08), Vector3(0.3, 0.28, 0.28), Color("#f0c86a"), Color("#8a63c8"), -0.2)
+	for i in 4:
+		kit.box(at + Vector3(0.1 + i * 0.07, 0.6, 0.17), Vector3(0.04, 0.24, 0.2), Color("#fffaf0").darkened(0.06 * (i % 2)), Vector3(0.1, 0, 0.12 * (i - 1)))
+
+
 ## A white board with a paw print, facing the camera.
 func _paw(kit: MeshKit, at: Vector3, size: float, rim: Color) -> void:
 	var flat := Vector3(PI / 2.0 - 0.35, 0, 0)
@@ -411,6 +453,8 @@ func _public_buildings() -> void:
 			kit.box(c + Vector3(1.75, 0.55, 1.75), Vector3(0.42, 0.7, 0.36), Color("#c4402c"))
 			kit.capsule(c + Vector3(1.75, 0.92, 1.75), 0.2, 0.42, Color("#d65443"), Vector3(0, 0, PI / 2.0))
 			kit.box(c + Vector3(1.75, 0.86, 1.95), Vector3(0.26, 0.05, 0.03), Color("#33241a"))
+			_parcels(kit, c + Vector3(-1.75, 0.25, 1.3))
+			_mail_cart(kit, Vector3(CART.x + 0.5, 0, CART.y + 0.45))
 		_door(kit, c + Vector3(0, 0.12, 1.04))
 		_sign(kit, c + Vector3(0, 2.9, 2.0), BUILDINGS[id]["name"])
 	# Town hall: long wing, columns, clock tower and flag.

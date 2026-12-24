@@ -9,6 +9,7 @@ signal signed_out
 signal quests_changed(finished: Array)
 signal friend_answered(status: String)
 signal requests_changed(count: int)
+signal gift_arrived(waiting: int)
 signal farm_received(farm: Variant)  # someone's farm to visit, or null when they do not allow it
 
 const ELSEWHERE := 4001
@@ -172,6 +173,9 @@ func _receive(message: Dictionary) -> void:
 			return
 		"requests":
 			requests_changed.emit(int(message["count"]))
+			return
+		"gifts":
+			gift_arrived.emit(int(message["count"]))
 			return
 		"farm":
 			farm_received.emit(message["farm"])

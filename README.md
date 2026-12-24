@@ -55,6 +55,7 @@ Both need your own service accounts. Copy `server/.env.example` to `server/.env`
 | `docs/art/` | Reference pictures for the target look |
 | `server/src/game.ts` | All game rules, in SQLite transactions |
 | `server/src/friends.ts` | Friend codes, requests and lists. Nobody is ever told that a request was turned down |
+| `server/src/post.ts` | Gifts between friends, with ready-made notes. The limits and notes are under `post` in `catalog.json` |
 | `server/src/quests.ts` | Quest progress and rewards. The quests themselves are in `catalog.json` |
 | `server/src/weather.ts`, `client/scripts/daylight.gd` | Weather worked out from the time, and how it looks. Lamps and windows glow at night: use `MeshKit.glowing` |
 | `client/scripts/angler.gd` | The fishing line. The server picks the fish at the cast and checks the time of the pull |
@@ -69,7 +70,7 @@ Both need your own service accounts. Copy `server/.env.example` to `server/.env`
 
 - The server decides coins, items and time. The client only displays them.
 - Every action carries a `requestId`. The server applies each id once, so retries are safe.
-- Players never send each other free text. Greetings live in `catalog.json`, and the server refuses anything else.
+- Players never send each other free text. Greetings and gift notes live in `catalog.json`, and the server refuses anything else.
 - Prices, timers and pen sizes belong in `catalog.json`, not in code. A new decoration needs an entry in `items` and in `decor`, plus a shape and an icon. A new crop also needs an icon in `client/art/` and a shape in `crop_models.gd`; without a shape it looks like a tomato. A new penned animal needs sculpted parts, an icon, a pen in `scenery.gd`, and its joints and habits in `critter.gd`.
 
 ## Test

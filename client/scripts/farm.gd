@@ -9,6 +9,10 @@ const STAGE_STARTS: Array[float] = [0.0, 0.1, 0.45, 1.0]  # seed, sprout, growin
 var size := 20  # tiles from west to east
 var rows := 0  # and from north to south. More land adds rows.
 var land := 0
+var mail := false:  # a gift waits in the mailbox
+	set(value):
+		mail = value
+		_scenery.show_mail(value)
 var for_sale := false  # a sign offers more land
 var _land_tiers: Array
 var house: Rect2i
@@ -78,7 +82,7 @@ func set_land(tier: int) -> void:
 	arrival = Vector2i(10, rows + 1)
 	var selling := for_sale and tier < _land_tiers.size()
 	var plants := Scenery.trees(rows)
-	_lay_out(Scenery.yard(rows), [house, market] + Scenery.SOLID.values() + Scenery.PENS.values(), plants[0] + plants[1] + ([_sale_tile()] if selling else []))
+	_lay_out(Scenery.yard(rows), [house, market] + Scenery.SOLID.values() + Scenery.PENS.values(), plants[0] + plants[1] + [Scenery.MAILBOX] + ([_sale_tile()] if selling else []))
 	decor = {}
 	trees = {}
 	_paint = ""
@@ -87,6 +91,7 @@ func set_land(tier: int) -> void:
 	_scenery = Scenery.new()
 	_scenery.build(house, market, rows, selling)
 	add_child(_scenery)
+	_scenery.show_mail(mail)
 	if _overlay == null:
 		_overlay = _sheet(Vector2(size, rows), Color(1, 1, 1, 0.35))
 	var sheet: PlaneMesh = _overlay.mesh
@@ -101,6 +106,10 @@ func _sale_tile() -> Vector2i:
 
 func hits_sale_sign(from: Vector3, direction: Vector3) -> bool:
 	return for_sale and land < _land_tiers.size() and hits_building(Rect2i(_sale_tile() - Vector2i(1, 0), Vector2i(3, 1)), from, direction)
+
+
+func hits_mailbox(from: Vector3, direction: Vector3) -> bool:
+	return hits_building(Rect2i(Scenery.MAILBOX, Vector2i.ONE), from, direction)
 
 
 ## What the minimap draws, bottom first: [area, color] pairs.

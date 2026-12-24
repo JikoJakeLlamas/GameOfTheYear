@@ -83,6 +83,8 @@ test('daily quests stay the same all day, pay once, and change at midnight in th
   for (const kind of ['cow', 'duck', 'goat', 'pig']) act('buy_animal', { kind });
   act('buy', { item: 'mango_sapling', qty: 1 });
   act('plant_tree', { x: 5, y: 15, kind: 'mango' });
+  const friend = Number(game.db.prepare("INSERT INTO players (token_hash, name, avatar, coins, created_at) VALUES ('x', 'Friend', '{}', 0, 0)").run().lastInsertRowid);
+  game.db.prepare("INSERT INTO friends (asker, answerer, status, at) VALUES (?, ?, 'friends', ?)").run(friend, id, clock.t);
   assert.deepEqual(game.state(id).quests.daily!.map((q) => q.id), first.map((q) => q.id));
 
   const seen = new Set<string>();
@@ -107,6 +109,7 @@ test('daily quests stay the same all day, pay once, and change at midnight in th
   }
   assert.equal(seen.size, catalog.quests.daily.length, 'every daily quest comes up');
   assert.ok(Number(game.db.prepare('SELECT count(*) AS n FROM quest_progress WHERE day > 0').get()!.n) <= 3, 'old days are cleaned up');
+  game.db.exec('DELETE FROM friends');
   game.deletePlayer(id);
   assert.equal(game.db.prepare('SELECT count(*) AS n FROM quest_progress').get()!.n, 0);
 });
@@ -118,11 +121,11 @@ test('every quest in the catalog can be finished', () => {
   const produce = Object.values(catalog.crops).map((c) => c.produce);
   for (const q of [...guide, ...daily]) {
     const allowed = {
-      plant: Object.keys(catalog.crops), harvest: produce, sell: Object.keys(catalog.items), craft: Object.keys(catalog.craft.recipes), eat_out: [], plant_tree: Object.keys(catalog.trees), pick: Object.values(catalog.trees).map((t) => t.produce), reel: Object.keys(catalog.fishing.fish), rename: [], visit: [], greet: [],
+      plant: Object.keys(catalog.crops), harvest: produce, sell: Object.keys(catalog.items), craft: Object.keys(catalog.craft.recipes), eat_out: [], plant_tree: Object.keys(catalog.trees), pick: Object.values(catalog.trees).map((t) => t.produce), reel: Object.keys(catalog.fishing.fish), rename: [], visit: [], greet: [], send_gift: [],
       own: Object.keys(catalog.animals), feed: Object.keys(catalog.animals), collect: Object.values(catalog.animals).map((a) => a.produce),
     }[q.event] as string[] | undefined;
     assert.ok(allowed && (!q.of || allowed.includes(q.of)), q.text);
     for (const item of Object.keys(q.reward.items ?? {})) assert.ok(catalog.items[item], item);
-    assert.ok(!q.needs || q.needs === 'tree' || catalog.animals[q.needs]);
+    assert.ok(!q.needs || ['tree', 'friend'].includes(q.needs) || catalog.animals[q.needs]);
   }
 });

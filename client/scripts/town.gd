@@ -5,7 +5,7 @@ extends Place
 const FOLK := {
 	"Nena": "Hello! Lovely day for a walk.",
 	"Berto": "The Market buys everything you grow.",
-	"Luz": "The fountain is my favorite spot.",
+	"Luz": "Do you have a friend? Send a gift at the Post Office!",
 	"Isko": "Tap your llama to see how it is doing.",
 	"Mila": "Is an animal ill? Dr. Ana at the Vet Clinic can help.",
 	"Dado": "More shops will open soon. Come back again!",
@@ -30,6 +30,7 @@ const SKY_TALK := {
 	"night": "Good evening! The lamps are so pretty.",
 }
 const VET_LOOK := {"body": "woman", "skin": "#b57a50", "hair": "#2b1d17", "style": "ponytail", "outfit": "hoodie", "shirt": "#f3ead8", "pants": "#3c5488", "shoes": "sneakers", "shoe_color": "#f3ead8", "extra": "glasses", "accent": "#2f8f5b", "lips": "#e0795a"}
+const POSTMAN_LOOK := {"body": "man", "skin": "#d9a37a", "hair": "#2b1d17", "style": "short", "outfit": "jeans", "shirt": "#3f8fd2", "pants": "#3c5488", "shoes": "boots", "hat": "cap", "accent": "#c4402c", "extra": "mustache"}
 const GREET_SECONDS := 4.0
 
 var sky_talk := ""  # a key of SKY_TALK, or empty
@@ -60,12 +61,13 @@ func build(catalog: Dictionary) -> void:
 		model.set_process(false)  # they stand still
 		add_child(model)
 		_models.append(model)
-	var vet := Avatar.new()
-	vet.name = "DrAna"
-	vet.position = center(TownScenery.VET)
-	vet.rotation.y = 0.35
-	add_child(vet)
-	vet.dress(VET_LOOK)
+	for keeper: Array in [["DrAna", TownScenery.VET, 0.35, VET_LOOK], ["Pedring", TownScenery.POSTMAN, 0.2, POSTMAN_LOOK]]:
+		var worker := Avatar.new()
+		worker.name = keeper[0]
+		worker.position = center(keeper[1])
+		worker.rotation.y = keeper[2]
+		add_child(worker)
+		worker.dress(keeper[3])
 	for who: String in FOLK:
 		var person := Avatar.new()
 		var i := _folk.size()
@@ -112,7 +114,7 @@ func building_at(from: Vector3, direction: Vector3) -> String:
 	var best_distance := INF
 	for id: String in TownScenery.BUILDINGS:
 		var rect: Rect2i = TownScenery.BUILDINGS[id]["rect"]
-		var bounds := AABB(Vector3(rect.position.x, 0, rect.position.y), Vector3(rect.size.x, 3.4, rect.size.y + (1 if id == "vet" else 0)))  # with the vet herself
+		var bounds := AABB(Vector3(rect.position.x, 0, rect.position.y), Vector3(rect.size.x, 3.4, rect.size.y + (1 if id in ["vet", "post"] else 0)))  # with who works at the door
 		var hit: Variant = bounds.intersects_ray(from, direction)
 		if hit != null and from.distance_to(hit) < best_distance:
 			best = id

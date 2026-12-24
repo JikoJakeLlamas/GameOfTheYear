@@ -158,14 +158,18 @@ test('visitors see the farm but nothing private, and only while the owner allows
   assert.equal((await a.next('farm')).farm, null);
 });
 
-test('town: a request reaches the other player, and hiding ends the friendship', async () => {
-  const { visit } = await setup();
+test('town: a request and a gift reach the other player, and hiding ends the friendship', async () => {
+  const { visit, game } = await setup();
   const [a, b] = [await visit(1), await visit(2)];
   a.send({ t: 'friend', id: b.welcome.you });
   assert.equal((await a.next('friend')).status, 'sent');
   assert.equal((await b.next('requests')).count, 1);
   b.send({ t: 'friend', id: a.welcome.you });
   assert.equal((await b.next('friend')).status, 'friends');
+  game.addItem(a.player, 'egg', 1);
+  const friend = Number(game.db.prepare('SELECT id FROM friends').get()!.id);
+  game.act(a.player, 'send_gift', { friend, item: 'egg', qty: 1, note: 'enjoy', requestId: 'town-gift-1' });
+  assert.equal((await b.next('gifts')).count, 1);
   a.send({ t: 'hide', id: b.welcome.you });
   await a.next('welcome');
   a.send({ t: 'unhide' });

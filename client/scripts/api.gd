@@ -40,6 +40,11 @@ func friends(path := "", body := {}) -> Dictionary:
 	return await _send(HTTPClient.METHOD_GET if path.is_empty() else HTTPClient.METHOD_POST, "/v1/friends" + path, body)
 
 
+## The mailbox, the latest gifts sent, and which friends can get one today.
+func post_office() -> Dictionary:
+	return await _send(HTTPClient.METHOD_GET, "/v1/post")
+
+
 ## path is email, facebook, verify, signout or delete.
 func auth(path: String, body := {}) -> Dictionary:
 	if not _ensure_token():

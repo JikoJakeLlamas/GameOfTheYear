@@ -6,7 +6,7 @@ const PING_SECONDS := 60.0
 const DRAG_LIMIT := 18.0
 const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
-	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "heal": "chime", "vet_visit": "chime",
+	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
 	"paint_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
@@ -54,6 +54,10 @@ const MESSAGES := {
 	"friend_list_full": "Their friend list is full.",
 	"request_gone": "That request is gone.",
 	"not_friends": "You are not friends any more.",
+	"already_given": "This friend got a gift from you today. Try again tomorrow.",
+	"no_gifts_left": "You sent all your gifts for today.",
+	"mailbox_full": "Their mailbox is full. They need to open some gifts first.",
+	"gift_gone": "That gift is gone.",
 	"not_in_town": "Still connecting to the other players. Try again in a moment.",
 	"cannot_save": "Your phone could not save the login. Check free storage.",
 }
@@ -141,6 +145,8 @@ func _ready() -> void:
 		hud.show_requests(count)
 		Sounds.play("chime", -5.0, 0.0)
 		hud.toast("Someone wants to be your friend! Look under Social."))
+	crowd.gift_arrived.connect(_show_gifts)
+	hud.post_pressed.connect(_open_post)
 	hud.social_pressed.connect(_open_friends)
 	hud.friend_action.connect(_friend_action)
 	hud.fish_pressed.connect(_fish)
@@ -294,6 +300,27 @@ func _ping() -> void:
 		hud.show_requests(int(reply["data"]["friendRequests"]))
 		if is_playing():
 			state["weather"] = reply["data"]["weather"]
+			_show_gifts(int(reply["data"]["gifts"]))
+
+
+func _show_gifts(waiting: int) -> void:
+	if waiting > int(state["gifts"]):
+		Sounds.play("chime", -5.0, 0.0)
+		hud.toast("You got a gift! Look in your mailbox.")
+	state["gifts"] = waiting
+	farm.mail = waiting > 0
+	hud.show_gifts(waiting)
+
+
+## page is "mail" or "send".
+func _open_post(page: String, again := false) -> void:
+	var reply := await api.post_office()
+	if again and not hud.is_post_open():
+		return
+	if reply["ok"]:
+		hud.open_post(reply["data"], page, place == town)
+	else:
+		_explain(reply["error"])
 
 
 func _open_friends() -> void:
@@ -493,6 +520,7 @@ func _apply(new_state: Dictionary) -> void:
 	farm.set_decor(state["decor"])
 	farm.set_trees(state["trees"])
 	farm.paint_house(state["house"])
+	farm.mail = int(state["gifts"]) > 0
 	farm.refresh(now_ms())
 	herd.set_animals(state["animals"])
 	herd.refresh(now_ms())
@@ -529,6 +557,8 @@ func perform(action: String, params: Dictionary) -> bool:
 		camera.snap()
 		hud.uncover()
 	avatar.speed = _pace()
+	if action in ["send_gift", "open_gift"] and hud.is_post_open():
+		_open_post("mail")  # shows what is left, and what was sent
 	var result: Dictionary = reply["data"]["result"]
 	_last_result = result
 	var news := ""
@@ -537,6 +567,12 @@ func perform(action: String, params: Dictionary) -> bool:
 			news = ("+%d %s" % [result["qty"], catalog["items"][result["item"]]["name"]])
 			if result.get("sick", false):
 				news += "\nOh no, your %s does not feel well." % catalog["animals"][params["kind"]]["name"].to_lower()
+		"send_gift":
+			news = "Your gift is on its way to %s!" % result["to"]
+			avatar.emote("wave")
+		"open_gift":
+			news = "A gift! +%d %s" % [result["qty"], catalog["items"][result["item"]]["name"]]
+			avatar.emote("jump")
 		"heal":
 			news = "All better! Thank you."
 		"vet_visit":
@@ -706,6 +742,9 @@ func tap(screen: Vector2) -> void:
 	if farm.hits_building(farm.market, from, direction):
 		_visit_market()
 		return
+	if farm.hits_mailbox(from, direction):
+		_go_beside(Scenery.MAILBOX, _open_post.bind("mail"))
+		return
 	if farm.hits_building(farm.house, from, direction):
 		hud.open_paint()
 		return
@@ -773,6 +812,8 @@ func _enter_building(id: String) -> void:
 		hud.open_look(true)
 	elif id == "vet":
 		hud.open_vet()
+	elif id == "post":
+		_open_post("mail" if int(state["gifts"]) > 0 else "send")
 	elif catalog["energy"]["menus"].has(id):
 		hud.open_menu(id)
 	else:

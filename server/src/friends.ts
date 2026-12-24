@@ -21,16 +21,6 @@ export class Friends {
     this.game = game;
     this.asks = new Limiter(20, 3_600_000, game.now);
     game.db.exec(`
-CREATE TABLE IF NOT EXISTS friends (
-  id INTEGER PRIMARY KEY,
-  asker INTEGER NOT NULL REFERENCES players(id),
-  answerer INTEGER NOT NULL REFERENCES players(id),
-  status TEXT NOT NULL, -- 'asked', 'friends' or 'declined'
-  at INTEGER NOT NULL
-) STRICT;
-CREATE UNIQUE INDEX IF NOT EXISTS friends_pair ON friends (min(asker, answerer), max(asker, answerer));
-CREATE INDEX IF NOT EXISTS friends_by_asker ON friends (asker);
-CREATE INDEX IF NOT EXISTS friends_by_answerer ON friends (answerer);
 CREATE TABLE IF NOT EXISTS friend_codes (
   player_id INTEGER PRIMARY KEY REFERENCES players(id),
   code TEXT NOT NULL UNIQUE
@@ -49,6 +39,17 @@ CREATE TABLE IF NOT EXISTS friend_codes (
 
   areFriends(a: number, b: number) {
     return this.pair(a, b)?.status === 'friends';
+  }
+
+  /** This player's friends. `id` is the friendship, `player` must never reach a client. */
+  of(playerId: number) {
+    return this.game.db
+      .prepare(
+        `SELECT f.id, p.id AS player, p.name FROM friends f JOIN players p ON p.id = CASE WHEN f.asker = ?1 THEN f.answerer ELSE f.asker END
+         WHERE (f.asker = ?1 OR f.answerer = ?1) AND f.status = 'friends' ORDER BY p.name COLLATE NOCASE, f.id`,
+      )
+      .all(playerId)
+      .map((r) => ({ id: Number(r.id), player: Number(r.player), name: String(r.name) }));
   }
 
   waiting(playerId: number) {
@@ -145,8 +146,9 @@ CREATE TABLE IF NOT EXISTS friend_codes (
     return { farm: this.game.publicFarm(row.asker === playerId ? row.answerer : row.asker, true) };
   }
 
-  /** For players who hide each other. */
+  /** For players who hide each other. Gifts between them that nobody opened are gone too. */
   forget(a: number, b: number) {
+    this.game.db.prepare('DELETE FROM gifts WHERE opened_at IS NULL AND ((sender = ?1 AND receiver = ?2) OR (sender = ?2 AND receiver = ?1))').run(a, b);
     const row = this.pair(a, b);
     if (row) this.game.db.prepare('DELETE FROM friends WHERE id = ?').run(row.id);
   }

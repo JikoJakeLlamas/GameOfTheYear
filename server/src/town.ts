@@ -70,6 +70,12 @@ export class Town {
     if (person) this.send(person, { t: 'requests', count: this.friends.waiting(person.player) });
   }
 
+  /** The same for a gift. */
+  tellGift(playerId: number) {
+    const person = this.byPlayer.get(playerId);
+    if (person) this.send(person, { t: 'gifts', count: this.game.giftsWaiting(playerId) });
+  }
+
   /** Shows everyone the new name or clothes of a player who is in town. */
   refresh(playerId: number) {
     const person = this.byPlayer.get(playerId);

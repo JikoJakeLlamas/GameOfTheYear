@@ -7,7 +7,7 @@ const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "l
 		"calamansi", "banana", "coconut", "mango", "calamansi_juice", "banana_cue", "buko_pie", "mango_shake"] + FULL
 ## These fill their picture from edge to edge.
 const FULL: Array[String] = ["eggplant", "strawberry", "chili", "rice", "watermelon", "duck_egg", "goat_milk", "truffle",
-		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick"]
+		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift"]
 const Sculpt := preload("sculpt.gd")
 const LEAF := Color("#4c9a35")
 const PLATE := Color("#eef1f4")
@@ -252,6 +252,21 @@ static func mesh(part: String) -> ArrayMesh:
 			kit.ball(Vector3(0.42, 0.06, 0.34), Vector3(0.24, 0.07, 0.18), Color("#cfd6da"), 16)
 			kit.ball(Vector3(0.42, 0.085, 0.34), Vector3(0.18, 0.05, 0.13), Color("#e2574c"), 14)
 			kit.box(Vector3(0.62, 0.09, 0.26), Vector3(0.3, 0.03, 0.05), Color("#cfd6da"), Vector3(0, 0.35, 0.15))
+		"gift":
+			# A present in warm paper, with a big red bow and a small letter.
+			var bow := Color("#e2382c")
+			kit.box(Vector3(0, 0.27, 0), Vector3(0.84, 0.54, 0.7), Color("#ffe2a0"), Vector3(0, 0.4, 0))
+			kit.box(Vector3(0, 0.59, 0), Vector3(0.92, 0.16, 0.78), Color("#ffd070"), Vector3(0, 0.4, 0))
+			for turn: float in [0.4, 0.4 + PI / 2.0]:
+				kit.box(Vector3(0, 0.34, 0), Vector3(0.17, 0.67, 0.79 if turn < 1.0 else 0.93), bow, Vector3(0, turn, 0))
+			for side: float in [-1.0, 1.0]:
+				kit.ball(Vector3(side * 0.21, 0.83, 0.02), Vector3(0.4, 0.27, 0.2), bow, 18, Vector3(0, 0, side * 0.5))
+				kit.ball(Vector3(side * 0.22, 0.84, 0.1), Vector3(0.2, 0.12, 0.08), bow.darkened(0.3), 12, Vector3(0, 0, side * 0.5))
+				kit.box(Vector3(side * 0.17, 0.71, 0.22), Vector3(0.12, 0.03, 0.3), bow.darkened(0.08), Vector3(0.35, side * 0.5, 0))
+			kit.ball(Vector3(0, 0.77, 0.06), Vector3(0.18, 0.17, 0.17), bow.lightened(0.1), 14)
+			kit.box(Vector3(0.3, 0.2, 0.52), Vector3(0.42, 0.28, 0.03), Color("#fffaf0"), Vector3(-0.35, 0.15, -0.12))
+			kit.ball(Vector3(0.31, 0.21, 0.545), Vector3(0.1, 0.1, 0.04), bow, 10)
+			_shine(kit, Vector3(-0.27, 0.88, 0.12), Vector3(0.07, 0.04, 0.04), 0.5)
 		"sick":
 			# A sad, pale face with a thermometer and an ice bag.
 			kit.ball(Vector3(0, 0.5, 0), Vector3(1.0, 0.98, 0.7), Color("#c9d86a"), 30)

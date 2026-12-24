@@ -61,6 +61,8 @@ export type Catalog = {
   quests: QuestCatalog;
   greetings: Record<string, { text: string; move: string }>;
   avatar: Record<string, string[]>; // what a player can choose for each part. The first one is used when none was chosen.
+  /** Gifts between friends. Anything that can be sold can be given. */
+  post: { perDay: number; most: number; mailbox: number; notes: Record<string, string> };
   dealDiscount: number; // at the Clothing Shop, on a few things each day
   wardrobePrices: Record<string, Record<string, number>>; // paid once. What is not listed here is free.
 };
@@ -236,7 +238,29 @@ CREATE TABLE IF NOT EXISTS reports (
   at INTEGER NOT NULL,
   PRIMARY KEY (reporter_id, player_id)
 ) STRICT;
-CREATE INDEX IF NOT EXISTS reports_by_player ON reports (player_id);`;
+CREATE INDEX IF NOT EXISTS reports_by_player ON reports (player_id);
+CREATE TABLE IF NOT EXISTS friends (
+  id INTEGER PRIMARY KEY,
+  asker INTEGER NOT NULL REFERENCES players(id),
+  answerer INTEGER NOT NULL REFERENCES players(id),
+  status TEXT NOT NULL, -- 'asked', 'friends' or 'declined'
+  at INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS friends_pair ON friends (min(asker, answerer), max(asker, answerer));
+CREATE INDEX IF NOT EXISTS friends_by_asker ON friends (asker);
+CREATE INDEX IF NOT EXISTS friends_by_answerer ON friends (answerer);
+CREATE TABLE IF NOT EXISTS gifts (
+  id INTEGER PRIMARY KEY,
+  sender INTEGER REFERENCES players(id), -- NULL when the sender erased their account
+  receiver INTEGER NOT NULL REFERENCES players(id),
+  item TEXT NOT NULL,
+  qty INTEGER NOT NULL,
+  note TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  opened_at INTEGER -- NULL while it waits in the mailbox
+) STRICT;
+CREATE INDEX IF NOT EXISTS gifts_by_receiver ON gifts (receiver, opened_at);
+CREATE INDEX IF NOT EXISTS gifts_by_sender ON gifts (sender, at);`;
 
 const FEED = 'feed';
 /** Who may visit a farm, as stored in players.visits_open. */
@@ -259,6 +283,8 @@ export class Game {
   readonly now: () => number;
   /** Lets other parts erase what they store about a player. */
   readonly beforeDelete: ((playerId: number) => void)[] = [];
+  /** Actions of other parts, such as the post office. */
+  readonly moreActions: Record<string, (playerId: number, p: Params) => object> = {};
   readonly weather: Weather;
   /** Tests replace this. */
   random: () => number = Math.random;
@@ -420,12 +446,22 @@ export class Game {
       house: this.paint(playerId),
       visits: VISITS[Number(p.visits_open)]!,
       land: Number(p.land),
+      gifts: this.giftsWaiting(playerId),
     };
+  }
+
+  giftsWaiting(playerId: number) {
+    return Number(this.db.prepare('SELECT count(*) AS n FROM gifts WHERE receiver = ? AND opened_at IS NULL').get(playerId)!.n);
+  }
+
+  /** When today began, for everyone. */
+  dayStart() {
+    return this.quests.dayStart(this.quests.today());
   }
 
   /** Runs one player action at most once per requestId, inside a single transaction. */
   act(playerId: number, action: string, body: Params) {
-    const all = { ...this.actions, ...this.animalActions, ...this.buildActions, ...this.craftActions, ...this.foodActions, ...this.fishingActions, ...this.treeActions };
+    const all = { ...this.actions, ...this.animalActions, ...this.buildActions, ...this.craftActions, ...this.foodActions, ...this.fishingActions, ...this.treeActions, ...this.moreActions };
     const handler = Object.hasOwn(all, action) ? all[action] : undefined;
     if (!handler) throw new GameError(404, 'not_found');
     const { requestId, ...params } = body;
@@ -892,13 +928,13 @@ export class Game {
     return { item: item as string, qty: qty as number, price };
   }
 
-  private addItem(id: number, item: string, qty: number) {
+  addItem(id: number, item: string, qty: number) {
     this.db
       .prepare('INSERT INTO inventory (player_id, item, qty) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET qty = qty + excluded.qty')
       .run(id, item, qty);
   }
 
-  private takeItem(id: number, item: string, qty: number) {
+  takeItem(id: number, item: string, qty: number) {
     const r = this.db.prepare('UPDATE inventory SET qty = qty - ? WHERE player_id = ? AND item = ? AND qty >= ?').run(qty, id, item, qty);
     if (r.changes !== 1) throw new GameError(409, 'not_enough_items');
   }

@@ -8,6 +8,7 @@ import type { Facebook } from './facebook.ts';
 import { Friends } from './friends.ts';
 import { catalog, GameError, type Game } from './game.ts';
 import { createMailer, type Mailer } from './mailer.ts';
+import { Post } from './post.ts';
 import { Town } from './town.ts';
 
 const MAX_BODY = 8 * 1024;
@@ -61,7 +62,9 @@ export function createApp(game: Game, services: Services = {}) {
   const accounts = new Accounts(game, services.mailer ?? createMailer(undefined, undefined), services.facebook ?? null);
   const admin = new Admin(game);
   const friends = new Friends(game);
+  const post = new Post(game, friends);
   const town = new Town(game, friends);
+  post.onGift = (id) => town.tellGift(id);
   const buckets = new Map<string, { left: number; at: number }>();
 
   function limit(ip: string) {
@@ -161,7 +164,11 @@ export function createApp(game: Game, services: Services = {}) {
     if (is('GET', '/v1/catalog')) return catalog;
     if (is('GET', '/v1/auth/config')) return accounts.config();
     if (is('GET', '/v1/state')) return game.state(game.authenticate(token));
-    if (is('POST', '/v1/ping')) return { friendRequests: friends.waiting(game.authenticate(token)), weather: game.weather.forecast() };
+    if (is('POST', '/v1/ping')) {
+      const player = game.authenticate(token);
+      return { friendRequests: friends.waiting(player), gifts: game.giftsWaiting(player), weather: game.weather.forecast() };
+    }
+    if (is('GET', '/v1/post')) return post.view(game.authenticate(token));
     if (path === '/v1/friends' || path.startsWith('/v1/friends/')) return friendsApi(req, game.authenticate(token), path.slice('/v1/friends'.length));
     if (is('POST', '/v1/register')) return game.register(token, await readJson(req));
     if (is('POST', '/v1/auth/email')) return accounts.requestEmailCode(token, await readJson(req), ip);

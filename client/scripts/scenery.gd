@@ -5,6 +5,7 @@ extends Landscape
 const YARD := Rect2i(-9, -7, 59, 33)
 const FIRST_ROWS := 20  # of the field. Everything south of it moves when the land grows.
 const SALE := Vector2i(14, 23)
+const MAILBOX := Vector2i(-1, 4)
 ## Solid scenery, all outside the plantable field.
 const SOLID := {
 	"silo": Rect2i(21, -1, 2, 2), "barn": Rect2i(23, -1, 6, 5), "greenhouse": Rect2i(32, 0, 5, 6),
@@ -24,6 +25,8 @@ const BLOSSOMS: Array[Vector2i] = [Vector2i(44, 23), Vector2i(9, -4), Vector2i(-
 
 var _rotor: Node3D
 var _wheel: Node3D
+var _flag: Node3D  # on the mailbox, up when a gift waits
+var _letter: Node3D
 var _house_node: MeshInstance3D
 var _house_at: Rect2i
 static var wind_speed := 0.3  # how fast the windmill turns
@@ -40,6 +43,7 @@ func build(house: Rect2i, market: Rect2i, rows := FIRST_ROWS, for_sale := false)
 	_barn()
 	_greenhouse()
 	_small_buildings()
+	_mailbox()
 	_pond()
 	_garden()
 	_countryside()
@@ -448,6 +452,65 @@ func _small_buildings() -> void:
 	_rotor = blades.node()
 	_rotor.position = mill + Vector3(0, 4.3, 0.55)
 	add_child(_rotor)
+
+
+## A round-topped box on a post, with a small flower bed at its foot.
+func _mailbox() -> void:
+	var kit := MeshKit.new()
+	var at := Vector3(MAILBOX.x + 0.5, 0, MAILBOX.y + 0.5)
+	var blue := Color("#3f78c8")
+	for i in 7:
+		var turn := TAU * i / 7.0
+		kit.ball(at + Vector3(cos(turn) * 0.3, 0.05, sin(turn) * 0.3), Vector3(0.24, 0.16, 0.22), STONE.lightened(0.08 * (i % 3)), 8)
+	for i in 6:
+		var turn := TAU * (i + 0.5) / 6.0
+		var bloom := at + Vector3(cos(turn) * 0.22, 0.22, sin(turn) * 0.22)
+		kit.ball(bloom - Vector3(0, 0.06, 0), Vector3(0.18, 0.14, 0.18), Color("#4f9a3c", MeshKit.SMALL_LEAVES), 7)
+		kit.ball(bloom + Vector3(0, 0.04, 0), Vector3(0.11, 0.08, 0.11), Color("#f2d16b") if i % 2 else Color("#e88ab0"), 7)
+	kit.box(at + Vector3(0, 0.5, 0), Vector3(0.14, 1.0, 0.14), WOOD)
+	kit.box(at + Vector3(0, 0.82, 0.16), Vector3(0.09, 0.4, 0.09), WOOD, Vector3(0.75, 0, 0))
+	kit.box(at + Vector3(0, 1.0, 0.02), Vector3(0.46, 0.06, 0.76), WOOD.lightened(0.1))
+	# The box: straight sides under half a tube.
+	kit.box(at + Vector3(0, 1.13, 0), Vector3(0.44, 0.2, 0.72), blue)
+	kit.tube(at + Vector3(0, 1.23, 0), 0.22, 0.22, 0.72, blue, Vector3(PI / 2.0, 0, 0), 22)
+	for z: float in [-0.3, 0.3]:
+		kit.tube(at + Vector3(0, 1.23, z), 0.232, 0.232, 0.05, blue.darkened(0.2), Vector3(PI / 2.0, 0, 0), 22)
+		kit.box(at + Vector3(0, 1.13, z), Vector3(0.464, 0.2, 0.05), blue.darkened(0.2))
+	# The door at the front, a slot, a handle, and a heart.
+	kit.box(at + Vector3(0, 1.14, 0.37), Vector3(0.36, 0.18, 0.03), blue.lightened(0.18))
+	kit.tube(at + Vector3(0, 1.23, 0.37), 0.18, 0.18, 0.03, blue.lightened(0.18), Vector3(PI / 2.0, 0, 0), 20)
+	kit.box(at + Vector3(0, 1.29, 0.39), Vector3(0.2, 0.03, 0.02), Color("#22324c"))
+	kit.ball(at + Vector3(0, 1.1, 0.4), Vector3(0.06, 0.06, 0.05), Color("#f0c14b"), 8)
+	for side: float in [-1.0, 1.0]:
+		kit.ball(at + Vector3(side * 0.032, 1.215, 0.39), Vector3(0.085, 0.08, 0.025), Color("#e2574c"), 9)
+	kit.prism(at + Vector3(0, 1.17, 0.39), Vector3(0.12, 0.07, 0.022), Color("#e2574c"), Vector3(0, 0, PI))
+	kit.tube(at + Vector3(0.24, 1.2, 0.05), 0.035, 0.035, 0.04, Color("#f0c14b"), Vector3(0, 0, PI / 2.0), 10)
+	add_child(kit.node())
+	var flag := MeshKit.new()
+	flag.box(Vector3(0, 0.17, 0), Vector3(0.025, 0.38, 0.04), Color("#c4402c"))
+	flag.box(Vector3(0.1, 0.32, 0), Vector3(0.22, 0.15, 0.03), Color("#e2382c"))
+	_flag = flag.node()
+	_flag.position = at + Vector3(0.27, 1.2, 0.05)
+	add_child(_flag)
+	# A gift on top, tied with a ribbon.
+	var letter := MeshKit.new()
+	letter.box(Vector3(0, 0.13, 0), Vector3(0.34, 0.26, 0.34), Color("#fff3da"))
+	letter.box(Vector3(0, 0.27, 0), Vector3(0.38, 0.06, 0.38), Color("#fffaf0"))
+	for turn: float in [0.0, PI / 2.0]:
+		letter.box(Vector3(0, 0.15, 0), Vector3(0.07, 0.31, 0.385), Color("#e2574c"), Vector3(0, turn, 0))
+	for side: float in [-1.0, 1.0]:
+		letter.ball(Vector3(side * 0.08, 0.35, 0), Vector3(0.16, 0.1, 0.09), Color("#e2574c"), 9, Vector3(0, 0, side * 0.5))
+	letter.ball(Vector3(0, 0.33, 0), Vector3.ONE * 0.07, Color("#c4402c"), 8)
+	_letter = letter.node()
+	_letter.position = at + Vector3(0, 1.44, 0)
+	_letter.rotation.y = 0.35
+	add_child(_letter)
+	show_mail(false)
+
+
+func show_mail(waiting: bool) -> void:
+	_flag.rotation.x = 0.0 if waiting else PI / 2.0
+	_letter.visible = waiting
 
 
 func _pond() -> void:

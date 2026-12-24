@@ -230,8 +230,24 @@
       { "id": "milk", "text": "Collect 2 milk", "event": "collect", "of": "milk", "qty": 2, "reward": { "coins": 20 }, "needs": "cow" },
       { "id": "duck_egg", "text": "Collect 3 duck eggs", "event": "collect", "of": "duck_egg", "qty": 3, "reward": { "coins": 18 }, "needs": "duck" },
       { "id": "goat_milk", "text": "Collect 2 goat milk", "event": "collect", "of": "goat_milk", "qty": 2, "reward": { "coins": 28 }, "needs": "goat" },
-      { "id": "truffle", "text": "Collect 2 truffles", "event": "collect", "of": "truffle", "qty": 2, "reward": { "coins": 40 }, "needs": "pig" }
+      { "id": "truffle", "text": "Collect 2 truffles", "event": "collect", "of": "truffle", "qty": 2, "reward": { "coins": 40 }, "needs": "pig" },
+      { "id": "gift", "text": "Send a gift to a friend", "event": "send_gift", "qty": 1, "reward": { "coins": 15 }, "needs": "friend" }
     ]
+  },
+  "post": {
+    "perDay": 5,
+    "most": 3,
+    "mailbox": 20,
+    "notes": {
+      "hello": "Hello from my farm!",
+      "grew": "I grew this for you.",
+      "enjoy": "Enjoy! Eat well.",
+      "thanks": "Thank you for being my friend.",
+      "visit": "Come visit my farm!",
+      "birthday": "Happy birthday!",
+      "holidays": "Happy holidays!",
+      "well": "I hope you have a good day."
+    }
   },
   "greetings": {
     "hello": { "text": "Hello!", "move": "wave" },

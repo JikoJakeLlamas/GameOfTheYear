@@ -25,6 +25,7 @@ signal unhide_chosen
 signal visit_chosen(id: int)
 signal friend_chosen(id: int)
 signal social_pressed
+signal post_pressed(page: String)
 signal friend_action(path: String, body: Dictionary)
 signal seed_changed
 
@@ -76,6 +77,9 @@ var _toast_tween: Tween
 var _redraw_modal := Callable()
 var _update_modal := Callable()  # runs every second while a panel shows a countdown
 var _state: Dictionary
+var _waiting := {"requests": 0, "gifts": 0}  # what the Social button counts
+var _post_page := ""  # of the Post Office, or empty while it is closed
+var _gift := {}  # what the player is about to send
 var _in_shop := false  # the look panel was opened at the Clothing Shop
 var _catalog: Dictionary
 
@@ -199,6 +203,7 @@ func show_state(state: Dictionary, catalog: Dictionary) -> void:
 	_show_badge("craft", _finished_crafts())
 	_draw_sky()
 	_draw_energy()
+	show_gifts(int(state["gifts"]))
 	if _redraw_modal.is_valid():
 		_redraw_modal.call()
 
@@ -228,6 +233,7 @@ func is_modal_open() -> bool:
 func close_modal() -> void:
 	_redraw_modal = Callable()
 	_update_modal = Callable()
+	_post_page = ""
 	if _modal:
 		_root.remove_child(_modal)
 		_modal.queue_free()
@@ -1103,7 +1109,13 @@ func open_player(id: int, player_name: String) -> void:
 
 
 func show_requests(count: int) -> void:
-	_show_badge("social", count)
+	_waiting["requests"] = count
+	_show_badge("social", count + int(_waiting["gifts"]))
+
+
+func show_gifts(count: int) -> void:
+	_waiting["gifts"] = count
+	_show_badge("social", count + int(_waiting["requests"]))
 
 
 func _show_badge(id: String, count: int) -> void:
@@ -1146,7 +1158,182 @@ func open_friends(list: Dictionary) -> void:
 	if rows.get_child_count() == 0:
 		rows.add_child(_label("No friends yet. Trade codes with someone you know,\nor tap a player in town and press Add friend.", 18))
 	_scrolled(box, rows, "Friends", 300).custom_minimum_size = Vector2(620, 300)
+	var gifts := int(_waiting["gifts"])
+	box.add_child(_button("Mailbox", "Mailbox (%d)" % gifts if gifts > 0 else "Mailbox", func() -> void: post_pressed.emit("mail"), GREEN if gifts > 0 else BLUE))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func is_post_open() -> bool:
+	return not _post_page.is_empty()
+
+
+## The page is "mail" for gifts to open, or "send". Sending is only possible in town, at the Post Office.
+func open_post(post: Dictionary, page: String, can_send: bool) -> void:
+	var box := _open_panel("Post Office" if can_send else "Mailbox")
+	_post_page = page
+	box.add_theme_constant_override("separation", 12)
+	if can_send:
+		var tabs := HBoxContainer.new()
+		tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+		tabs.add_theme_constant_override("separation", 12)
+		var waiting: int = post["gifts"].size()
+		var group := ButtonGroup.new()
+		for tab: Array in [["mail", "My mail (%d)" % waiting if waiting > 0 else "My mail"], ["send", "Send a gift"]]:
+			var button := _choice("Post_" + tab[0], tab[1], group, func() -> void: open_post.call_deferred(post, tab[0], can_send))
+			button.custom_minimum_size.x = 200
+			button.set_pressed_no_signal(tab[0] == page)
+			tabs.add_child(button)
+		box.add_child(tabs)
+	if page == "send":
+		_gift_page(box, post)
+	else:
+		_mail_page(box, post, can_send)
+		box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func _mail_page(box: VBoxContainer, post: Dictionary, can_send: bool) -> void:
+	var rows := VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rows.add_theme_constant_override("separation", 10)
+	for gift: Dictionary in post["gifts"]:
+		var id := int(gift["id"])
+		var card := _card(rows)
+		card.add_child(_picture("gift", 64))
+		var words := VBoxContainer.new()
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		words.alignment = BoxContainer.ALIGNMENT_CENTER
+		words.add_theme_constant_override("separation", 0)
+		words.add_child(_label("From %s" % (gift["from"] if gift["from"] != null else "a friend"), 21))
+		var note := _label("\"%s\"" % _catalog["post"]["notes"].get(gift["note"], "For you!"), 18)
+		note.add_theme_color_override("font_color", Color("#ffd873"))
+		words.add_child(note)
+		card.add_child(words)
+		card.add_child(_button("OpenGift_%d" % id, "Open", func() -> void: action_requested.emit("open_gift", {"gift": id}), GREEN))
+	if post["gifts"].is_empty():
+		rows.add_child(_label("No gifts are waiting." if can_send else "No gifts are waiting.\nYou can send one to a friend at the Post Office in town.", 19))
+	if not post["sent"].is_empty():
+		rows.add_child(_label("Gifts you sent", 18))
+		for gift: Dictionary in post["sent"]:
+			var opened: bool = gift["opened"]
+			_friend_row(rows, "%s x%d for %s" % [_catalog["items"][gift["item"]]["name"], gift["qty"], gift["to"]], "Opened!" if opened else "Not opened yet", Color("#8fd06b") if opened else Color("#b8a88e"), [])
+	_scrolled(box, rows, "Mail", 380).custom_minimum_size.x = 620
+
+
+## Three lists side by side: who gets it, what is inside, and what the note says.
+func _gift_page(box: VBoxContainer, post: Dictionary) -> void:
+	var goods: Array = _catalog["items"].keys().filter(func(item: String) -> bool: return _catalog["items"][item].has("sellPrice") and owned(item) > 0)
+	var free: Array = post["friends"].filter(func(f: Dictionary) -> bool: return not f["given"])
+	var left := int(post["left"])
+	var problem := ""
+	if post["friends"].is_empty():
+		problem = "You have no friends here yet.\nPress Social to add someone you know."
+	elif left == 0:
+		problem = "You sent all your gifts for today.\nCome back tomorrow!"
+	elif free.is_empty():
+		problem = "All your friends got a gift from you today.\nCome back tomorrow!"
+	elif goods.is_empty():
+		problem = "Your bag has nothing to give yet.\nHarvest, cook or catch something first."
+	if not problem.is_empty():
+		var row := _card(box)
+		row.add_child(_picture("gift", 84))
+		var words := _label(problem, 20)
+		words.custom_minimum_size.x = 480
+		words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(words)
+		box.add_child(_button("Close", "Close", close_modal, BROWN))
+		return
+	var ids := free.map(func(f: Dictionary) -> int: return int(f["id"]))
+	if not _gift.get("friend", 0) in ids:
+		_gift["friend"] = ids[0]
+	if not _gift.get("item", "") in goods:
+		_gift["item"] = goods[0]
+	var notes: Dictionary = _catalog["post"]["notes"]
+	if not notes.has(_gift.get("note", "")):
+		_gift["note"] = notes.keys()[0]
+	var send := _button("SendGift", "", func() -> void: action_requested.emit("send_gift", _gift.duplicate()), GREEN)
+	send.custom_minimum_size.x = 470
+	var amounts := HBoxContainer.new()
+	var update := func() -> void:
+		_gift["qty"] = clampi(_gift.get("qty", 1), 1, owned(_gift["item"]))
+		for button: Button in amounts.get_children():
+			button.disabled = int(button.text) > owned(_gift["item"])
+			button.set_pressed_no_signal(int(button.text) == _gift["qty"])
+		send.text = "Send %s x%d to %s" % [_catalog["items"][_gift["item"]]["name"], _gift["qty"], free[ids.find(_gift["friend"])]["name"]]
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 18)
+	box.add_child(columns)
+	var column := func(title: String, content: Control, id: String, width: float) -> void:
+		var part := VBoxContainer.new()
+		part.add_theme_constant_override("separation", 6)
+		part.add_child(_label(title, 18))
+		content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_scrolled(part, content, id, 330).custom_minimum_size = Vector2(width, 330)
+		columns.add_child(part)
+
+	var people := VBoxContainer.new()
+	var who := ButtonGroup.new()
+	for friend: Dictionary in post["friends"]:
+		var id := int(friend["id"])
+		var button := _choice("GiftTo_%d" % id, friend["name"], who, func() -> void:
+			_gift["friend"] = id
+			update.call())
+		button.disabled = friend["given"]
+		button.set_pressed_no_signal(id == _gift["friend"])
+		if friend["given"]:
+			button.text += " (sent)"
+		people.add_child(button)
+	column.call("1. To", people, "GiftTo", 220)
+
+	var shelf := GridContainer.new()
+	shelf.columns = 4
+	shelf.add_theme_constant_override("h_separation", 8)
+	shelf.add_theme_constant_override("v_separation", 8)
+	var what := ButtonGroup.new()
+	for item: String in goods:
+		var button := _choice("Gift_" + item, "", what, func() -> void:
+			_gift["item"] = item
+			update.call())
+		button.custom_minimum_size = Vector2(98, 98)
+		button.set_pressed_no_signal(item == _gift["item"])
+		var picture := _picture(item, 60)
+		picture.position = Vector2(19, 6)
+		button.add_child(picture)
+		var stock := _label("x%d" % owned(item), 16)
+		stock.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		stock.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		stock.offset_bottom = -5
+		stock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		button.add_child(stock)
+		shelf.add_child(button)
+	column.call("2. Gift", shelf, "GiftWhat", 430)
+
+	var cards := VBoxContainer.new()
+	var words := ButtonGroup.new()
+	for note: String in notes:
+		var button := _choice("Note_" + note, notes[note], words, func() -> void: _gift["note"] = note)
+		button.set_pressed_no_signal(note == _gift["note"])
+		cards.add_child(button)
+	column.call("3. Note", cards, "GiftNote", 330)
+
+	var last := HBoxContainer.new()
+	last.alignment = BoxContainer.ALIGNMENT_CENTER
+	last.add_theme_constant_override("separation", 12)
+	last.add_child(_label("How many?", 19))
+	var many := ButtonGroup.new()
+	for qty in range(1, int(_catalog["post"]["most"]) + 1):
+		var button := _choice("GiftQty_%d" % qty, str(qty), many, func() -> void:
+			_gift["qty"] = qty
+			update.call())
+		button.custom_minimum_size.x = 60
+		amounts.add_child(button)
+	last.add_child(amounts)
+	last.add_child(send)
+	last.add_child(_button("Close", "Close", close_modal, BROWN))
+	box.add_child(last)
+	var rest := _label("You can send %d more %s today, one to each friend." % [left, "gift" if left == 1 else "gifts"], 17)
+	rest.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(rest)
+	update.call()
 
 
 func _friend_row(rows: VBoxContainer, title: String, note: String, color: Color, buttons: Array) -> void:
