@@ -10,6 +10,7 @@ const WALL := Color("#f6e7c6", MeshKit.PLASTERED)
 const TRIM := Color("#f7efe2", MeshKit.WOODEN)
 const STONE := Color("#c2b9a8", MeshKit.STONY)
 const IRON := Color("#3c3a3d")
+const GOLD := Color("#e8b83c")
 const PETALS: Array[Color] = [Color("#f48fb1"), Color("#fff3f7"), Color("#b98ae0"), Color("#ffc84a")]
 const PATCH := 14.0
 

@@ -8,7 +8,7 @@ const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
 	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "shoo": "pop", "spray": "splash", "deliver": "coin", "skip_order": "pop", "buy_vehicle": "coin", "paint_vehicle": "craft", "groom": "chime", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "offer": "pop", "buy_offer": "coin", "take_back": "pop", "take_earnings": "coin", "barangay_reward": "fanfare", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
-	"paint_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
+	"paint_house": "craft", "grow_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
 const MESSAGES := {
 	"offline": "No connection. Please try again.",
@@ -85,6 +85,8 @@ const MESSAGES := {
 	"already_ripe": "This one is ripe. Harvest it!",
 	"blocks_door": "Leave the door free, please.",
 	"not_sleepy": "You are not sleepy yet.",
+	"still_building": "The builders are still working on your house.",
+	"biggest_house": "Your house is already the biggest in town!",
 	"no_bed": "You need a bed to sleep in.",
 	"visit_again": "Please visit this farm again first.",
 	"finish_guide_first": "Finish your First steps quests first.",
@@ -118,6 +120,7 @@ var _may_help := false  # on the visited farm
 var visited: Farm  # someone else's farm, while looking around there
 var _visited_herd: Herd
 var _visited_room := {}
+var _visited_house := {}
 var avatar := Avatar.new()
 var herd := Herd.new()
 var camera := CameraRig.new()
@@ -666,13 +669,13 @@ func _go_inside() -> void:
 	_room_of = place as Farm
 	room = HouseRoom.new()
 	room.title = "My house" if mine else _room_of.title.replace("farm", "house")
-	room.build(catalog)
+	room.build(catalog, int((state["house"] if mine else _visited_house)["tier"]))
 	room.furnish(state["room"] if mine else _visited_room, _room_of.trophies)
 	add_child(room)
 	place = room
 	_outside_zoom = camera.zoom
-	camera.zoom = maxf(camera.zoom, 1.75)
-	camera.room_middle = Vector3(5.0, 0.0, 2.9)
+	camera.zoom = maxf(camera.zoom, room.fitting_zoom())
+	camera.room_middle = room.middle()
 	_arrive(place.center(place.arrival) + Vector3(0.5, 0, 0), PI, "room" if mine else "guest")
 
 
@@ -806,6 +809,7 @@ func _build_visited(their_farm: Dictionary) -> Farm:
 	_may_help = their_farm["mayHelp"]
 	hud.show_help(_may_help)
 	_visited_room = their_farm["room"]
+	_visited_house = their_farm["house"]
 	hud.show_heart(their_farm["hearted"])
 	add_child(visited)
 	_visited_herd = Herd.new()
@@ -867,6 +871,7 @@ func _apply(new_state: Dictionary) -> void:
 	if _sold_count(new_state) > _sold_count(state):
 		Sounds.play("coin", -5.0, 0.0)
 		hud.toast("Sold! Your coins wait at the Players' Market.", 3.5)
+	var bigger: bool = not state.is_empty() and state["name"] == new_state["name"] and int(new_state["house"]["tier"]) > int(state["house"]["tier"])
 	state = new_state
 	_clock_offset_ms = state["serverTime"] - Time.get_unix_time_from_system() * 1000.0
 	farm.plantings = state["plantings"]
@@ -888,6 +893,9 @@ func _apply(new_state: Dictionary) -> void:
 	if not hud.carrying.is_empty() and int(state["orders"][int(hud.carrying["job"])]["n"]) != int(hud.carrying["n"]):
 		hud.carrying = {}
 	hud.show_state(state, catalog)
+	if bigger:
+		Sounds.play("fanfare", -5.0, 0.0)
+		hud.toast("Your %s is ready!%s" % [catalog["house"]["tiers"][int(state["house"]["tier"]) - 1]["name"].to_lower(), " Step outside and come back in to see it." if room and _room_of == farm else ""], 4.0)
 	_mount()
 	if town:
 		town.show_deals(state["deals"])
@@ -1062,6 +1070,8 @@ func perform(action: String, params: Dictionary) -> bool:
 				news += "\nIt is all in your wardrobe now."
 				Sounds.play("coin", -4.0)
 			avatar.emote("wave")
+		"grow_house":
+			news = "The builders have started! Your %s will be ready in %s." % [catalog["house"]["tiers"][int(result["tier"]) - 1]["name"].to_lower(), hud.duration(state["house"]["doneAt"] - now_ms())]
 		"paint_house":
 			news = "Your house looks new!"
 		"set_visits":
@@ -1134,6 +1144,9 @@ func _process(delta: float) -> void:
 			_visited_herd.refresh(now_ms())
 		farm.refresh(now_ms())
 		_look_for_bugs()
+		if state["house"]["doneAt"] != null and now_ms() > state["house"]["doneAt"] and not _busy and not _travelling:
+			state["house"]["doneAt"] = null  # asks only once
+			_connect_again()
 		herd.refresh(now_ms())
 		if place == forest and forest:
 			forest.show_spots(state["forest"], now_ms())
@@ -1247,7 +1260,7 @@ func tap(screen: Vector2) -> void:
 		if _may_help and fruit.x >= 0:
 			_go_beside(fruit, _help.bind(fruit))
 			return
-		if visited.hits_building(visited.house, from, direction):
+		if visited.hits_building(visited.house, from, direction, visited.house_tall):
 			_go(_doorstep(visited), _go_inside)
 			return
 		var ground: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
@@ -1267,7 +1280,7 @@ func tap(screen: Vector2) -> void:
 	if farm.hits_mailbox(from, direction):
 		_go_beside(Scenery.MAILBOX, _open_post.bind("mail"))
 		return
-	if farm.hits_building(farm.house, from, direction):
+	if farm.hits_building(farm.house, from, direction, farm.house_tall):
 		_go(_doorstep(farm), _go_inside)
 		return
 	if farm.hits_sale_sign(from, direction):

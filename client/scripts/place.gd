@@ -43,8 +43,8 @@ func is_open(tile: Vector2i) -> bool:
 	return _grid.region.has_point(tile) and not _grid.is_point_solid(tile)
 
 
-func hits_building(rect: Rect2i, from: Vector3, direction: Vector3) -> bool:
-	var bounds := AABB(Vector3(rect.position.x, 0, rect.position.y), Vector3(rect.size.x, 2.4, rect.size.y))
+func hits_building(rect: Rect2i, from: Vector3, direction: Vector3, tall := 2.4) -> bool:
+	var bounds := AABB(Vector3(rect.position.x, 0, rect.position.y), Vector3(rect.size.x, tall, rect.size.y))
 	return bounds.intersects_ray(from, direction) != null
 
 

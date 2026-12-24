@@ -310,6 +310,12 @@
   },
   "house": {
     "paintPrice": 30,
+    "tiers": [
+      { "name": "Starter house", "moreSleep": 0, "price": 0, "wood": 0, "minutes": 0 },
+      { "name": "Cottage", "moreSleep": 15, "price": 800, "wood": 20, "minutes": 10 },
+      { "name": "Family house", "moreSleep": 30, "price": 3000, "wood": 40, "minutes": 60 },
+      { "name": "Grand house", "moreSleep": 40, "price": 9000, "wood": 80, "minutes": 240 }
+    ],
     "roof": ["#c4402c", "#4a6d9c", "#4f8a4a", "#66707e", "#7d5a9c", "#d98032"],
     "walls": ["#f6e7c6", "#f4f4f0", "#f3c9cf", "#c7dfee", "#cfe6c8", "#f5dc8a"]
   },
@@ -537,6 +543,7 @@
   "room": {
     "w": 10,
     "h": 7,
+    "perTier": { "w": 2, "h": 1 },
     "door": { "x": 4, "w": 2 },
     "sleep": { "energy": 60, "hours": 4 },
     "paintPrice": 25,

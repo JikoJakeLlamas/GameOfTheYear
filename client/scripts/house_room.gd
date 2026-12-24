@@ -8,6 +8,7 @@ const HEIGHTS := {"bookshelf": 1.8, "wardrobe": 2.0, "fridge": 2.0, "trophy_case
 var held := {}  # the piece being placed: kind, x, y, turn
 var _rules: Dictionary
 var _size: Vector2i
+var _tier := 1
 var _door: Rect2i  # free tiles in front of the way out
 var _furniture: Array = []
 var _drawn := ""
@@ -18,14 +19,26 @@ var _ghost: MeshInstance3D
 var _ghost_area: MeshInstance3D
 
 
-func build(catalog: Dictionary) -> void:
+## tier: the size of the house. Each one has a wider and deeper room, with the door still in the middle.
+func build(catalog: Dictionary, tier := 1) -> void:
 	_rules = catalog["room"]
-	_size = Vector2i(int(_rules["w"]), int(_rules["h"]))
-	_door = Rect2i(int(_rules["door"]["x"]), _size.y - 1, int(_rules["door"]["w"]), 1)
+	_tier = tier
+	var more: Dictionary = _rules["perTier"]
+	_size = Vector2i(int(_rules["w"]) + int(more["w"]) * (tier - 1), int(_rules["h"]) + int(more["h"]) * (tier - 1))
+	_door = Rect2i(int(_rules["door"]["x"]) + int(more["w"]) / 2 * (tier - 1), _size.y - 1, int(_rules["door"]["w"]), 1)
 	exit = Rect2i(_door.position.x, _size.y, _door.size.x, 1)
 	arrival = Vector2i(_door.position.x, _size.y - 2)
 	_lay_out(Rect2i(0, 0, _size.x, _size.y + 1), [], [])
 	_ghost_area = _sheet(Vector2.ONE, Color.WHITE)
+
+
+## Where the camera looks to see the whole room, and how close it can be.
+func middle() -> Vector3:
+	return Vector3(_size.x / 2.0, 0.0, _size.y * 0.414)
+
+
+func fitting_zoom() -> float:
+	return 17.5 / _size.x
 
 
 ## room: what the server says about it. trophies: for the trophy case.
@@ -204,7 +217,7 @@ func _shell(walls: Color, planks: Color) -> Node3D:
 		var x := 0.0
 		var i := 0
 		while x < w - 0.01:
-			var length := minf([2.6, 1.8, 3.1, 2.2][(row * 3 + i) % 4], w - x)
+			var length := minf([2.6, 1.8, 3.1, 2.2][(row * 3 + i) % 4] + (0.45 * (row * 3 % 4) if i == 3 and _tier > 1 else 0.0), w - x)
 			kit.box(Vector3(x + length / 2.0, -0.05, row * 0.5 + 0.25), Vector3(length - 0.015, 0.1, 0.485), wood.darkened(0.035 * ((row * 5 + i * 3) % 4)))
 			x += length
 			i += 1
@@ -235,8 +248,11 @@ func _shell(walls: Color, planks: Color) -> Node3D:
 	kit.box(Vector3((gap.x + gap.y) / 2.0, -0.04, h + 0.5), Vector3(gap.y - gap.x + 0.3, 0.12, 1.0), Landscape.STONE)
 	kit.box(Vector3((gap.x + gap.y) / 2.0, 0.015, h - 0.42), Vector3(1.5, 0.03, 0.62), Color("#a5713f", MeshKit.CLOTH))
 	kit.box(Vector3((gap.x + gap.y) / 2.0, 0.022, h - 0.42), Vector3(1.3, 0.03, 0.44), Color("#c9975c", MeshKit.CLOTH))
-	for x: float in [2.4, w - 2.4]:
-		_window(kit, Vector3(x, 1.72, 0.03))
+	for from_side: float in [[2.4], [2.6], [1.7, 4.4], [1.9, 5.0]][_tier - 1]:
+		for x: float in [from_side, w - from_side]:
+			_window(kit, Vector3(x, 1.72, 0.03))
+	if _tier > 1:
+		_finery(kit, w, h, trim)
 	# A picture of the farm, and one of the family llama.
 	var middle := w / 2.0
 	kit.box(Vector3(middle - 0.45, 1.75, 0.03), Vector3(0.94, 0.72, 0.06), Color("#e8b83c"))
@@ -254,6 +270,34 @@ func _shell(walls: Color, planks: Color) -> Node3D:
 		kit.ball(Vector3(middle + 0.45 + side * 0.07, 2.0, 0.085), Vector3(0.05, 0.12, 0.02), Color("#f0e2cc"), 8)
 		kit.ball(Vector3(middle + 0.45 + side * 0.045, 1.92, 0.1), Vector3.ONE * 0.026, Color("#222222"), 6)
 	return kit.node()
+
+
+## Bigger houses have lamps on the walls. The largest two also have pillars, and the grand one has gold on them.
+func _finery(kit: MeshKit, w: float, h: float, trim: Color) -> void:
+	var gold := Color("#e8b83c")
+	for x: float in [[4.3], [3.05, 5.75], [3.45, 6.5]][_tier - 2]:
+		for at: Vector3 in [Vector3(x, 1.75, 0.0), Vector3(w - x, 1.75, 0.0)]:
+			kit.ball(at + Vector3(0, -0.12, 0.03), Vector3(0.18, 0.26, 0.08), gold, 12)
+			kit.capsule(at + Vector3(0, -0.1, 0.12), 0.025, 0.2, gold, Vector3(PI / 2.0, 0, 0), 8)
+			kit.tube(at + Vector3(0, -0.03, 0.2), 0.05, 0.04, 0.1, trim, Vector3.ZERO, 12)
+			kit.tube(at + Vector3(0, 0.12, 0.2), 0.15, 0.09, 0.22, MeshKit.glowing(Color("#ffe3a0")), Vector3.ZERO, 16)
+	if _tier < 3:
+		return
+	# A deep molding under the beams.
+	for i in 2:
+		kit.box(Vector3(w / 2.0, TALL - 0.06 - i * 0.09, 0.05 - i * 0.02), Vector3(w, 0.09, 0.14 - i * 0.05), trim.darkened(0.05 * i))
+		for side: float in [0.05, w - 0.05]:
+			kit.box(Vector3(side, TALL - 0.06 - i * 0.09, h / 2.0), Vector3(0.14 - i * 0.05, 0.09, h), trim.darkened(0.05 * i))
+	for x: float in [0.18, w / 2.0 - 1.15, w / 2.0 + 1.15, w - 0.18]:
+		kit.tube(Vector3(x, TALL / 2.0, 0.02), 0.13, 0.11, TALL - 0.2, Color("#fbf3e2"), Vector3.ZERO, 16)
+		kit.box(Vector3(x, 0.1, 0.05), Vector3(0.34, 0.2, 0.26), trim.darkened(0.05))
+		kit.box(Vector3(x, TALL - 0.18, 0.05), Vector3(0.32, 0.14, 0.26), trim)
+		if _tier == 4:
+			for y: float in [0.24, TALL - 0.3]:
+				kit.ring(Vector3(x, y, 0.02), 0.125, 0.025, gold, Vector3.ZERO, 18)
+	if _tier == 4:
+		kit.box(Vector3(w / 2.0, 0.93, 0.07), Vector3(w, 0.025, 0.05), gold)
+		kit.box(Vector3(w / 2.0, TALL - 0.21, 0.05), Vector3(w, 0.03, 0.08), gold)
 
 
 func _window(kit: MeshKit, at: Vector3) -> void:

@@ -509,7 +509,7 @@ test('painting the house costs coins only when a color changes', () => {
   assert.throws(() => act('paint_house', { roof: '#000000', walls }), code('bad_color'));
   const { state } = act('paint_house', { roof: '#4a6d9c', walls });
   assert.equal(state.coins, 20);
-  assert.deepEqual(state.house, { roof: '#4a6d9c', walls });
+  assert.deepEqual([state.house.roof, state.house.walls], ['#4a6d9c', walls]);
 });
 
 test('players from before the llama gift get exactly one at start-up', () => {

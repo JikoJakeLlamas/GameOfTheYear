@@ -19,6 +19,7 @@ var trophies := []:
 var for_sale := false  # a sign offers more land
 var _land_tiers: Array
 var house: Rect2i
+var house_tall := 2.4  # for taps
 var market: Rect2i
 var plantings: Array = []
 var crops := CropField.new()
@@ -164,7 +165,8 @@ func planting_at(tile: Vector2i) -> Dictionary:
 func paint_house(look: Dictionary) -> void:
 	if str(look) != _paint:
 		_paint = str(look)
-		_scenery.paint_house(Color(look["roof"]), Color(look["walls"]))
+		house_tall = 2.4 + Scenery.STOREYS[int(look["tier"]) - 1]
+		_scenery.paint_house(look)
 
 
 func set_decor(list: Array) -> void:

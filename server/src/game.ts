@@ -14,6 +14,7 @@ import { type PetCatalog, Pets, PETS_SCHEMA } from './pets.ts';
 import { FESTIVAL_SCHEMA, type FestivalCatalog, Festivals } from './festivals.ts';
 import { HELP_SCHEMA, type HelpCatalog, Helpers } from './helpers.ts';
 import { Deliveries, DELIVERY_SCHEMA, type DeliveryCatalog } from './deliveries.ts';
+import { HOME_SCHEMA, Homes, type HomeTier } from './homes.ts';
 import { type PestCatalog, Pests } from './pests.ts';
 import { Forest, FOREST_SCHEMA, type ForestCatalog } from './forest.ts';
 import { Workshop, WORKSHOP_SCHEMA } from './workshop.ts';
@@ -80,7 +81,7 @@ export type Catalog = {
   farm: { size: number; house: Rect; market: Rect };
   /** Farm decorations. Those without a price are made with Craft, or come from a festival or the barangay farm. The key is also the item kept in the bag. Solid ones cannot be walked through. */
   decor: Record<string, { price?: number; solid: boolean }>;
-  house: { paintPrice: number; roof: string[]; walls: string[] }; // the first colors are free
+  house: { paintPrice: number; roof: string[]; walls: string[]; tiers: HomeTier[] }; // the first colors are free
   quests: QuestCatalog;
   greetings: Record<string, { text: string; move: string }>;
   moves: Record<string, { name: string; stays?: boolean }>; // those that stay last until the player walks
@@ -326,6 +327,7 @@ export class Game {
   private quests: Quests;
   readonly ranks: Ranks;
   private room: Room;
+  readonly homes: Homes;
   private bank: Bank;
   private health: Health;
   readonly garage: Garage;
@@ -346,12 +348,13 @@ export class Game {
     this.now = now;
     this.weather = new Weather(now);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + STABLE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA + FOREST_SCHEMA + FESTIVAL_SCHEMA + HELP_SCHEMA + BAZAAR_SCHEMA + BARANGAY_SCHEMA + DELIVERY_SCHEMA);
+    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + STABLE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA + FOREST_SCHEMA + FESTIVAL_SCHEMA + HELP_SCHEMA + BAZAAR_SCHEMA + BARANGAY_SCHEMA + DELIVERY_SCHEMA + HOME_SCHEMA);
     this.quests = new Quests(this.db, now, (id, { coins, items }) => {
       if (coins) this.db.prepare('UPDATE players SET coins = coins + ? WHERE id = ?').run(coins, id);
       for (const [item, qty] of Object.entries(items ?? {})) if (qty) this.addItem(id, item, qty);
     });
     this.ranks = new Ranks(this);
+    this.homes = new Homes(this);
     this.room = new Room(this);
     this.bank = new Bank(this);
     this.health = new Health(this);
@@ -442,7 +445,7 @@ export class Game {
   deletePlayer(id: number) {
     this.transaction(() => {
       for (const erase of this.beforeDelete) erase(id);
-      for (const table of ['orders', 'festival_days', 'festival_stars', 'forest_spots', 'pets', 'workshops', 'recipes', 'vehicles', 'health', 'savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'horses', 'animals', 'inventory'])
+      for (const table of ['orders', 'houses', 'festival_days', 'festival_stars', 'forest_spots', 'pets', 'workshops', 'recipes', 'vehicles', 'health', 'savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'horses', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
       this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
@@ -521,7 +524,7 @@ export class Game {
         .all(playerId)
         .map((r) => ({ ...r })),
       crafts: this.db.prepare('SELECT item, qty, ready_at AS readyAt FROM crafts WHERE player_id = ? ORDER BY id').all(playerId).map((r) => ({ ...r })),
-      house: this.paint(playerId),
+      house: { ...this.paint(playerId), ...this.homes.view(playerId) },
       room: this.room.view(playerId),
       bank: this.bank.view(playerId),
       health: this.health.view(playerId),

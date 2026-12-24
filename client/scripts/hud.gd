@@ -891,6 +891,7 @@ func open_build() -> void:
 	box.add_child(_button("GoInside", "Go inside the house", func() -> void:
 		close_modal()
 		inside_pressed.emit(), GREEN))
+	box.add_child(_button("GrowHouse", "Make the house bigger", open_house, BLUE))
 	box.add_child(_button("PaintHouse", "Paint the house", open_paint, BLUE))
 	box.add_child(_button("MoreLand", "Get more land", open_land, BLUE))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
@@ -986,18 +987,15 @@ func _centered(text: String) -> Label:
 	return label
 
 
-func open_paint() -> void:
-	stop_building()
-	var box := _open_panel("Paint the house")
-	var look: Dictionary = _state["house"].duplicate()
-	var price := int(_catalog["house"]["paintPrice"])
+## Adds a picture of a house. Call what it returns with a look to draw it.
+func _house_picture(box: Container, pixels: Vector2i, tier: int) -> Callable:
 	var scene := SubViewport.new()
-	scene.size = Vector2i(560, 280)
+	scene.size = pixels
 	scene.own_world_3d = true
 	_light_up(scene, Color("#86bb45"))
 	var lens := Camera3D.new()
 	lens.fov = 30.0
-	lens.position = Vector3(0, 7.2, 11.5)
+	lens.position = Vector3(0, 7.2, 11.5) * [1.0, 1.1, 1.3, 1.42][tier - 1] + Vector3(0, Scenery.STOREYS[tier - 1] * 0.4, 0)
 	lens.rotation.x = -0.46
 	scene.add_child(lens)
 	lens.make_current()
@@ -1005,9 +1003,72 @@ func open_paint() -> void:
 	var picture := TextureRect.new()
 	picture.texture = scene.get_texture()
 	box.add_child(picture)
-	var model := [Scenery.house_model(Color(look["roof"]), Color(look["walls"]))]
-	scene.add_child(model[0])
-	scene.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var model := [null]
+	return func(look: Dictionary) -> void:
+		if model[0]:
+			model[0].queue_free()
+		model[0] = Scenery.house_model(Color(look["roof"]), Color(look["walls"]), tier)
+		scene.add_child(model[0])
+		scene.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+## The next size of the house: how it looks, what it costs and how long the builders need.
+func open_house() -> void:
+	stop_building()
+	var box := _open_panel("Your house")
+	var look: Dictionary = _state["house"]
+	var tier := int(look["tier"])
+	var tiers: Array = _catalog["house"]["tiers"]
+	var pictures := HBoxContainer.new()
+	pictures.alignment = BoxContainer.ALIGNMENT_CENTER
+	pictures.add_theme_constant_override("separation", 16)
+	box.add_child(pictures)
+	for size: int in [tier, tier + 1]:
+		if size > tiers.size():
+			continue
+		var column := VBoxContainer.new()
+		pictures.add_child(column)
+		_house_picture(column, Vector2i(380, 250), size).call(look)
+		column.add_child(_label("%s: %s" % ["Now" if size == tier else "Next", tiers[size - 1]["name"]], 20))
+	if tier == tiers.size():
+		box.add_child(_label("No house in town is bigger. Well done!", 20))
+	elif look["doneAt"] != null:
+		var left: float = look["doneAt"] - clock.call()
+		box.add_child(_label("The builders are at work. Ready in %s.\nYou can still use your house." % duration(maxf(left, 1000.0)), 20))
+	else:
+		var next: Dictionary = tiers[tier]
+		var room: Dictionary = _catalog["room"]
+		box.add_child(_label("Inside: %d x %d tiles. A good sleep gives +%d energy.\nThe builders need %s. Your furniture stays where it is." % [
+				int(room["w"]) + int(room["perTier"]["w"]) * tier, int(room["h"]) + int(room["perTier"]["h"]) * tier,
+				int(room["sleep"]["energy"]) + int(next["moreSleep"]), _minutes(int(next["minutes"]))], 20))
+		var price := int(next["price"])
+		var wood := int(next["wood"])
+		var build := _button("BuildHouse", "Build for %d coins and %d wood" % [price, wood], func() -> void:
+			close_modal()
+			action_requested.emit("grow_house", {"tier": tier + 1}), GREEN)
+		var missing := PackedStringArray()
+		if int(_state["coins"]) < price:
+			missing.append("%d more coins" % (price - int(_state["coins"])))
+		if owned("wood") < wood:
+			missing.append("%d more wood" % (wood - owned("wood")))
+		if not missing.is_empty():
+			build.disabled = true
+			build.text = "%d coins and %d wood. You need %s." % [price, wood, " and ".join(missing)]
+		box.add_child(build)
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func _minutes(count: int) -> String:
+	return "%d minutes" % count if count < 60 else "1 hour" if count == 60 else "%d hours" % (count / 60)
+
+
+func open_paint() -> void:
+	stop_building()
+	var box := _open_panel("Paint the house")
+	var look: Dictionary = _state["house"].duplicate()
+	var price := int(_catalog["house"]["paintPrice"])
+	var show_look := _house_picture(box, Vector2i(560, 280), int(look["tier"]))
+	show_look.call(look)
 	var paint := _button("Paint", "", func() -> void:
 		close_modal()
 		action_requested.emit("paint_house", look), GREEN)
@@ -1025,10 +1086,7 @@ func open_paint() -> void:
 		for hex: String in _catalog["house"][part]:
 			var swatch := _swatch(hex, group, func() -> void:
 				look[part] = hex
-				model[0].queue_free()
-				model[0] = Scenery.house_model(Color(look["roof"]), Color(look["walls"]))
-				scene.add_child(model[0])
-				scene.render_target_update_mode = SubViewport.UPDATE_ONCE
+				show_look.call(look)
 				refresh.call())
 			swatch.name = "%s_%d" % [part, group.get_buttons().size() - 1]
 			swatch.set_pressed_no_signal(hex == look[part])

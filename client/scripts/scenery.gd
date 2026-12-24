@@ -41,7 +41,7 @@ func build(house: Rect2i, market: Rect2i, rows := FIRST_ROWS, for_sale := false)
 	_more = rows - FIRST_ROWS
 	_farm_ground(house)
 	_house_at = house
-	paint_house(ROOF, WALL)
+	paint_house({"roof": ROOF.to_html(false), "walls": WALL.to_html(false), "tier": 1, "doneAt": null})
 	_market(market)
 	_barn()
 	_greenhouse()
@@ -135,22 +135,31 @@ func _farm_ground(house: Rect2i) -> void:
 	add_child(kit.node())
 
 
-func paint_house(roof: Color, walls: Color) -> void:
+## How much higher the roof sits on each size of house.
+const STOREYS: Array[float] = [0.0, 1.1, 1.95, 1.95]
+
+
+## look: what the server says about the house.
+func paint_house(look: Dictionary) -> void:
 	if _house_node:
 		_house_node.queue_free()
-	_house_node = house_model(roof, walls)
+	var tier := int(look["tier"])
+	_house_node = house_model(Color(look["roof"]), Color(look["walls"]), tier, look["doneAt"] != null)
 	_house_node.position = _middle(_house_at)
 	add_child(_house_node)
-	_house_node.add_child(_smoke(Vector3(-1.6, 4.5, -0.75)))
+	_house_node.add_child(_smoke(Vector3(-1.6, 4.5 + STOREYS[tier - 1], -0.75)))
 
 
-static func house_model(roof: Color, walls: Color) -> MeshInstance3D:
+## tier: 1 is the starter house, 4 the grand one. building: with the scaffold of the builders.
+static func house_model(roof: Color, walls: Color, tier := 1, building := false) -> MeshInstance3D:
 	var kit := MeshKit.new()
 	var trim := TRIM
 	roof.a = MeshKit.TILED
 	walls.a = MeshKit.PLASTERED
 	var shutter := Color(roof.darkened(0.25), MeshKit.WOODEN)
 	var wood := WOOD
+	var up := Vector3(0, STOREYS[tier - 1], 0)
+	var tower := tier == 4  # stands where the windows on the right would be
 	kit.box(Vector3(0, 0.1, -0.1), Vector3(4.86, 0.26, 3.56), STONE.darkened(0.12))
 	for i in 11:
 		kit.box(Vector3(-2.2 + i * 0.44, 0.13, 1.66), Vector3(0.41, 0.24, 0.12), STONE.lightened(0.08 * (i % 3)))
@@ -164,14 +173,17 @@ static func house_model(roof: Color, walls: Color) -> MeshInstance3D:
 		for z: float in [-1.6, -0.2, 1.2]:
 			kit.box(Vector3(x, 1.15, z), Vector3(0.08, 2.0, 0.14), wood)
 	# Main roof runs sideways, with a front gable over the porch.
-	kit.roof(Vector3(0, 2.1, -0.2), 3.4, 1.6, 5.0, roof, walls, PI / 2.0)
-	kit.roof(Vector3(0, 2.1, 0.45), 2.2, 1.35, 2.4, roof, walls)
-	kit.box(Vector3(0, 3.05, 1.45), Vector3(0.09, 0.4, 0.06), wood)
-	_window(kit, Vector3(0, 2.55, 1.45), Vector2(0.42, 0.42))
-	for x: float in [-1.45, 1.45]:
+	kit.roof(up + Vector3(0, 2.1, -0.2), 3.4, 1.6, 5.0, roof, walls, PI / 2.0)
+	kit.roof(up + Vector3(0, 2.1, 0.45), 2.2, 1.35, 2.4, roof, walls)
+	kit.box(up + Vector3(0, 3.05, 1.45), Vector3(0.09, 0.4, 0.06), wood)
+	_window(kit, up + Vector3(0, 2.55, 1.45), Vector2(0.42, 0.42))
+	for x: float in [-1.45] if tower else [-1.45, 1.45]:
 		_window(kit, Vector3(x, 1.25, 1.34), Vector2(0.52, 0.72), shutter, true)
 	# Curtains, tied to the sides.
-	for spot: Array in [[Vector3(-1.45, 1.25, 1.34), 0.52, 0.72], [Vector3(1.45, 1.25, 1.34), 0.52, 0.72], [Vector3(0, 2.55, 1.45), 0.42, 0.42]]:
+	var curtained := [[Vector3(-1.45, 1.25, 1.34), 0.52, 0.72], [up + Vector3(0, 2.55, 1.45), 0.42, 0.42]]
+	if not tower:
+		curtained.append([Vector3(1.45, 1.25, 1.34), 0.52, 0.72])
+	for spot: Array in curtained:
 		for side: float in [-1.0, 1.0]:
 			for i in 3:
 				var fold: Vector3 = spot[0] + Vector3(side * spot[1] * (0.44 - i * 0.085), spot[2] * (0.06 + i * 0.07), 0.088)
@@ -197,9 +209,9 @@ static func house_model(roof: Color, walls: Color) -> MeshInstance3D:
 		kit.box(Vector3(-1.02 + i * 0.34, 1.93, 2.27), Vector3(0.3, 0.16, 0.05), roof.lightened(0.08 * (i % 2)))
 	# Brick chimney.
 	for i in 9:
-		kit.box(Vector3(-1.6, 2.35 + i * 0.2, -0.75), Vector3(0.62, 0.19, 0.62), Color("#a8604a").darkened(0.1 * (i % 2)))
-	kit.box(Vector3(-1.6, 4.2, -0.75), Vector3(0.8, 0.14, 0.8), STONE.lightened(0.1))
-	kit.tube(Vector3(-1.6, 4.36, -0.75), 0.17, 0.15, 0.24, Color("#8a4a38"))
+		kit.box(up + Vector3(-1.6, 2.35 + i * 0.2, -0.75), Vector3(0.62, 0.19, 0.62), Color("#a8604a").darkened(0.1 * (i % 2)))
+	kit.box(up + Vector3(-1.6, 4.2, -0.75), Vector3(0.8, 0.14, 0.8), STONE.lightened(0.1))
+	kit.tube(up + Vector3(-1.6, 4.36, -0.75), 0.17, 0.15, 0.24, Color("#8a4a38"))
 	# Moss where the wall meets the ground.
 	for i in 26:
 		var x := fposmod(i * 0.618, 1.0) * 4.7 - 2.35
@@ -211,7 +223,154 @@ static func house_model(roof: Color, walls: Color) -> MeshInstance3D:
 			kit.ball(at, Vector3(0.34, 0.32, 0.32), Color("#4d8f35", MeshKit.LEAFY), 7)
 			kit.leaves(at, Vector3(0.32, 0.3, 0.3), 7, 0.14, Color("#62a843"), 0.1)
 			kit.ball(at + Vector3(0, 0.18, 0.06), Vector3.ONE * 0.13, PETALS[i % 4], 6)
+	if tier > 1:
+		_upstairs(kit, tier, roof, walls, shutter)
+	if tower:
+		_tower(kit, Vector3(1.72, 0, 1.12), roof, walls, shutter)
+	if building:
+		_scaffold(kit, 2.1 + up.y)
 	return kit.node()
+
+
+## What a bigger house has above the first floor.
+static func _upstairs(kit: MeshKit, tier: int, roof: Color, walls: Color, shutter: Color) -> void:
+	var tall := STOREYS[tier - 1]
+	var sides: Array = [-1.45] if tier == 4 else [-1.45, 1.45]
+	kit.box(Vector3(0, 2.1 + tall / 2.0, -0.2), Vector3(4.4, tall + 0.1, 3.0), walls)
+	for x: float in [-2.16, -0.76, 0.76, 2.16]:
+		kit.box(Vector3(x, 2.12 + tall / 2.0, 1.31), Vector3(0.15, tall, 0.1), WOOD)
+	kit.box(Vector3(0, 2.08 + tall, 1.31), Vector3(4.44, 0.13, 0.1), WOOD)
+	for x: float in [-2.21, 2.21]:
+		kit.box(Vector3(x, 2.12, -0.2), Vector3(0.08, 0.13, 3.0), WOOD)
+		for z: float in [-1.6, -0.2, 1.2]:
+			kit.box(Vector3(x, 2.12 + tall / 2.0, z), Vector3(0.08, tall, 0.14), WOOD)
+	if tier == 2:
+		for x: float in sides:
+			_window(kit, Vector3(x, 2.46, 1.34), Vector2(0.56, 0.44), shutter)
+	else:
+		for x: float in sides:
+			_window(kit, Vector3(x, 3.16, 1.34), Vector2(0.52, 0.78), shutter, true)
+		_balcony(kit, tier == 4)
+		# A second chimney.
+		for i in 7:
+			kit.box(Vector3(1.6, 2.75 + tall + i * 0.2, -0.75), Vector3(0.5, 0.19, 0.5), Color("#a8604a").darkened(0.1 * (i % 2)))
+		kit.box(Vector3(1.6, 4.2 + tall, -0.75), Vector3(0.66, 0.12, 0.66), STONE.lightened(0.1))
+		# Cut stones up the corners.
+		for i in 10:
+			for x: float in [-2.2, 2.2]:
+				kit.box(Vector3(x, 0.42 + i * 0.37, 1.32), Vector3(0.36 if i % 2 else 0.24, 0.33, 0.16), STONE.lightened(0.06 * (i % 3)))
+	# Roses climb up beside the window.
+	for i in 16:
+		var t := i / 15.0
+		var at := Vector3(-2.28 + 0.13 * sin(i * 1.9) + 0.35 * t * t, 0.3 + t * (1.9 + tall * 0.7), 1.42)
+		kit.ball(at, Vector3(0.3, 0.3, 0.16), Color("#4d8f35", MeshKit.LEAFY), 6)
+		kit.leaves(at, Vector3(0.3, 0.3, 0.18), 6, 0.13, Color("#62a843"), -0.2)
+		if i % 2 == 0:
+			blossom(kit, at + Vector3(0.05, 0.05, 0.12), 0.09, PETALS[0] if i % 4 else PETALS[1])
+	for side: float in [-1.0, 1.0]:
+		_planter(kit, Vector3(side * 1.12, 0.05, 2.12), 0.8)
+	# A golden rooster turns with the wind.
+	var top := Vector3(0, 3.86 + tall, -0.2)
+	kit.tube(top + Vector3(0, 0.22, 0), 0.03, 0.02, 0.5, IRON)
+	kit.box(top + Vector3(0, 0.3, 0), Vector3(0.5, 0.025, 0.025), IRON)
+	kit.ball(top + Vector3(0, 0.55, 0), Vector3(0.3, 0.2, 0.08), GOLD, 10)
+	kit.ball(top + Vector3(0.13, 0.67, 0), Vector3(0.13, 0.15, 0.07), GOLD, 8)
+	kit.prism(top + Vector3(0.23, 0.66, 0), Vector3(0.06, 0.09, 0.04), Color("#e0862c"), Vector3(0, 0, -PI / 2.0))
+	kit.ball(top + Vector3(0.13, 0.77, 0), Vector3(0.1, 0.07, 0.04), Color("#d63f31"), 7)
+	for i in 3:
+		kit.leaf(top + Vector3(-0.1, 0.56, 0), Vector3(-0.16, 0.06 + 0.07 * i, 0), 0.08, GOLD.darkened(0.1 * i))
+
+
+## Over the porch, with a glass door. The grand one has round pillars below and gold on the rail.
+static func _balcony(kit: MeshKit, grand: bool) -> void:
+	var glass := MeshKit.glowing(Color("#ffd98a"))
+	kit.box(Vector3(0, 2.98, 1.33), Vector3(1.12, 1.56, 0.08), TRIM)
+	for side: float in [-1.0, 1.0]:
+		kit.box(Vector3(side * 0.25, 2.96, 1.37), Vector3(0.42, 1.4, 0.06), glass)
+		for y: float in [2.62, 3.08, 3.42]:
+			kit.box(Vector3(side * 0.25, y, 1.41), Vector3(0.44, 0.05, 0.04), TRIM)
+		for i in 3:
+			kit.box(Vector3(side * (0.43 - i * 0.06), 3.0 + i * 0.05, 1.405), Vector3(0.05, 1.28 - i * 0.12, 0.012), Color("#fbf3e4").darkened(0.09 * (i % 2)))
+		kit.ball(Vector3(side * 0.06, 2.92, 1.43), Vector3.ONE * 0.06, GOLD, 8)
+	kit.box(Vector3(0, 2.1, 1.86), Vector3(2.5, 0.14, 1.12), STONE.lightened(0.12) if grand else WOOD.lightened(0.1))
+	var rail := Color("#fffaf0", MeshKit.WOODEN)
+	for i in 13:
+		var x := lerpf(-1.16, 1.16, i / 12.0)
+		kit.tube(Vector3(x, 2.38, 2.34), 0.035, 0.025, 0.42, rail, Vector3.ZERO, 8)
+		kit.ball(Vector3(x, 2.3, 2.34), Vector3(0.09, 0.14, 0.09), rail, 8)
+	for side: float in [-1.18, 1.18]:
+		for i in 4:
+			kit.tube(Vector3(side, 2.38, 1.5 + i * 0.22), 0.035, 0.025, 0.42, rail, Vector3.ZERO, 8)
+		kit.box(Vector3(side, 2.62, 1.86), Vector3(0.1, 0.07, 1.06), rail)
+		kit.box(Vector3(side, 2.42, 2.34), Vector3(0.14, 0.56, 0.14), rail)
+		kit.ball(Vector3(side, 2.78, 2.34), Vector3.ONE * 0.18, GOLD if grand else rail, 12)
+	kit.box(Vector3(0, 2.62, 2.34), Vector3(2.4, 0.07, 0.1), rail)
+	_flower_box(kit, Vector3(0, 2.5, 2.47), 1.5)
+	if grand:
+		for side: float in [-0.95, 0.95]:
+			kit.tube(Vector3(side, 1.1, 2.12), 0.15, 0.12, 1.72, Color("#fffaf0"), Vector3.ZERO, 18)
+			kit.tube(Vector3(side, 0.3, 2.12), 0.2, 0.17, 0.14, STONE.lightened(0.15), Vector3.ZERO, 18)
+			kit.tube(Vector3(side, 1.94, 2.12), 0.14, 0.21, 0.16, Color("#fffaf0"), Vector3.ZERO, 18)
+			kit.ring(Vector3(side, 1.84, 2.12), 0.135, 0.022, GOLD, Vector3.ZERO, 18)
+
+
+## A round tower with a pointed roof and a flag.
+static func _tower(kit: MeshKit, at: Vector3, roof: Color, walls: Color, shutter: Color) -> void:
+	var eaves := 4.75
+	kit.tube(at + Vector3(0, 0.2, 0), 0.86, 0.82, 0.42, STONE, Vector3.ZERO, 24)
+	kit.tube(at + Vector3(0, eaves / 2.0, 0), 0.75, 0.75, eaves, walls, Vector3.ZERO, 28)
+	for y: float in [2.1, 3.7, eaves - 0.06]:
+		kit.ring(at + Vector3(0, y, 0), 0.76, 0.05, WOOD, Vector3.ZERO, 28)
+	for i in 14:
+		var angle := i * TAU / 14.0
+		kit.box(at + Vector3(sin(angle) * 0.82, eaves - 0.2, cos(angle) * 0.82), Vector3(0.09, 0.2, 0.16), WOOD, Vector3(0, angle, 0))
+	_window(kit, at + Vector3(0, 1.25, 0.74), Vector2(0.5, 0.78), shutter, true)
+	_window(kit, at + Vector3(0, 2.92, 0.74), Vector2(0.5, 0.78), shutter, true)
+	_window(kit, at + Vector3(0, 4.2, 0.74), Vector2(0.4, 0.42))
+	# Rows of tiles, each lying on the one below.
+	var rows := 9
+	for row in rows:
+		var low := 1.02 * (1.0 - row / float(rows))
+		var next := 1.02 * (1.0 - (row + 1.0) / rows)
+		var y := eaves + row * 0.19
+		kit.tube(at + Vector3(0, y + 0.1, 0), low, next + 0.02, 0.2, roof.darkened(0.28), Vector3.ZERO, 24)
+		var count := maxi(5, roundi(low * 20.0))
+		for i in count:
+			var angle := (i + 0.5 * (row % 2)) * TAU / count
+			var out := Vector3(sin(angle), 0, cos(angle))
+			var tint := roof.darkened(0.16 * fposmod(sin(row * 12.9 + i * 78.2) * 437.5, 1.0))
+			kit.ball(at + Vector3(0, y + 0.05, 0) + out * (low - 0.03), Vector3(TAU * low / count * 1.05, 0.28, 0.08), tint, 8, Vector3(-0.45, angle, 0))
+	var tip := at + Vector3(0, eaves + rows * 0.19, 0)
+	kit.ball(tip, Vector3.ONE * 0.2, GOLD, 12)
+	kit.tube(tip + Vector3(0, 0.38, 0), 0.025, 0.018, 0.7, GOLD.darkened(0.1))
+	kit.box(tip + Vector3(0.25, 0.58, 0), Vector3(0.48, 0.26, 0.025), Color(roof.lightened(0.12), MeshKit.CLOTH), Vector3(0, 0.2, 0.05))
+	kit.ball(tip + Vector3(0.25, 0.58, 0.02), Vector3(0.14, 0.14, 0.03), Color("#fff6df"), 10, Vector3(0, 0.2, 0))
+
+
+## Poles, planks and a ladder. The door stays free.
+static func _scaffold(kit: MeshKit, eaves: float) -> void:
+	var pole := Color("#c79a5f", MeshKit.WOODEN)
+	var tall := eaves + 1.5
+	for x: float in [-2.5, -1.25, 1.25, 2.5]:
+		kit.tube(Vector3(x, tall / 2.0, 2.45), 0.055, 0.045, tall, pole.darkened(0.1), Vector3.ZERO, 8)
+	for level: float in [eaves + 0.05, eaves + 1.05]:
+		kit.capsule(Vector3(0, level, 2.45), 0.04, 5.3, pole, Vector3(0, 0, PI / 2.0), 8)
+	for i in 3:
+		kit.box(Vector3(0, eaves + 0.12, 1.95 + i * 0.2), Vector3(5.2, 0.05, 0.18), pole.lightened(0.05 * i))
+	for side: float in [-1.0, 1.0]:
+		kit.capsule(Vector3(side * 1.88, eaves / 2.0 + 0.1, 2.5), 0.035, eaves * 1.12, pole.darkened(0.15), Vector3(0, 0, side * 0.52), 8)
+	# The ladder leans on the planks.
+	for x: float in [-2.3, -1.9]:
+		kit.box(Vector3(x, eaves / 2.0 + 0.15, 2.72), Vector3(0.06, eaves + 0.5, 0.06), pole.darkened(0.2), Vector3(-0.12, 0, 0))
+	for i in int(eaves / 0.3):
+		kit.box(Vector3(-2.1, 0.3 + i * 0.3, 2.72 + (eaves / 2.0 - 0.15 - i * 0.3) * 0.12), Vector3(0.4, 0.045, 0.05), pole)
+	# New planks, a pot of paint and a cloth over the unfinished part.
+	for i in 6:
+		kit.box(Vector3(1.9, 0.08 + (i / 2) * 0.09, 2.62 + (i % 2) * 0.22), Vector3(1.3, 0.08, 0.2), pole.lightened(0.06 * (i % 3)))
+	kit.tube(Vector3(0.6, eaves + 0.27, 2.15), 0.1, 0.11, 0.22, Color("#dfe4e8"))
+	kit.tube(Vector3(0.6, eaves + 0.385, 2.15), 0.095, 0.095, 0.01, Color("#4a8fd0"))
+	for i in 9:
+		kit.capsule(Vector3(1.5 + i * 0.12, eaves + 0.62, 2.42), 0.07, 0.95, Color("#5b93c4", MeshKit.CLOTH).darkened(0.09 * (i % 2)), Vector3.ZERO, 8)
 
 
 func _market(rect: Rect2i) -> void:

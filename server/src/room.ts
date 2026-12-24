@@ -3,6 +3,7 @@ import { catalog, type Game, GameError, type Params } from './game.ts';
 export type RoomCatalog = {
   w: number;
   h: number;
+  perTier: { w: number; h: number }; // how much each bigger house adds
   door: { x: number; w: number }; // in the south wall. The tiles in front of it stay free
   sleep: { energy: number; hours: number };
   paintPrice: number;
@@ -79,7 +80,8 @@ export class Room {
   /** Things come from the bag. The shop fills it. */
   private place(playerId: number, p: Params) {
     const { kind, x, y, turn } = p;
-    const { w, h, door, furniture } = catalog.room;
+    const { furniture } = catalog.room;
+    const { w, h, door } = this.game.homes.room(playerId);
     if (typeof kind !== 'string' || !Object.hasOwn(furniture, kind)) throw new GameError(400, 'unknown_furniture');
     if (![x, y, turn].every(Number.isInteger) || (turn as number) < 0 || (turn as number) > 3) throw new GameError(400, 'bad_tile');
     const piece = { kind, x: x as number, y: y as number, turn: turn as number };
@@ -123,7 +125,7 @@ export class Room {
   private sleep(playerId: number) {
     if (!this.pieces(playerId).some((f) => f.kind === 'bed')) throw new GameError(409, 'no_bed');
     if (this.game.now() < this.view(playerId).sleepAt) throw new GameError(409, 'not_sleepy');
-    const energy = this.game.eat(playerId, catalog.room.sleep.energy);
+    const energy = this.game.eat(playerId, this.game.homes.sleepEnergy(playerId));
     this.game.db.prepare('UPDATE rooms SET slept_at = ? WHERE player_id = ?').run(this.game.now(), playerId);
     return { energy };
   }
