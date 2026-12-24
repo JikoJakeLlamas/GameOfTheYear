@@ -48,6 +48,18 @@ func hits_building(rect: Rect2i, from: Vector3, direction: Vector3) -> bool:
 	return bounds.intersects_ray(from, direction) != null
 
 
+## The tile closest to a point, or (-1, -1) when there are none.
+func _nearest(from: Vector3, tiles: Array[Vector2i]) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	var best_distance := INF
+	for tile in tiles:
+		var distance := from.distance_squared_to(center(tile))
+		if distance < best_distance:
+			best = tile
+			best_distance = distance
+	return best
+
+
 func path(from: Vector3, to: Vector2i) -> PackedVector3Array:
 	var points := PackedVector3Array()
 	var ids := _grid.get_id_path(tile_at(from), to)

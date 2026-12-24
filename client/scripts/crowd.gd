@@ -1,6 +1,6 @@
 class_name Crowd
 extends Node3D
-## The other players in town, over a WebSocket. Only positions and ready-made greetings travel here.
+## The other players in town or on the barangay farm, over a WebSocket. Only positions and ready-made greetings travel here.
 
 signal changed(count: int)  # how many players are here, or 0 while not connected
 signal said(what: String)  # the server accepted this player's own greeting
@@ -10,6 +10,7 @@ signal quests_changed(finished: Array)
 signal friend_answered(status: String)
 signal requests_changed(count: int)
 signal gift_arrived(waiting: int)
+signal field_changed(news: Dictionary)  # somebody worked on the barangay farm
 signal farm_received(farm: Variant)  # someone's farm to visit, or null when they do not allow it
 
 const ELSEWHERE := 4001
@@ -35,8 +36,9 @@ var _send_in := 0.0
 var _sent := Vector3.INF
 
 
-func enter(url: String, token: String) -> void:
-	_url = url.replace("http", "ws") + "/v1/town" if url.begins_with("http") else ""
+func enter(url: String, token: String, at := "") -> void:
+	leave()
+	_url = url.replace("http", "ws") + "/v1/town" + ("?at=" + at if at else "") if url.begins_with("http") else ""
 	_token = token
 	_wanted = true
 	_retry_wait = 1.0
@@ -211,6 +213,9 @@ func _receive(message: Dictionary) -> void:
 			return
 		"gifts":
 			gift_arrived.emit(int(message["count"]))
+			return
+		"field":
+			field_changed.emit(message)
 			return
 		"farm":
 			farm_received.emit(message["farm"])

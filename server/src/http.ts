@@ -65,6 +65,7 @@ export function createApp(game: Game, services: Services = {}) {
   const post = new Post(game, friends);
   const town = new Town(game, friends);
   post.onGift = (id) => town.tellGift(id);
+  game.barangay.onNews = (news) => town.tellField(news);
   const buckets = new Map<string, { left: number; at: number }>();
 
   function limit(ip: string) {
@@ -166,9 +167,10 @@ export function createApp(game: Game, services: Services = {}) {
     if (is('GET', '/v1/state')) return game.state(game.authenticate(token));
     if (is('POST', '/v1/ping')) {
       const player = game.authenticate(token);
-      return { friendRequests: friends.waiting(player), gifts: game.giftsWaiting(player), helped: game.helpers.waiting(player), sold: game.bazaar.sold(player), weather: game.weather.forecast() };
+      return { friendRequests: friends.waiting(player), gifts: game.giftsWaiting(player), helped: game.helpers.waiting(player), sold: game.bazaar.sold(player), rewards: game.barangay.waiting(player), weather: game.weather.forecast() };
     }
     if (is('GET', '/v1/bazaar')) return game.bazaar.browse(game.authenticate(token), url.searchParams);
+    if (is('GET', '/v1/barangay')) return game.barangay.field(game.authenticate(token));
     if (is('GET', '/v1/post')) return post.view(game.authenticate(token));
     if (is('GET', '/v1/ranks')) return game.ranks.view(game.authenticate(token), friends, url.searchParams);
     if (is('POST', '/v1/ranks/farm')) return game.ranks.visitRow(game.authenticate(token), friends, await readJson(req));
@@ -212,8 +214,9 @@ export function createApp(game: Game, services: Services = {}) {
     socket.on('error', () => socket.destroy());
     try {
       limit(address(req));
-      if (req.url !== '/v1/town') throw new GameError(404, 'not_found');
-      town.connect(req, socket, head, bearer(req));
+      const spot = ({ '/v1/town': 'town', '/v1/town?at=barangay': 'barangay' } as const)[req.url ?? ''];
+      if (!spot) throw new GameError(404, 'not_found');
+      town.connect(req, socket, head, bearer(req), spot);
     } catch (e) {
       if (!(e instanceof GameError)) console.error(e);
       socket.end(`HTTP/1.1 ${e instanceof GameError ? e.status : 500} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);

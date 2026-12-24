@@ -3,8 +3,6 @@ extends Place
 ## The player's plot: crops, walkable tiles and paths. Never decides game outcomes.
 
 const YOUNG_FROM := 0.3  # a sapling is a young tree after this part of its growing
-const BAND := 8  # rows of crops that are drawn together
-const STAGE_STARTS: Array[float] = [0.0, 0.1, 0.45, 1.0]  # seed, sprout, growing, mature
 
 var size := 20  # tiles from west to east
 var rows := 0  # and from north to south. More land adds rows.
@@ -23,8 +21,7 @@ var _land_tiers: Array
 var house: Rect2i
 var market: Rect2i
 var plantings: Array = []
-var _drops: MultiMesh  # around crops that a friend watered
-var _pellets: MultiMesh  # around crops that got fertilizer
+var crops := CropField.new()
 var decor := {}  # tile -> kind
 var trees := {}  # tile -> what the server says about the tree
 var _tree_layers := {}  # kind -> one MultiMesh per stage
@@ -33,9 +30,6 @@ var _solid_kinds := {}
 var _scenery: Scenery
 var _paint := ""
 var _decor_layers := {}  # mesh name -> MultiMesh
-var _layers := {}  # [crop, stage, band of rows] -> MultiMesh, made when first needed
-var _crop_meshes := {}  # crop -> one mesh per stage
-var _drawn := ""
 var _overlay: MeshInstance3D
 
 
@@ -58,27 +52,8 @@ func build(catalog: Dictionary, first_land := 1) -> void:
 			holder.material_override = MeshKit.windy(0.2, 0.05)
 		add_child(holder)
 		_decor_layers[part] = holder.multimesh
-	for crop: String in catalog["crops"]:
-		_crop_meshes[crop] = CropModels.stages(crop)
-	var pellets := MeshKit.new()
-	for i in 16:
-		var turn := i * 2.4
-		var at := Vector3(cos(turn), 0, sin(turn)) * (0.2 + 0.013 * i)
-		pellets.ball(at + Vector3(0, 0.2, 0), Vector3.ONE * (0.045 + 0.012 * (i % 3)), [Color("#f4f1e4"), Color("#8fd0ea"), Color("#f0c14b")][i % 3], 7)
-	var ground := MultiMeshInstance3D.new()
-	ground.multimesh = MultiMesh.new()
-	ground.multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	ground.multimesh.mesh = pellets.build()
-	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(ground)
-	_pellets = ground.multimesh
-	var wet := MultiMeshInstance3D.new()
-	wet.multimesh = MultiMesh.new()
-	wet.multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	wet.multimesh.mesh = Watering.drops()
-	wet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(wet)
-	_drops = wet.multimesh
+	add_child(crops)
+	crops.build(catalog["crops"].keys())
 	_solid_kinds["tree"] = true
 	for kind: String in catalog["trees"]:
 		_tree_layers[kind] = []
@@ -358,65 +333,9 @@ func nearest_empty(from: Vector3) -> Vector2i:
 	return _nearest(from, tiles)
 
 
-func _nearest(from: Vector3, tiles: Array[Vector2i]) -> Vector2i:
-	var best := Vector2i(-1, -1)
-	var best_distance := INF
-	for tile in tiles:
-		var distance := from.distance_squared_to(center(tile))
-		if distance < best_distance:
-			best = tile
-			best_distance = distance
-	return best
-
-
-func stage_of(planting: Dictionary, now_ms: float) -> int:
-	var progress: float = (now_ms - planting["plantedAt"]) / (planting["readyAt"] - planting["plantedAt"])
-	var stage := 0
-	for i in STAGE_STARTS.size():
-		if progress >= STAGE_STARTS[i]:
-			stage = i
-	return stage
-
-
-## Redraws only when a crop appears, disappears or changes stage.
 func refresh(now_ms: float) -> void:
 	_draw_trees(now_ms)
-	var places := {}
-	for p: Dictionary in plantings:
-		if _crop_meshes.has(p["crop"]):
-			var key := [p["crop"], stage_of(p, now_ms), int(p["y"]) / BAND]
-			if not places.has(key):
-				places[key] = []
-			places[key].append(center(Vector2i(int(p["x"]), int(p["y"]))))
-	var fed := plantings.filter(func(p: Dictionary) -> bool: return p["fertilized"])
-	var wet := plantings.filter(func(p: Dictionary) -> bool: return p["watered"] and now_ms < p["readyAt"])
-	var signature := str(places, fed.size(), wet.size())
-	if signature == _drawn:
-		return
-	_drawn = signature
-	_pellets.instance_count = fed.size()
-	for i in fed.size():
-		_pellets.set_instance_transform(i, Transform3D(Basis.IDENTITY, center(Vector2i(int(fed[i]["x"]), int(fed[i]["y"])))))
-	_drops.instance_count = wet.size()
-	for i in wet.size():
-		_drops.set_instance_transform(i, Transform3D(Basis(Vector3.UP, i * 1.3), center(Vector2i(int(wet[i]["x"]), int(wet[i]["y"])))))
-	for key: Array in places:
-		if not _layers.has(key):
-			var layer := MultiMeshInstance3D.new()
-			layer.multimesh = MultiMesh.new()
-			layer.multimesh.transform_format = MultiMesh.TRANSFORM_3D
-			layer.multimesh.mesh = _crop_meshes[key[0]][key[1]]
-			layer.material_override = MeshKit.windy(0.1, 0.17)
-			if key[1] < 2:
-				layer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(layer)
-			_layers[key] = layer.multimesh
-	for key: Array in _layers:
-		var multi: MultiMesh = _layers[key]
-		var spots: Array = places.get(key, [])
-		multi.instance_count = spots.size()
-		for i in spots.size():
-			multi.set_instance_transform(i, Transform3D(Basis.IDENTITY, spots[i]))
+	crops.show_crops(plantings, now_ms)
 
 
 func _rect(r: Dictionary) -> Rect2i:

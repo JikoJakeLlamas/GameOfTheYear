@@ -6,7 +6,7 @@ const PING_SECONDS := 60.0
 const DRAG_LIMIT := 18.0
 const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
-	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "buy_vehicle": "coin", "paint_vehicle": "craft", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "offer": "pop", "buy_offer": "coin", "take_back": "pop", "take_earnings": "coin", "heal": "chime", "vet_visit": "chime",
+	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "buy_vehicle": "coin", "paint_vehicle": "craft", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "offer": "pop", "buy_offer": "coin", "take_back": "pop", "take_earnings": "coin", "barangay_reward": "fanfare", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
 	"paint_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
@@ -72,6 +72,10 @@ const MESSAGES := {
 	"already_fertilized": "This one got fertilizer already.",
 	"already_watered": "This one has water already.",
 	"cannot_help": "The owner takes care of this farm alone right now.",
+	"worked_enough": "You worked so hard today! Rest now, and come back tomorrow.",
+	"already_planted": "Somebody planted here just now.",
+	"nothing_planted": "Somebody was here just before you.",
+	"no_reward": "No reward is waiting for you.",
 	"helped_enough": "You helped so much today! Rest now, and help again tomorrow.",
 	"already_ripe": "This one is ripe. Harvest it!",
 	"blocks_door": "Leave the door free, please.",
@@ -95,8 +99,10 @@ var hud := Hud.new()
 var farm := Farm.new()
 var town: Town  # built on the first visit
 var forest: Forest  # built on the first visit
+var barangay: Barangay  # built on the first visit
+var _barangay_field := {}  # what the server said last, for the panel
 var angler := Angler.new()  # the fishing line, inside the town
-var crowd := Crowd.new()  # other players, inside the town
+var crowd := Crowd.new()  # other players, inside the town or the barangay farm
 var place: Place = farm
 var room: HouseRoom  # the inside of a house, while the player is there
 var _room_of: Farm  # the farm it stands on
@@ -192,6 +198,11 @@ func _ready() -> void:
 			herd.pet(id).perform(trick))
 	hud.help_pressed.connect(_help_nearest)
 	hud.gather_pressed.connect(_gather_nearest)
+	hud.work_pressed.connect(_tend_next)
+	hud.goal_pressed.connect(_open_goal)
+	crowd.field_changed.connect(func(news: Dictionary) -> void:
+		if place == barangay and barangay:
+			barangay.change(news, now_ms()))
 	hud.photo_pressed.connect(_photograph.bind(true))
 	hud.photo_closed.connect(_photograph.bind(false))
 	hud.shutter_pressed.connect(_take_photo)
@@ -364,8 +375,10 @@ func _ping() -> void:
 		if is_playing():
 			state["weather"] = reply["data"]["weather"]
 			_show_gifts(int(reply["data"]["gifts"]))
-			if int(reply["data"]["helped"]) > _help_count(state) or int(reply["data"]["sold"]) > _sold_count(state):
+			if int(reply["data"]["helped"]) > _help_count(state) or int(reply["data"]["sold"]) > _sold_count(state) or int(reply["data"]["rewards"]) > int(state["barangay"]["waiting"]):
 				await _connect_again()
+			if place == barangay and barangay:
+				await _load_field()
 
 
 func _help_count(of: Dictionary) -> int:
@@ -521,6 +534,8 @@ func _enter(new_state: Dictionary) -> void:
 	_look_up()
 	daylight.snap()
 	_show_helpers()
+	if int(state["barangay"]["waiting"]) > 0:
+		hud.toast("A reward waits for you at the barangay farm!", 4.0)
 	_ping()
 
 
@@ -537,8 +552,8 @@ func _travel(their_farm := {}, wanted := "") -> void:
 	var visiting := not their_farm.is_empty()
 	if wanted.is_empty():
 		wanted = "farm" if place == town else "town"
-	var from_forest := place == forest and forest != null
-	await hud.cover("Visiting %s..." % their_farm["name"] if visiting else {"farm": "Going home...", "town": "Going to town...", "forest": "Going to the forest..."}[wanted])
+	var came_from := place
+	await hud.cover("Visiting %s..." % their_farm["name"] if visiting else {"farm": "Going home...", "town": "Going to town...", "forest": "Going to the forest...", "barangay": "Going to the barangay farm..."}[wanted])
 	if town == null:
 		town = Town.new()
 		town.build(catalog)
@@ -546,7 +561,6 @@ func _travel(their_farm := {}, wanted := "") -> void:
 		_hold_festival()
 		crowd.player = avatar
 		crowd.greetings = catalog["greetings"]
-		town.add_child(crowd)
 		town.add_child(angler)
 		add_child(town)
 		town.fill_pet_pen(avatar)
@@ -556,7 +570,14 @@ func _travel(their_farm := {}, wanted := "") -> void:
 		add_child(forest)
 		forest.fill(avatar)
 		forest.show_spots(state["forest"], now_ms())
-	place = {"farm": farm, "town": town, "forest": forest}[wanted]
+	if wanted == "barangay":
+		if barangay == null:
+			barangay = Barangay.new()
+			barangay.build(catalog)
+			add_child(barangay)
+			barangay.fill(avatar)
+		await _load_field()
+	place = {"farm": farm, "town": town, "forest": forest, "barangay": barangay}[wanted]
 	_leave_room()
 	if visited:
 		visited.queue_free()
@@ -571,7 +592,12 @@ func _travel(their_farm := {}, wanted := "") -> void:
 	avatar.rotation.y = PI
 	if place == forest:
 		avatar.rotation.y = -PI / 2.0
-	elif place == town and from_forest:
+	elif place == barangay and barangay:
+		avatar.rotation.y = PI / 2.0
+	elif place == town and barangay and came_from == barangay:
+		avatar.position = town.center(Vector2i(51, 9))
+		avatar.rotation.y = -PI / 2.0
+	elif place == town and forest and came_from == forest:
 		avatar.position = town.center(Vector2i(2, 9))
 		avatar.rotation.y = PI / 2.0
 	elif place == town:
@@ -580,9 +606,12 @@ func _travel(their_farm := {}, wanted := "") -> void:
 	camera.snap()
 	hud.minimap.place = place
 	_pick_song()
-	hud.show_place(place.title, "farm" if place == farm else "town" if place == town else "forest" if place == forest else "visit")
-	if place == town:
-		crowd.enter(api.base_url, api.token)
+	hud.show_place(place.title, "farm" if place == farm else "town" if place == town else "forest" if place == forest else "barangay" if place == barangay else "visit")
+	if place == town or place == barangay:
+		if crowd.get_parent():
+			crowd.get_parent().remove_child(crowd)
+		place.add_child(crowd)
+		crowd.enter(api.base_url, api.token, "barangay" if place == barangay else "")
 	else:
 		crowd.leave()
 	_travelling = false
@@ -602,15 +631,15 @@ func _pick_song() -> void:
 
 
 func _show_only_here() -> void:
-	for each: Place in [farm, town, forest, visited, room]:
+	for each: Place in [farm, town, forest, barangay, visited, room]:
 		if each:
 			each.visible = each == place
 			each.process_mode = PROCESS_MODE_INHERIT if each == place else PROCESS_MODE_DISABLED
 
 
-## From the map. where is farm, town or forest.
+## From the map. where is farm, town, forest or barangay.
 func _go_to(where: String) -> void:
-	if not _travelling and place != {"farm": farm, "town": town, "forest": forest}[where]:
+	if not _travelling and place != {"farm": farm, "town": town, "forest": forest, "barangay": barangay}[where]:
 		_travel({}, where)
 
 
@@ -806,8 +835,10 @@ func _look_up() -> void:
 
 
 func _show_crowd(count: int) -> void:
-	if place == town:
-		hud.set_place_title("Town: only you" if count == 1 else "Town: %d players" % count if count > 1 else "Town: connecting")
+	if place == town or place == barangay:
+		hud.set_place_title(place.title + (": only you" if count == 1 else ": %d players" % count if count > 1 else ": connecting"))
+	if place == barangay and count > 0 and not _travelling:
+		_load_field()  # something may have changed while the connection was away
 
 
 func _apply(new_state: Dictionary) -> void:
@@ -820,6 +851,9 @@ func _apply(new_state: Dictionary) -> void:
 	if helped > 0 and helped > _help_count(state):
 		Sounds.play("chime", -5.0, 0.0)
 		hud.toast("%s is helping on your farm!" % new_state["helpers"]["log"][0]["name"], 3.0)
+	if is_playing() and int(new_state["barangay"]["waiting"]) > int(state["barangay"]["waiting"]):
+		Sounds.play("fanfare", -6.0, 0.0)
+		hud.toast("The barangay reached its goal!\nYour reward waits at the barangay farm.", 4.0)
 	if _sold_count(new_state) > _sold_count(state):
 		Sounds.play("coin", -5.0, 0.0)
 		hud.toast("Sold! Your coins wait at the Players' Market.", 3.5)
@@ -894,6 +928,11 @@ func perform(action: String, params: Dictionary) -> bool:
 	match action:
 		"help":
 			news = _helped(result)
+		"tend":
+			news = _tended(result)
+		"barangay_reward":
+			news = "Thank you for your help! " + hud.reward_text({"coins": result["coins"], "items": result["got"]})
+			avatar.emote("cheer")
 		"festival_gift":
 			news = "Your gift: +%d stars and +%d coins!" % [result["stars"], result["coins"]]
 			avatar.emote("jump")
@@ -1067,6 +1106,8 @@ func _process(delta: float) -> void:
 		herd.refresh(now_ms())
 		if place == forest and forest:
 			forest.show_spots(state["forest"], now_ms())
+		if place == barangay and barangay:
+			barangay.refresh(now_ms())
 	if angler.active and hud.is_modal_open():
 		_stop_fishing()
 	if is_playing() and not hud.is_modal_open() and not _travelling:
@@ -1085,6 +1126,8 @@ func _process(delta: float) -> void:
 				_travel()
 		elif place == town and town.to_forest.has_point(town.tile_at(avatar.position)):
 			_travel({}, "forest")
+		elif place == town and town.to_barangay.has_point(town.tile_at(avatar.position)):
+			_travel({}, "barangay")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1156,6 +1199,9 @@ func tap(screen: Vector2) -> void:
 		return
 	if place == town:
 		_tap_town(from, direction)
+		return
+	if place == barangay:
+		_tap_barangay(from, direction)
 		return
 	if place == forest:
 		var spot := forest.spot_at(from, direction)
@@ -1376,7 +1422,7 @@ func _show_move(what: String) -> void:
 	if avatar.is_walking() or angler.active:
 		return
 	avatar.emote(what)
-	if place == town:
+	if place == town or place == barangay:
 		crowd.emote(what)
 
 
@@ -1404,6 +1450,72 @@ func _gather(spot: int) -> void:
 		hud.toast("Nothing here yet. It grows back in %s." % hud.duration(left))
 	else:
 		perform("gather", {"spot": spot})
+
+
+func _tap_barangay(from: Vector3, direction: Vector3) -> void:
+	var other := crowd.person_at(from, direction)
+	if other != 0:
+		hud.open_player(other, crowd.name_of(other))
+		return
+	if barangay.at_hall(from, direction):
+		_open_goal()
+		return
+	var hit: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
+	if hit != null and barangay.is_open(barangay.tile_at(hit)):
+		var tile := barangay.tile_at(hit)
+		_go(tile, _tend.bind(tile) if barangay.is_bed(tile) else Callable())
+
+
+func _load_field() -> void:
+	var reply := await api.barangay()
+	if reply["ok"] and barangay:
+		_barangay_field = reply["data"]
+		barangay.show_field(_barangay_field, now_ms())
+	elif not reply["ok"]:
+		_explain(reply["error"])
+
+
+func _open_goal() -> void:
+	await _load_field()
+	if place == barangay and not _travelling and not _barangay_field.is_empty():
+		hud.open_goal(_barangay_field)
+
+
+func _tend_next() -> void:
+	var tile := barangay.next_job(avatar.position, now_ms())
+	if tile.x < 0:
+		hud.toast("Everything is planted and watered. Well done, everyone!")
+	else:
+		_go(tile, _tend.bind(tile))
+
+
+## Does what this tile of the shared field needs.
+func _tend(tile: Vector2i) -> void:
+	var job := barangay.job_at(tile, now_ms())
+	if job.is_empty():
+		hud.toast("This one has water already. Ripe in %s." % hud.duration(barangay.plots[tile]["readyAt"] - now_ms()))
+	elif not await perform("tend", {"what": job, "x": tile.x, "y": tile.y}):
+		await _load_field()  # somebody else was faster
+
+
+func _tended(result: Dictionary) -> String:
+	_barangay_field["total"] = result["total"]
+	barangay.change(result, now_ms())
+	var thanks := " +1 coin" if int(result["coins"]) > 0 else ""
+	match result["what"]:
+		"plant":
+			Sounds.play("plant", -4.0)
+			return "You planted %s for everyone.%s" % [catalog["crops"][result["crop"]]["name"].to_lower(), thanks]
+		"water":
+			Sounds.play("splash", -12.0)
+			return "Watered! Ripe %s sooner.%s" % [hud.duration(result["savedMs"]), thanks]
+	Sounds.play("harvest", -4.0)
+	var news := "+%d %s for the fiesta!%s" % [result["amount"], catalog["items"][result["produce"]]["name"].to_lower(), thanks]
+	if int(result["goal"]) > 0:
+		Sounds.play("fanfare", -5.0, 0.0)
+		avatar.emote("cheer")
+		news += "\nThe barangay reached goal %d!" % result["goal"]
+	return news
 
 
 func _harvest_nearest() -> void:

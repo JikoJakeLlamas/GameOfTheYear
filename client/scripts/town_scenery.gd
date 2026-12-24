@@ -964,7 +964,7 @@ func _details() -> void:
 	var kit := MeshKit.new()
 	for rect: Rect2i in CARS:
 		_car(kit, rect, CARS[rect])
-	for x: float in [6.5, 13.5, 20.5, 33.5, 40.5, 50.5]:
+	for x: float in [6.5, 13.5, 20.5, 33.5, 40.5, 48.6]:
 		for z: float in [7.7, 11.3, 30.7, 34.5]:
 			_lamp(kit, Vector3(x, 0, z))
 	for at: Vector3 in [Vector3(23.6, 0, 20.8), Vector3(30.4, 0, 20.8), Vector3(23.6, 0, 27.2), Vector3(30.4, 0, 27.2)]:
@@ -1007,10 +1007,13 @@ func _details() -> void:
 			_rail(kit, Vector2(x, 11.2), Vector2(x, 30.8), 0.8)
 	_rail(kit, Vector2(edge.end.x, 11.2), Vector2(edge.end.x, 19.5), 0.8)
 	_castle_gate(kit, Vector3(27, 0, edge.end.y), "My Farm")
-	# Where the road leaves town for the forest.
+	# Where the road leaves town for the forest and for the barangay farm.
 	for x: float in [0.75, 2.45]:
 		kit.box(Vector3(x, 0.85, 7.25), Vector3(0.14, 1.7, 0.14), DARK_WOOD)
 	_sign(kit, Vector3(1.6, 1.75, 7.35), "Forest")
+	for x: float in [50.2, 53.0]:
+		kit.box(Vector3(x, 0.85, 7.25), Vector3(0.14, 1.7, 0.14), DARK_WOOD)
+	_sign(kit, Vector3(51.6, 1.75, 7.35), "Barangay farm")
 	add_child(kit.node())
 
 

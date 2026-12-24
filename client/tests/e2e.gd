@@ -44,6 +44,8 @@ func _ready() -> void:
 		await run_food()
 	elif scenario == "photo":
 		await run_photo()
+	elif scenario == "barangay":
+		await run_barangay()
 	elif scenario == "bazaar":
 		await run_bazaar()
 	elif scenario == "helping":
@@ -1070,8 +1072,12 @@ func run_fishing() -> void:
 	await until(func() -> bool: return game.angler.active)
 	check(game.hud._fish_label.text == "Pull!" and TownScenery.DOCK.has_point(game.town.tile_at(game.avatar.position)), "fishing is done on the dock")
 	await until(func() -> bool: return game.angler.biting)
-	await shot("111-bite")
+	# Saving a picture takes long on a busy PC, and the fish does not wait.
+	await RenderingServer.frame_post_draw
+	var bite := get_viewport().get_texture().get_image()
 	await click(Vector2(640, 500))
+	if not shots.is_empty():
+		bite.save_png("%s/111-bite.png" % shots)
 	await until(func() -> bool: return game.hud._toast.text.begins_with("You caught a"))
 	check(game.hud.owned("bait") == 8 and not game.angler.active, "a tap in time catches a fish")
 	await shot("112-caught")
@@ -1540,9 +1546,9 @@ func run_helping() -> void:
 	await wait(0.4)
 	await shot("191-watering")
 	for i in 2:
-		var before := farm._drops.instance_count
+		var before := farm.crops.drops.instance_count
 		await press(find("Help"))
-		await until(func() -> bool: return farm._drops.instance_count == before + 1)
+		await until(func() -> bool: return farm.crops.drops.instance_count == before + 1)
 	await wait(1.4)
 	await shot("192-watered")
 	await press(find("Help"))
@@ -1684,6 +1690,131 @@ func run_photo() -> void:
 	await until(func() -> bool: return kiko._act.is_empty())
 	await press(find("PhotoBack"))
 	check(kiko._name_tag.visible, "and come back afterwards")
+
+
+func run_barangay() -> void:
+	await click(game.hud.minimap.get_global_rect().get_center())
+	await until(func() -> bool: return find("Go_barangay") != null)
+	await wait(0.2)
+	check(panel_fits(), "the map with four places fits the screen")
+	await shot("240-map")
+	await press(find("Go_barangay"))
+	await until(func() -> bool: return game.barangay != null and game.place == game.barangay and not game.hud._cover.visible)
+	var field: Barangay = game.barangay
+	await until(func() -> bool: return game.hud._place.text == "Barangay farm: only you")
+	check(not game.farm.visible and field.bed_crops.size() == 6 and field.plots.is_empty(), "the shared field is empty at first")
+	await wait(0.5)
+	await shot("241-arrival")
+	await call_test("visitor?at=barangay")
+	await until(func() -> bool: return game.crowd._people.size() == 1)
+	check(game.hud._place.text == "Barangay farm: 2 players", "others are here too")
+	# Work plants the nearest tile. No seed is needed.
+	var before := coins()
+	await press(find("Work"))
+	await until(func() -> bool: return field.plots.size() == 1)
+	var mine: Vector2i = field.plots.keys()[0]
+	check(coins() == before + 1 and field._soil.instance_count == 167, "one tile is planted, and it pays a coin")
+	# Kiko waters it, and it shows at once.
+	await visitor_acts({"action": "tend", "what": "water", "x": mine.x, "y": mine.y})
+	await until(func() -> bool: return field.plots[mine]["watered"])
+	check(field.get_children().any(func(child: Node) -> bool: return child is Watering), "everyone sees who waters")
+	await game._tend(mine)
+	check(game.hud._toast.text.contains("has water already"), "it says how long it takes")
+	# A tap on a tile that somebody else took meanwhile.
+	var bed: Rect2i = field.beds[0]
+	field.plots.erase(mine)
+	await game._tend(mine)
+	check(field.plots.has(mine), "a late job brings the real field back")
+	game.camera.zoom = 1.5
+	game.avatar.position = field.center(bed.position + Vector2i(3, 5))
+	game.camera.snap()
+	await wait(0.2)
+	var tapped := bed.position + Vector2i(3, 2)
+	await click(game.camera.unproject_position(field.center(tapped)))
+	await until(func() -> bool: return field.plots.has(tapped))
+	for i in 14:
+		await game.perform("tend", {"what": "plant", "x": bed.position.x + i % 7, "y": bed.position.y + (3 if i > 6 else 1)})
+	await visitor_acts({"action": "tend", "what": "plant", "x": bed.position.x, "y": bed.position.y + 2})
+	await until(func() -> bool: return field.plots.has(bed.position + Vector2i(0, 2)))
+	await wait(0.6)
+	await shot("242-planted")
+	await skip(3_600_000)
+	await call_test("harvested?total=499")
+	await game._connect_again()
+	field.refresh(game.now_ms())
+	await game._load_field()
+	await wait(0.3)
+	await shot("243-ripe")
+	game.camera.zoom = 1.0
+	await press(find("Work"))
+	await until(func() -> bool: return field.total > 499)
+	check(game.hud._toast.text.contains("reached goal 1"), "the goal is reached together")
+	check(int(game.state["barangay"]["waiting"]) == 1, "fifteen jobs earn the reward")
+	await wait(0.4)
+	await shot("244-goal")
+	# The captain, the hall and the board open the goal.
+	game.avatar.position = field.center(Vector2i(24, 9))
+	game.camera.snap()
+	await wait(1.0)
+	await shot("245-hall")
+	await click(game.camera.unproject_position(field.center(Barangay.CAPTAIN) + Vector3(0, 0.8, 0)))
+	await until(func() -> bool: return find("TakeReward") != null)
+	await wait(0.3)
+	check(panel_fits() and (find("MyWork") as Label).text.contains("earn every reward"), "the panel shows the goal and who works")
+	await shot("246-goal-panel")
+	before = coins()
+	await press(find("TakeReward"))
+	await until(func() -> bool: return coins() == before + 60)
+	check(game.hud.owned("fertilizer") == 3 and find("TakeReward") == null, "the reward is taken once")
+	await wait(0.2)
+	await press(find("Close"))
+	# A reward that comes while the player is somewhere else.
+	await call_test("harvested?total=1200")
+	await game._ping()
+	check(game.hud._toast.text.contains("reached its goal"), "an open game notices the next goal")
+	game.hud.open_map()
+	check(game.hud._modal.find_children("*", "Label", true, false).any(func(line: Label) -> bool: return line.text.contains("reward")), "the map tells where a reward waits")
+	await press(find("Close"))
+	await game.perform("barangay_reward", {})
+	check(game.hud.owned("vitamins") == 1, "the second goal gives vitamins")
+	await press(find("Greet"))
+	await until(func() -> bool: return find("Move_dance") != null or game.hud.is_modal_open())
+	await press(find("Close"))
+	# The carabao, from close by.
+	game.avatar.position = field.center(Vector2i(35, 8))
+	game.camera.zoom = 1.8
+	game.camera.snap()
+	await wait(2.0)
+	await shot("247-carabao")
+	game.camera.zoom = 1.0
+	# Out by the road, and back in from the east of town.
+	game.avatar.position = field.center(Vector2i(6, 16))
+	await press(find("Town"))
+	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
+	check(game.town.tile_at(game.avatar.position).x >= 50 and not field.visible, "the road comes into town from the east")
+	await until(func() -> bool: return game.hud._place.text == "Town: only you")
+	await wait(0.8)
+	await shot("248-town-road")
+	game._go(Vector2i(53, 9), Callable())
+	await until(func() -> bool: return game.place == field and not game.hud._cover.visible)
+	await until(func() -> bool: return game.crowd._people.size() == 1)
+	check(field.plots.size() > 0, "and leads back to the same field")
+	# The cart from the last goal stands on the farm.
+	await call_test("harvested?total=2500")
+	await game._ping()
+	await game.perform("barangay_reward", {})
+	await call_test("skip?ms=600000000")  # a new week
+	await game._load_field()
+	check(field.total == 0 and not field._scenery._crates[0].visible, "a new week starts from nothing")
+	game._go_to("farm")
+	await until(func() -> bool: return game.place == game.farm and not game.hud._cover.visible)
+	await game.perform("place_decor", {"kind": "harvest_cart", "x": 6, "y": 10})
+	check(game.farm.decor.has(Vector2i(6, 10)), "the harvest cart stands on the farm")
+	game.avatar.position = game.farm.center(Vector2i(7, 11))
+	game.camera.zoom = 2.0
+	game.camera.snap()
+	await wait(0.6)
+	await shot("249-cart")
 
 
 func run_bazaar() -> void:

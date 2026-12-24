@@ -8,6 +8,7 @@ const FAR := 7.5
 const HABITS := {
 	"llama": {"idle": ["look", "graze", "shake"], "greet": "pronk", "near": ["nuzzle", "look", "shake", "graze", "pronk"], "hurry": 1.0},
 	"cow": {"idle": ["graze", "graze", "look", "swish"], "greet": "nod", "near": ["nod", "swish", "look"], "hurry": 1.1},
+	"carabao": {"idle": ["graze", "graze", "look", "swish", "swish"], "greet": "nod", "near": ["nod", "swish", "look"], "hurry": 0.8},
 	"calf": {"idle": ["look", "graze", "frolic"], "greet": "frolic", "near": ["frolic", "nod", "swish"], "hurry": 2.0},
 	"chicken": {"idle": ["peck", "peck", "look"], "greet": "flutter", "near": ["flutter", "peck", "look"], "hurry": 2.2},
 	"chick": {"idle": ["peck", "spin", "hops"], "greet": "hops", "near": ["hops", "spin", "peck"], "hurry": 2.4},
@@ -34,7 +35,7 @@ const YOUNG := {"cow": "calf", "chicken": "chick", "duck": "duckling", "goat": "
 ## The young that look like small adults. The others have a shape of their own.
 const LIKE := {"calf": "cow", "kid": "goat", "piglet": "pig"}
 ## How far above the ground hearts appear.
-const HEIGHTS := {"chicken": 0.95, "chick": 0.6, "duck": 1.1, "duckling": 0.6, "cow": 2.0, "goat": 1.75, "pig": 1.2, "dog": 1.15, "cat": 0.95}
+const HEIGHTS := {"chicken": 0.95, "chick": 0.6, "duck": 1.1, "duckling": 0.6, "cow": 2.0, "carabao": 2.0, "goat": 1.75, "pig": 1.2, "dog": 1.15, "cat": 0.95}
 const ROLL := {"pig": 0.75, "dog": 0.56, "cat": 0.45}  # how high it lies on its back
 const WATERLINE := 0.2  # how deep a swimming duck lies
 
@@ -42,6 +43,7 @@ const WATERLINE := 0.2  # how deep a swimming duck lies
 const JOINTS := {
 	"llama": {"head": Vector3(0, 1.0, 0.36), "legs": [Vector3(-0.19, 0.6, 0.34), Vector3(0.19, 0.6, 0.34), Vector3(-0.19, 0.6, -0.38), Vector3(0.19, 0.6, -0.38)]},
 	"cow": {"head": Vector3(0, 1.12, 0.5), "tail": Vector3(0, 1.15, -0.82), "legs": [Vector3(-0.24, 0.66, 0.42), Vector3(0.24, 0.66, 0.42), Vector3(-0.25, 0.66, -0.56), Vector3(0.25, 0.66, -0.56)]},
+	"carabao": {"head": Vector3(0, 1.1, 0.55), "tail": Vector3(0, 1.12, -0.86), "legs": [Vector3(-0.27, 0.62, 0.42), Vector3(0.27, 0.62, 0.42), Vector3(-0.28, 0.62, -0.58), Vector3(0.28, 0.62, -0.58)]},
 	"chicken": {"head": Vector3(0, 0.52, 0.14), "wing": Vector3(0.2, 0.53, 0.04), "legs": [Vector3(-0.09, 0.24, 0.0), Vector3(0.09, 0.24, 0.0)]},
 	"chick": {},
 	"duck": {"head": Vector3(0, 0.46, 0.2), "wing": Vector3(0.19, 0.46, 0.05), "legs": [Vector3(-0.1, 0.2, 0.0), Vector3(0.1, 0.2, 0.0)]},

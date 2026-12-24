@@ -42,6 +42,7 @@ const PET_KEEPER_LOOK := {"body": "woman", "skin": "#d9a37a", "hair": "#6b3f22",
 const GREET_SECONDS := 4.0
 
 var to_forest: Rect2i  # the end of the road that leads there
+var to_barangay: Rect2i
 var festival := ""  # which one is held now, or empty
 var _festival_look: FestivalScenery
 var _festival_talk := ""
@@ -60,6 +61,7 @@ func build(catalog: Dictionary) -> void:
 	exit = Rect2i(25, 44, 4, 1)
 	arrival = Vector2i(27, 41)
 	to_forest = Rect2i(0, 8, 1, 3)
+	to_barangay = Rect2i(53, 8, 1, 3)
 	waters = [Vector3(27, 0, 24), Vector3(50, 0, 23), Vector3(50, 0, 28)]
 	_lay_out(TownScenery.REGION, TownScenery.solid(), TownScenery.TREES + TownScenery.BLOSSOMS)
 	var scenery := TownScenery.new()

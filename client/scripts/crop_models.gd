@@ -10,12 +10,7 @@ static func stages(crop: String) -> Array[ArrayMesh]:
 	var meshes: Array[ArrayMesh] = []
 	for stage in 4:
 		var kit := MeshKit.new()
-		kit.box(Vector3(0, 0.03, 0), Vector3(0.97, 0.12, 0.97), Color("#5f3a22", MeshKit.SCUFFED))
-		for row: float in [-0.24, 0.24]:
-			kit.capsule(Vector3(0, 0.075, row), 0.13, 0.92, Color("#8a5733", MeshKit.SCUFFED), Vector3(0, 0, PI / 2.0), 8)
-		for i in 6:
-			var angle := i * 2.4
-			kit.ball(Vector3(cos(angle) * (0.2 + 0.04 * i), 0.1, 0.02 + sin(angle) * 0.42), Vector3(0.09, 0.07, 0.08), Color("#6d4428").lightened(0.07 * (i % 3)), 5)
+		_soil(kit)
 		var spots: Array[Vector2] = [Vector2(-0.23, -0.24), Vector2(-0.23, 0.24), Vector2(0.23, -0.24), Vector2(0.23, 0.24)]
 		if crop == "watermelon":
 			spots = [Vector2.ZERO]  # it needs the whole tile
@@ -26,6 +21,22 @@ static func stages(crop: String) -> Array[ArrayMesh]:
 				kit.swell(first, Vector3(spot.x, 0.14, spot.y), 1.45 if stage == 3 else 1.3)
 		meshes.append(kit.build())
 	return meshes
+
+
+## A tile that is ready for planting.
+static func soil() -> ArrayMesh:
+	var kit := MeshKit.new()
+	_soil(kit)
+	return kit.build()
+
+
+static func _soil(kit: MeshKit) -> void:
+	kit.box(Vector3(0, 0.03, 0), Vector3(0.97, 0.12, 0.97), Color("#5f3a22", MeshKit.SCUFFED))
+	for row: float in [-0.24, 0.24]:
+		kit.capsule(Vector3(0, 0.075, row), 0.13, 0.92, Color("#8a5733", MeshKit.SCUFFED), Vector3(0, 0, PI / 2.0), 8)
+	for i in 6:
+		var angle := i * 2.4
+		kit.ball(Vector3(cos(angle) * (0.2 + 0.04 * i), 0.1, 0.02 + sin(angle) * 0.42), Vector3(0.09, 0.07, 0.08), Color("#6d4428").lightened(0.07 * (i % 3)), 5)
 
 
 static func _plant(kit: MeshKit, crop: String, stage: int, at: Vector3) -> void:

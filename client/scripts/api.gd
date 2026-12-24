@@ -45,6 +45,10 @@ func bazaar(item: String) -> Dictionary:
 	return await _send(HTTPClient.METHOD_GET, "/v1/bazaar?item=" + item.uri_encode())
 
 
+func barangay() -> Dictionary:
+	return await _send(HTTPClient.METHOD_GET, "/v1/barangay")
+
+
 func ranks(board: String, who: String) -> Dictionary:
 	return await _send(HTTPClient.METHOD_GET, "/v1/ranks?board=%s&who=%s" % [board, who])
 

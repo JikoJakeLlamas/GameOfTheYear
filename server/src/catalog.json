@@ -61,6 +61,7 @@
     "bunting": { "name": "Bunting" },
     "clay_pots": { "name": "Clay pots" },
     "kubo": { "name": "Small nipa hut" },
+    "harvest_cart": { "name": "Harvest cart" },
     "pumpkin": { "name": "Carved pumpkins" },
     "ghost": { "name": "Friendly ghost" },
     "cauldron": { "name": "Cauldron" },
@@ -225,7 +226,7 @@
     "low": 20,
     "restSeconds": 120,
     "slowBy": 0.25,
-    "costs": { "plant": 1, "harvest": 1, "feed": 1, "collect": 1, "craft": 2, "cast": 2, "plant_tree": 1, "pick": 1, "gather": 1, "help": 1 },
+    "costs": { "plant": 1, "harvest": 1, "feed": 1, "collect": 1, "craft": 2, "cast": 2, "plant_tree": 1, "pick": 1, "gather": 1, "help": 1, "tend": 1 },
     "food": { "berries": 4, "mushroom_soup": 65, "berry_pie": 55, "tomato": 4, "carrot": 5, "tomato_sauce": 30, "salad": 60, "cornbread": 70, "cheese": 80, "leche_flan": 100, "grilled_fish": 40, "okoy": 60, "calamansi_juice": 35, "banana_cue": 35, "buko_pie": 70, "mango_shake": 100, "banana": 6, "coconut": 12, "mango": 18, "strawberry": 8, "watermelon": 50, "tortang_talong": 65, "arroz_caldo": 75, "strawberry_jam": 60, "salted_egg": 60, "kesong_puti": 90, "melon_shake": 100, "lumpia": 55, "bibingka": 70, "paella": 90, "fruit_cake": 90, "truffle_pasta": 100 },
     "menus": {
       "cafe": {
@@ -267,6 +268,7 @@
     "bunting": { "solid": false },
     "clay_pots": { "solid": true },
     "kubo": { "solid": true },
+    "harvest_cart": { "solid": true },
     "pumpkin": { "solid": true },
     "ghost": { "solid": true },
     "cauldron": { "solid": true }
@@ -296,6 +298,7 @@
       { "id": "tree", "text": "Plant a fruit tree", "tip": "Buy a sapling at the market, under Trees.", "event": "plant_tree", "qty": 1, "reward": { "coins": 20 } }
     ],
     "daily": [
+      { "id": "tend", "text": "Do 10 jobs on the barangay farm", "event": "tend", "qty": 10, "reward": { "coins": 15 } },
       { "id": "forest", "text": "Gather 12 things in the forest", "event": "gather", "qty": 12, "reward": { "coins": 15 } },
       { "id": "tomato", "text": "Harvest 10 tomatoes", "event": "harvest", "of": "tomato", "qty": 10, "reward": { "coins": 10 } },
       { "id": "carrot", "text": "Harvest 9 carrots", "event": "harvest", "of": "carrot", "qty": 9, "reward": { "coins": 12 } },
@@ -325,6 +328,21 @@
     "basket": { "item": "basket" }
   },
   "help": { "waterSaves": 0.2, "perDay": 40, "paid": 10 },
+  "barangay": {
+    "beds": [
+      { "x": 7, "y": 11, "w": 7, "h": 4 }, { "x": 16, "y": 11, "w": 7, "h": 4 }, { "x": 25, "y": 11, "w": 7, "h": 4 },
+      { "x": 7, "y": 18, "w": 7, "h": 4 }, { "x": 16, "y": 18, "w": 7, "h": 4 }, { "x": 25, "y": 18, "w": 7, "h": 4 }
+    ],
+    "crops": ["tomato", "corn", "cabbage", "carrot", "eggplant", "chili"],
+    "goals": [
+      { "vegetables": 500, "coins": 60, "items": { "fertilizer": 3 } },
+      { "vegetables": 1200, "coins": 120, "items": { "fertilizer": 3, "vitamins": 1 } },
+      { "vegetables": 2500, "coins": 200, "items": { "harvest_cart": 1 } }
+    ],
+    "minJobs": 15,
+    "perDay": 60,
+    "paid": 20
+  },
   "bazaar": { "offers": 6, "most": 20, "hours": 48, "perDay": 10, "priceUp": 2 },
   "festivals": {
     "giftStars": 3,

@@ -1,7 +1,7 @@
 class_name DecorModels
 ## Meshes for the things players place on their farm. Each fits on one tile, centred on its origin.
 
-const PARTS: Array[String] = ["path", "fence", "rail", "flowers", "bush", "bench", "lamp", "scarecrow", "birdbath", "sprinkler", "birdhouse", "campfire", "flower_arch"] + FestivalModels.PARTS
+const PARTS: Array[String] = ["path", "fence", "rail", "flowers", "bush", "bench", "lamp", "scarecrow", "birdbath", "sprinkler", "birdhouse", "campfire", "flower_arch", "harvest_cart"] + FestivalModels.PARTS
 const WOOD := Color("#9a6637", MeshKit.WOODEN)
 const STONE := Color("#c2b9a8", MeshKit.STONY)
 const IRON := Color("#3c3a3d")
@@ -61,6 +61,32 @@ static func mesh(part: String) -> ArrayMesh:
 				kit.box(Vector3(x, 0.6, -0.2), Vector3(0.08, 0.5, 0.05), IRON)
 		"lamp":
 			Landscape.lamp_post(kit, Vector3.ZERO)
+		"harvest_cart":
+			# A small wooden cart full of vegetables.
+			for side: float in [-1.0, 1.0]:
+				var hub := Vector3(side * 0.33, 0.24, 0.05)
+				for size: Array in [[0.225, 0.035, WOOD.darkened(0.25)], [0.19, 0.022, WOOD.lightened(0.1)]]:
+					kit.ring(hub, size[0], size[1], size[2], Vector3(0, 0, PI / 2.0), 26)
+				for i in 8:
+					var turn := TAU * i / 8.0
+					kit.pipe(hub, hub + Vector3(0, cos(turn), sin(turn)) * 0.21, 0.016, WOOD.lightened(0.05))
+				kit.tube(hub, 0.055, 0.055, 0.09, IRON, Vector3(0, 0, PI / 2.0), 14)
+				kit.pipe(Vector3(side * 0.24, 0.34, 0.3), Vector3(side * 0.19, 0.24, 0.49), 0.024, WOOD)
+				for y: float in [0.38, 0.5]:
+					kit.box(Vector3(side * 0.27, y, 0), Vector3(0.035, 0.1, 0.72), WOOD.lightened(0.16 if y > 0.4 else 0.08))
+				for z: float in [-0.35, 0.35]:
+					kit.box(Vector3(side * 0.27, 0.44, z), Vector3(0.06, 0.3, 0.06), WOOD.darkened(0.2))
+			for y: float in [0.38, 0.5]:
+				for z: float in [-0.35, 0.35]:
+					kit.box(Vector3(0, y, z), Vector3(0.54, 0.1, 0.035), WOOD.lightened(0.16 if y > 0.4 else 0.08))
+			kit.box(Vector3(0, 0.33, 0), Vector3(0.54, 0.04, 0.7), WOOD.darkened(0.1))
+			kit.box(Vector3(0, 0.44, 0), Vector3(0.5, 0.16, 0.66), Color("#5a3f28"))
+			for spot: Array in [[-0.12, -0.2, 2], [0.13, -0.18, 1], [-0.12, 0.02, 3], [0.14, 0.04, 0], [-0.1, 0.22, 4], [0.13, 0.23, 5]]:
+				BarangayScenery.vegetables(kit, Vector3(spot[0], 0.53, spot[1]), spot[2], 0.42, 9)
+			for i in 9:
+				kit.leaf(Vector3(-0.25 + i * 0.062, 0.52, 0.34), Vector3(0.03 * (i % 3 - 1), -0.1, 0.06), 0.09, Color("#5fa344").lightened(0.06 * (i % 3)))
+			kit.ring(Vector3(0, 0.44, 0.375), 0.05, 0.02, Color("#e2574c"), Vector3(PI / 2.0, 0, 0), 14)
+			Landscape.blossom(kit, Vector3(0, 0.44, 0.39), 0.12, Landscape.PETALS[3])
 		"scarecrow":
 			kit.box(Vector3(0, 0.6, 0), Vector3(0.09, 1.2, 0.09), WOOD)
 			kit.box(Vector3(0, 0.98, 0), Vector3(0.92, 0.08, 0.08), WOOD)

@@ -28,11 +28,13 @@ signal social_pressed
 signal outside_pressed
 signal gather_pressed
 signal help_pressed
+signal work_pressed
+signal goal_pressed
 signal photo_pressed
 signal photo_closed
 signal shutter_pressed
 signal move_chosen(what: String)
-signal map_chosen(where: String)  # farm, town or forest
+signal map_chosen(where: String)  # farm, town, forest or barangay
 signal trick_pressed(id: int, trick: String)
 signal ride_pressed(kind: Variant)  # a kind of vehicle, or null to get off
 signal inside_pressed
@@ -1165,7 +1167,7 @@ func open_festival() -> void:
 			else:
 				close_modal()
 				map_chosen.emit("town"), GREEN)
-		open.disabled = not here and _where not in ["farm", "forest", "visit"]
+		open.disabled = not here and _where not in ["farm", "forest", "barangay", "visit"]
 		gift.add_child(open)
 	for entry: Dictionary in now["tasks"]:
 		for task: Dictionary in about["tasks"]:
@@ -1189,6 +1191,73 @@ func open_festival() -> void:
 		side.add_child(get_it)
 		card.add_child(side)
 	box.add_child(_centered_line("These decorations are for your farm. Stars are kept for the next festival."))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+## The goal of the barangay farm: how far everyone is, who works the most, and the rewards.
+func open_goal(field: Dictionary) -> void:
+	stop_building()
+	var rules: Dictionary = _catalog["barangay"]
+	var mine: Dictionary = _state["barangay"]
+	var total := int(field["total"])
+	var box := _open_panel("Barangay farm")
+	_redraw_modal = open_goal.bind(field)
+	var top := HBoxContainer.new()
+	top.alignment = BoxContainer.ALIGNMENT_CENTER
+	top.add_theme_constant_override("separation", 8)
+	top.add_child(_picture("basket", 38))
+	top.add_child(_label("%s vegetables for the fiesta" % _number(total), 20))
+	var ends := _label("", 18)
+	top.add_child(ends)
+	_update_modal = func() -> void: ends.text = "   New week in %s" % duration(maxf(field["endsAt"] - clock.call(), 0.0))
+	_update_modal.call()
+	box.add_child(top)
+	var halves := HBoxContainer.new()
+	halves.add_theme_constant_override("separation", 14)
+	box.add_child(halves)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 10)
+	halves.add_child(left)
+	for goal: Dictionary in rules["goals"]:
+		var most := int(goal["vegetables"])
+		_quest_row(left, {"text": "%s vegetables" % _number(most), "qty": most, "reward": goal}, mini(total, most), total >= most)
+	var prize := _card(left)
+	prize.add_child(_picture("harvest_cart", 78))
+	var about := _label("The harvest cart is for your farm.\nOnly the last goal gives one.", 18)
+	about.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	prize.add_child(about)
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 10)
+	right.custom_minimum_size.x = 330
+	halves.add_child(right)
+	var jobs := int(mine["jobs"])
+	var missing := int(rules["minJobs"]) - jobs
+	var work := _card(right)
+	work.add_child(_picture("work", 64))
+	var words := _label("Your work: %d this week\nToday: %d of %d\n%s" % [jobs, mine["today"], rules["perDay"], "%d more to earn the rewards" % missing if missing > 0 else "You earn every reward!"], 18)
+	words.name = "MyWork"
+	work.add_child(words)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 5)
+	for worker: Dictionary in field["workers"]:
+		var row := HBoxContainer.new()
+		var who := _label("%s (you)" % worker["name"] if worker["me"] else worker["name"], 19)
+		who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var did := _label("%d" % worker["jobs"], 19)
+		for text: Label in [who, did]:
+			text.add_theme_color_override("font_color", Color("#ffd873") if worker["me"] else Color("#fff6e4"))
+		row.add_child(who)
+		row.add_child(did)
+		list.add_child(row)
+	if field["workers"].is_empty():
+		list.add_child(_label("Nobody has worked here yet.\nBe the first this week!", 18))
+	else:
+		right.add_child(_label("Most helpful this week", 19))
+	_scrolled(right, list, "Workers", 190)
+	if int(mine["waiting"]) > 0:
+		right.add_child(_button("TakeReward", "Take your reward", func() -> void: action_requested.emit("barangay_reward", {}), GREEN))
+	box.add_child(_centered_line("The seeds are free, and the harvest is for everyone. Plant, water or harvest: each one counts."))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
@@ -3173,19 +3242,19 @@ func open_map() -> void:
 	var box := _open_panel("Where to?")
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
-	for spot: Array in [["forest", "Forest", "Wood, mushrooms,\nflowers and berries"], ["town", "Town", "Shops, food, fishing\nand other players"], ["farm", "My farm", "Your field, animals\nand house"]]:
+	for spot: Array in [["forest", "Forest", "Wood, mushrooms,\nflowers and berries"], ["barangay", "Barangay farm", "Grow food together\nfor the fiesta"], ["town", "Town", "Shops, food, fishing\nand other players"], ["farm", "My farm", "Your field, animals\nand house"]]:
 		var card := PanelContainer.new()
 		var here: bool = _where == spot[0]
 		card.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 14, 14, GOLD if here else GOLD.darkened(0.3), 2))
 		var stack := VBoxContainer.new()
-		stack.custom_minimum_size.x = 230
+		stack.custom_minimum_size.x = 212
 		stack.add_theme_constant_override("separation", 8)
 		card.add_child(stack)
 		var picture := _picture(spot[0], 130)
 		picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		stack.add_child(picture)
 		stack.add_child(_centered_line(spot[1]))
-		stack.add_child(_centered_line(spot[2]))
+		stack.add_child(_centered_line("Your reward\nwaits there!" if spot[0] == "barangay" and int(_state["barangay"]["waiting"]) > 0 else spot[2]))
 		var go := _button("Go_" + spot[0], "You are here" if here else "Go", func() -> void:
 			close_modal()
 			map_chosen.emit(spot[0]), GREEN)
@@ -3237,6 +3306,8 @@ func _build_controls() -> void:
 		"plant": [Vector2(-114, -118), func() -> void: plant_pressed.emit()],
 		"town": [Vector2(-218, -278), func() -> void: travel_pressed.emit()],
 		"gather": [Vector2(-114, -118), func() -> void: gather_pressed.emit()],
+		"work": [Vector2(-114, -118), func() -> void: work_pressed.emit()],
+		"goal": [Vector2(-114, -228), func() -> void: goal_pressed.emit()],
 		"help": [Vector2(-218, -168), func() -> void: help_pressed.emit()],
 		"greet": [Vector2(-218, -168), func() -> void: greet_pressed.emit()],
 		"farm": [Vector2(-114, -118), func() -> void: travel_pressed.emit()],
@@ -3256,6 +3327,8 @@ func _build_controls() -> void:
 		if id == "help":
 			_help_button = button
 			(button.get_child(0) as TextureRect).texture = load("res://art/watering_can.png")
+		if id == "goal":
+			(button.get_child(0) as TextureRect).texture = load("res://art/basket.png")
 		if id == "photo":
 			(button.get_child(0) as TextureRect).texture = load("res://art/camera.png")
 		if id == "arrange":
@@ -3271,7 +3344,7 @@ func _build_controls() -> void:
 			_heart_button = button
 		if id == "fish":
 			_fish_label = button.get_child(1)
-		_shown_in[button] = {"shop": ["farm", "town", "room"], "gather": ["forest"], "help": ["visit"], "ride": ["farm", "town", "visit", "forest"], "outside": ["room", "guest"], "arrange": ["room"], "town": ["farm", "visit", "forest"], "greet": ["town"], "farm": ["town"], "fish": ["town"], "heart": ["visit"], "photo": ["farm", "town", "visit", "forest", "room", "guest"]}.get(id, ["farm"])
+		_shown_in[button] = {"shop": ["farm", "town", "room"], "gather": ["forest"], "work": ["barangay"], "goal": ["barangay"], "help": ["visit"], "ride": ["farm", "town", "visit", "forest", "barangay"], "outside": ["room", "guest"], "arrange": ["room"], "town": ["farm", "visit", "forest", "barangay"], "greet": ["town", "barangay"], "farm": ["town"], "fish": ["town"], "heart": ["visit"], "photo": ["farm", "town", "visit", "forest", "barangay", "room", "guest"]}.get(id, ["farm"])
 	_shown_in[_hotbar] = ["farm"]
 	_show_buttons()
 	_arrange_bar = HBoxContainer.new()

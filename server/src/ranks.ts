@@ -64,7 +64,8 @@ export class Ranks {
     return this.weekOf(this.game.dayStart());
   }
 
-  private endsAt() {
+  /** When the next week starts. */
+  endsAt() {
     return ((this.week() + 1) * 7 - 3) * DAY - catalog.quests.dayOffsetHours * 3_600_000;
   }
 

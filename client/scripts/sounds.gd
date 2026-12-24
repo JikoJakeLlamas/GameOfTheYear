@@ -44,6 +44,8 @@ static func animal(look: String, growth: float, distance: float) -> void:
 	match look:
 		"cow", "calf":
 			it._play(["moo_1", "moo_2"].pick_random(), volume, 0.08, pitch)
+		"carabao":
+			it._play(["moo_1", "moo_2"].pick_random(), volume, 0.05, 0.72)
 		"llama":
 			it._play(["hum_1", "hum_2"].pick_random(), volume, 0.08, pitch)
 		"chicken":

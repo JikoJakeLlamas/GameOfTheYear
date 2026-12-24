@@ -2,6 +2,7 @@
 // POST /test/skip?ms=N moves a server's clock forward.
 // GET /test/suspend suspends everyone. GET /test/code answers with the last emailed code. /test/fb plays the part of Facebook.
 // GET /test/rich gives everyone 500 coins, /test/coins?to=30 that many, /test/pantry 10 of everything recipes need, /test/tired 20 energy. /test/graduate finishes everyone's first quests. /test/sick makes everyone's bought animals ill. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
+// GET /test/visitor?at=barangay brings them to the barangay farm instead, and /test/harvested?total=499 sets what was brought in this week.
 // No festival is held until /test/festival?id= starts one.
 // The weather stays sunny until /test/weather?kind= changes it.
 // GET /test/ready and /test/done answer once every test window has asked: windows that open or close move the focus,
@@ -47,10 +48,11 @@ for (const port of ports) {
     if (url.pathname === '/test/visitor') {
       const token = 'e'.repeat(64);
       game.register(token, { name: 'Kiko', avatar: { skin: '#b57a50', hair: '#2b1d17', shirt: '#4aa564' } });
-      visitor = new WebSocket(`ws://127.0.0.1:${port}/v1/town`, { headers: { authorization: `Bearer ${token}` } });
+      const there = url.searchParams.get('at') === 'barangay';
+      visitor = new WebSocket(`ws://127.0.0.1:${port}/v1/town${there ? '?at=barangay' : ''}`, { headers: { authorization: `Bearer ${token}` } });
       visitor.on('message', (d) => heard.push(JSON.parse(String(d))));
       visitor.once('open', () => {
-        visitor!.send(JSON.stringify({ t: 'move', x: 29.5, z: 40.5 }));
+        visitor!.send(JSON.stringify({ t: 'move', ...(there ? { x: 11.5, z: 16.5 } : { x: 29.5, z: 40.5 }) }));
         res.end('{}');
       });
       return;
@@ -74,6 +76,10 @@ for (const port of ports) {
     if (url.pathname === '/test/heard') return res.end(JSON.stringify({ heard }));
     if (url.pathname === '/test/rich') {
       game.db.exec('UPDATE players SET coins = 500, rev = rev + 1');
+      return res.end('{}');
+    }
+    if (url.pathname === '/test/harvested') {
+      game.db.prepare('INSERT INTO barangay_weeks VALUES (?, ?) ON CONFLICT DO UPDATE SET vegetables = excluded.vegetables').run(game.ranks.week(), Number(url.searchParams.get('total')));
       return res.end('{}');
     }
     if (url.pathname === '/test/coins') {

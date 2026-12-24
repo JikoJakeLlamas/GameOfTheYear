@@ -2,13 +2,14 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { Friends } from './friends.ts';
+import type { FieldNews } from './barangay.ts';
 import { catalog, type Game, GameError } from './game.ts';
 import type { Vehicle } from './garage.ts';
 import type { SeenPet } from './pets.ts';
 
-/** Room for one copy of the town. When all are full, the next player opens a new copy. */
+/** Room for one copy of the town or of the barangay farm. When all are full, the next player opens a new copy. */
 export const CAPACITY = 16;
-const WIDTH = 54; // keep in step with REGION in client/scripts/town_scenery.gd
+const WIDTH = 54; // keep in step with REGION in client/scripts/town_scenery.gd. The barangay farm is smaller.
 const DEPTH = 45;
 const TICK_MS = 200;
 const CHECK_MS = 5000;
@@ -21,8 +22,10 @@ const MAX_WAITING_BYTES = 256 * 1024;
 const ELSEWHERE = 4001;
 const SIGNED_OUT = 4003;
 
+export type Spot = 'town' | 'barangay';
 type Room = Set<Person>;
 type Person = {
+  spot: Spot;
   id: number; // new for each visit, so real player ids stay private
   player: number;
   token: string;
@@ -44,7 +47,7 @@ type Person = {
 };
 
 /**
- * The shared town: who is there, where they stand and which ready-made greeting they say.
+ * The shared town, and the barangay farm next to it: who is there, where they stand and which ready-made greeting they say.
  * Visits and greetings count towards quests. Nothing else here touches coins or items. Free text is never passed between players.
  */
 export class Town {
@@ -68,7 +71,7 @@ export class Town {
   }
 
   has(playerId: number) {
-    return this.byPlayer.has(playerId);
+    return this.byPlayer.get(playerId)?.spot === 'town';
   }
 
   /** Shows a new friend request at once if that player is in town. Otherwise the next check-in brings it. */
@@ -81,6 +84,11 @@ export class Town {
   tellGift(playerId: number) {
     const person = this.byPlayer.get(playerId);
     if (person) this.send(person, { t: 'gifts', count: this.game.giftsWaiting(playerId) });
+  }
+
+  /** A tile of the barangay farm changed. There is only one field, so everyone there hears it. */
+  tellField(news: FieldNews) {
+    for (const person of this.byPlayer.values()) if (person.spot === 'barangay') this.send(person, { t: 'field', ...news });
   }
 
   /** Shows everyone the new name, clothes or vehicle of a player who is in town. */
@@ -109,7 +117,7 @@ export class Town {
   }
 
   /** Throws when the token is not valid, before the connection is accepted. */
-  connect(req: IncomingMessage, socket: Duplex, head: Buffer, token: string) {
+  connect(req: IncomingMessage, socket: Duplex, head: Buffer, token: string, spot: Spot) {
     const player = this.game.authenticate(token);
     this.sockets.handleUpgrade(req, socket, head, (ws) => {
       ws.on('error', () => ws.terminate());
@@ -120,11 +128,11 @@ export class Town {
       }
       const { name, avatar, ride } = this.game.state(player);
       const person: Person = {
-        id: this.nextId++, player, token, name, avatar, ride, pet: this.game.pets.along(player), x: WIDTH / 2, z: DEPTH - 4, stays: '',
+        spot, id: this.nextId++, player, token, name, avatar, ride, pet: this.game.pets.along(player), x: WIDTH / 2, z: DEPTH - 4, stays: '',
         socket: ws, room: new Set(), moved: false, alive: true, messages: 0, saidAt: 0, emotedAt: 0, visitedAt: 0,
       };
       this.enter(person);
-      this.quest(person, 'visit');
+      if (spot === 'town') this.quest(person, 'visit');
       ws.on('pong', () => (person.alive = true));
       ws.on('close', () => this.remove(person));
       ws.on('message', (data) => {
@@ -141,7 +149,7 @@ export class Town {
   }
 
   private enter(person: Person) {
-    let room = this.rooms.find((r) => r.size < CAPACITY);
+    let room = this.rooms.find((r) => r.size < CAPACITY && [...r][0]!.spot === person.spot);
     if (!room) this.rooms.push((room = new Set()));
     person.room = room;
     room.add(person);

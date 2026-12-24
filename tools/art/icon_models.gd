@@ -7,7 +7,7 @@ const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "l
 		"calamansi", "banana", "coconut", "mango", "calamansi_juice", "banana_cue", "buko_pie", "mango_shake"] + FULL
 ## These fill their picture from edge to edge.
 const FULL: Array[String] = ["eggplant", "strawberry", "chili", "rice", "watermelon", "duck_egg", "goat_milk", "truffle",
-		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy", "vitamins", "stethoscope", "fertilizer", "basket", "wood", "mushroom", "wildflower", "berries", "mushroom_soup", "berry_pie", "flower_crown", "wooden_llama", "forest", "star", "camera", "watering_can", "cooking_pot", "lumpia", "bibingka", "paella", "fruit_cake", "truffle_pasta", "blanket",
+		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy", "vitamins", "stethoscope", "fertilizer", "basket", "wood", "mushroom", "wildflower", "berries", "mushroom_soup", "berry_pie", "flower_crown", "wooden_llama", "forest", "barangay", "work", "star", "camera", "watering_can", "cooking_pot", "lumpia", "bibingka", "paella", "fruit_cake", "truffle_pasta", "blanket",
 		"trophy_farming_1", "trophy_farming_2", "trophy_farming_3", "trophy_pretty_1", "trophy_pretty_2", "trophy_pretty_3"]
 const Sculpt := preload("sculpt.gd")
 const LEAF := Color("#4c9a35")
@@ -378,6 +378,29 @@ static func mesh(part: String) -> ArrayMesh:
 			for spot: Vector3 in [Vector3(-0.2, 0, 0.42), Vector3(0.4, 0, 0.4)]:
 				kit.tube(spot + Vector3(0, 0.06, 0), 0.035, 0.03, 0.12, Color("#fbf1dc"), Vector3.ZERO, 8)
 				kit.ball(spot + Vector3(0, 0.13, 0), Vector3(0.18, 0.12, 0.18), Color("#d9402f"), 12)
+		"barangay":
+			FestivalModels.add(kit, "kubo")
+			kit.box(Vector3(0, -0.02, 0.22), Vector3(1.26, 0.06, 1.5), Color("#6fae3a"))
+			for i in 3:
+				kit.box(Vector3(0, 0.03, 0.54 + i * 0.16), Vector3(1.12, 0.06, 0.13), Color("#7b4b2a"))
+				for k in 6:
+					var at := Vector3(-0.46 + k * 0.184, 0.1, 0.54 + i * 0.16)
+					for side: float in [-1.0, 1.0]:
+						kit.leaf(at, Vector3(side * 0.08, 0.09, 0.02), 0.08, LEAF.lightened(0.1))
+					kit.ball(at + Vector3(0, 0.07, 0.03), Vector3.ONE * 0.11, [Color("#e2402f"), Color("#f2c53a"), Color("#f28322")][i], 12)
+		"work":
+			# A spade and a hoe, crossed, with a sprout between them.
+			for side: float in [-1.0, 1.0]:
+				kit.pipe(Vector3(side * 0.46, 0.0, 0.04 * side), Vector3(side * -0.3, 0.86, 0.04 * side), 0.062, Color("#c08a50", MeshKit.WOODEN))
+				kit.capsule(Vector3(side * 0.48, -0.02, 0.04 * side), 0.05, 0.28, Color("#c4402c"), Vector3(0, 0, side * -0.85), 12)
+			kit.ball(Vector3(-0.42, 0.98, 0.04), Vector3(0.4, 0.56, 0.1), Color("#8fa0ac"), 22, Vector3(0, 0, 0.72))
+			kit.ball(Vector3(-0.41, 0.98, 0.08), Vector3(0.26, 0.42, 0.08), Color("#d3dde4"), 18, Vector3(0, 0, 0.72))
+			kit.box(Vector3(0.42, 0.9, -0.03), Vector3(0.52, 0.24, 0.07), Color("#8fa0ac"), Vector3(0, 0, -0.75))
+			kit.box(Vector3(0.36, 0.83, 0.0), Vector3(0.5, 0.06, 0.07), Color("#e6eef3"), Vector3(0, 0, -0.75))
+			kit.ball(Vector3(0, 0.02, 0.2), Vector3(0.5, 0.22, 0.34), Color("#7b4b2a"), 18)
+			kit.pipe(Vector3(0, 0.08, 0.22), Vector3(0, 0.3, 0.24), 0.03, LEAF)
+			for side: float in [-1.0, 1.0]:
+				kit.leaf(Vector3(0, 0.27, 0.24), Vector3(side * 0.27, 0.16, 0.04), 0.2, LEAF.lightened(0.16))
 		"camera":
 			kit.box(Vector3(0, 0.42, 0), Vector3(1.0, 0.62, 0.36), Color("#e2574c", MeshKit.CLOTH))
 			kit.box(Vector3(0, 0.67, 0), Vector3(1.02, 0.16, 0.38), Color("#fff3da"))

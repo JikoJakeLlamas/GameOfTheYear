@@ -11,7 +11,7 @@ const PINK := Color("#f2a9a2")
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
-	for animal: String in args[0].split(",") if args.size() else ["llama", "cow", "chicken", "chick", "duck", "duckling", "goat", "pig", "pond_duck", "mallard", "dogs", "cats", "deer", "rabbit"]:
+	for animal: String in args[0].split(",") if args.size() else ["llama", "cow", "carabao", "chicken", "chick", "duck", "duckling", "goat", "pig", "pond_duck", "mallard", "dogs", "cats", "deer", "rabbit"]:
 		call(animal)
 	quit()
 
@@ -213,6 +213,74 @@ func cow() -> void:
 		foot.ball(Vector3(0, 0.14, 0.01), Vector3(0.21, 0.11, 0.21), fur(WHITE.darkened(0.06)), 0.03)
 		foot.ball(Vector3(0, 0.05, 0.03), Vector3(0.22, 0.14, 0.27), fur(HOOF), 0.01)
 		foot.paint(Vector3(0, 0.04, 0.17), Vector3(0.024, 0.2, 0.13), fur(Color("#15100e")), 0.3))
+
+
+# ---------------------------------------------------------------- carabao
+
+const HIDE := Color("#6b6468")
+const PALE := Color("#a89c96")
+
+
+func carabao() -> void:
+	var clay := Sculpt.new()
+	clay.cell = 0.04
+	clay.ball(Vector3(0, 0.92, -0.1), Vector3(0.96, 0.82, 1.4), fur(HIDE), 0.1)
+	clay.ball(Vector3(0, 0.99, 0.38), Vector3(0.78, 0.8, 0.66), fur(HIDE), 0.16)
+	clay.ball(Vector3(0, 1.0, -0.6), Vector3(0.82, 0.68, 0.58), fur(HIDE), 0.16)
+	clay.ball(Vector3(0, 1.28, 0.3), Vector3(0.34, 0.2, 0.6), fur(HIDE.darkened(0.06)), 0.14)
+	for side: float in [-1.0, 1.0]:
+		clay.ball(Vector3(side * 0.27, 0.7, 0.42), Vector3(0.34, 0.52, 0.4), fur(HIDE), 0.12)
+		clay.ball(Vector3(side * 0.28, 0.74, -0.58), Vector3(0.38, 0.56, 0.5), fur(HIDE), 0.12)
+	clay.paint(Vector3(0, 0.52, -0.1), Vector3(0.7, 0.26, 1.2), fur(HIDE.lightened(0.14)), 0.2)
+	clay.paint(Vector3(0, 0.84, 0.72), Vector3(0.6, 0.12, 0.4), fur(PALE), 0.12)  # the light band on its chest
+	save(clay.skin(), "carabao")
+
+	clay = Sculpt.new()
+	clay.cell = 0.033
+	clay.limb(Vector3(0, 1.02, 0.5), Vector3(0, 1.22, 0.8), 0.3, 0.21, fur(HIDE), 0.05)
+	clay.ball(Vector3(0, 1.32, 0.92), Vector3(0.46, 0.44, 0.48), fur(HIDE), 0.08)
+	clay.ball(Vector3(0, 1.19, 1.12), Vector3(0.35, 0.33, 0.42), fur(HIDE), 0.1)
+	clay.ball(Vector3(0, 1.09, 1.26), Vector3(0.38, 0.27, 0.25), fur(HIDE.darkened(0.32)), 0.05)
+	for side: float in [-1.0, 1.0]:
+		clay.ball(Vector3(side * 0.36, 1.27, 0.8), Vector3(0.36, 0.17, 0.11), fur(HIDE), 0.05, Vector3(0.2, side * 0.35, side * -0.35))
+		clay.paint(Vector3(side * 0.39, 1.26, 0.88), Vector3(0.24, 0.1, 0.12), fur(Color("#d8a89c")), 0.2)
+		clay.paint(Vector3(side * 0.08, 1.12, 1.38), Vector3(0.065, 0.065, 0.1), fur(Color("#1f1a1b")), 0.2)
+		# Wide horns that sweep out and back.
+		var last := Vector3(side * 0.17, 1.5, 0.84)
+		for i in 7:
+			var p := (i + 1) / 7.0
+			var next := Vector3(side * (0.17 + sin(p * 2.1) * 0.56), 1.5 + p * p * 0.3, 0.84 - p * 0.5)
+			clay.limb(last, next, 0.075 * (1.0 - i * 0.115), 0.075 * (1.0 - (i + 1) * 0.115), fur(Color("#4b4341").lightened(0.07 * i)), 0.015)
+			last = next
+	clay.paint(Vector3(0, 0.98, 1.37), Vector3(0.26, 0.02, 0.2), fur(Color("#2c2425")), 0.4)
+	for i in 5:
+		clay.ball(Vector3((i - 2) * 0.05, 1.54 - 0.012 * absf(i - 2), 0.93 + 0.03 * (i % 2)), Vector3(0.09, 0.09, 0.15), fur(Color("#3a3234")), 0.02, Vector3(0.5, 0, (i - 2) * -0.25))
+	var kit := clay.skin()
+	for side: float in [-1.0, 1.0]:
+		kit.ball(Vector3(side * 0.172, 1.355, 1.095), Vector3(0.108, 0.118, 0.06), Color("#d9cdc4"), 9)
+		eye(kit, Vector3(side * 0.17, 1.35, 1.11), 0.115, side)
+	kit.ring(Vector3(0, 1.055, 1.375), 0.055, 0.013, Color("#d9b36c"), Vector3(PI / 2.0 - 0.2, 0, 0), 16)
+	# A garland, because it works for the fiesta.
+	for i in 18:
+		var turn := TAU * i / 18.0
+		var at := Vector3(sin(turn) * 0.33, 1.05 + cos(turn) * 0.23, 0.72 - cos(turn) * 0.2)
+		kit.ball(at, Vector3.ONE * 0.12, [Color("#ffc83c"), Color("#fff4dd"), Color("#f0772c")][i % 3], 8)
+		kit.leaf(at, Vector3(sin(turn) * 0.09, cos(turn) * 0.05, 0.06), 0.07, Color("#5fa344"))
+	save(kit, "carabao_head")
+
+	clay = Sculpt.new()
+	clay.cell = 0.026
+	clay.limb(Vector3(0, 1.14, -0.84), Vector3(0, 0.96, -0.97), 0.055, 0.038, fur(HIDE), 0.03)
+	clay.limb(Vector3(0, 0.96, -0.97), Vector3(0, 0.6, -0.99), 0.038, 0.026, fur(HIDE), 0.03)
+	clay.ball(Vector3(0, 0.49, -0.99), Vector3(0.13, 0.26, 0.13), fur(Color("#3a3234")), 0.03)
+	save(clay.skin(), "carabao_tail")
+
+	leg("carabao_leg", Vector3.ZERO, func(foot: Sculpt, _at: Vector3) -> void:
+		foot.limb(Vector3(0, 0.62, 0), Vector3(0, 0.34, 0.01), 0.17, 0.115, fur(HIDE), 0.05)
+		foot.ball(Vector3(0, 0.34, 0.015), Vector3(0.23, 0.2, 0.23), fur(HIDE), 0.05)
+		foot.limb(Vector3(0, 0.34, 0.01), Vector3(0, 0.13, 0), 0.1, 0.095, fur(PALE), 0.06)
+		foot.ball(Vector3(0, 0.05, 0.03), Vector3(0.26, 0.15, 0.3), fur(Color("#2f282a")), 0.01)
+		foot.paint(Vector3(0, 0.04, 0.18), Vector3(0.024, 0.2, 0.13), fur(Color("#141011")), 0.3))
 
 
 # ---------------------------------------------------------------- hen
