@@ -8,7 +8,7 @@ const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
 	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "shoo": "pop", "spray": "splash", "deliver": "coin", "skip_order": "pop", "buy_vehicle": "coin", "paint_vehicle": "craft", "groom": "chime", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "offer": "pop", "buy_offer": "coin", "take_back": "pop", "take_earnings": "coin", "barangay_reward": "fanfare", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
-	"wear_title": "pop", "paint_house": "craft", "grow_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
+	"wear_title": "pop", "improve": "craft", "paint_house": "craft", "grow_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
 const MESSAGES := {
 	"offline": "No connection. Please try again.",
@@ -85,6 +85,7 @@ const MESSAGES := {
 	"already_ripe": "This one is ripe. Harvest it!",
 	"blocks_door": "Leave the door free, please.",
 	"not_sleepy": "You are not sleepy yet.",
+	"best_already": "It is already the best there is!",
 	"still_building": "The builders are still working on your house.",
 	"biggest_house": "Your house is already the biggest in town!",
 	"no_bed": "You need a bed to sleep in.",
@@ -805,6 +806,7 @@ func _build_visited(their_farm: Dictionary) -> Farm:
 	visited.set_decor(their_farm["decor"])
 	visited.set_trees(their_farm["trees"])
 	visited.paint_house(their_farm["house"])
+	visited.show_ranch(their_farm["ranch"])
 	visited.trophies = their_farm["trophies"]
 	_may_help = their_farm["mayHelp"]
 	hud.show_help(_may_help)
@@ -879,6 +881,7 @@ func _apply(new_state: Dictionary) -> void:
 	farm.set_decor(state["decor"])
 	farm.set_trees(state["trees"])
 	farm.paint_house(state["house"])
+	farm.show_ranch(state["ranch"])
 	farm.mail = int(state["gifts"]) > 0
 	farm.trophies = state["trophies"]
 	if room and _room_of == farm:
@@ -1070,6 +1073,9 @@ func perform(action: String, params: Dictionary) -> bool:
 				news += "\nIt is all in your wardrobe now."
 				Sounds.play("coin", -4.0)
 			avatar.emote("wave")
+		"improve":
+			news = "Your new %s! %s" % [catalog["ranch"][result["what"]][int(result["step"]) - 1]["name"].to_lower() if result["what"] == "barn" else "fences are up", "There is room for more animals." if result["what"] == "barn" else "Your animals will feel ill less often."]
+			avatar.emote("cheer")
 		"wear_title":
 			news = "%s, %s. Other players see it in town." % [state["name"], result["title"]] if result["title"] else "No title now."
 		"grow_house":
@@ -1279,6 +1285,9 @@ func tap(screen: Vector2) -> void:
 		return
 	if farm.hits_building(Scenery.SOLID["trophies"], from, direction):
 		hud.open_trophies()
+		return
+	if farm.hits_building(Scenery.SOLID["barn"], from, direction, 3.6):
+		hud.open_ranch()
 		return
 	if farm.hits_building(Scenery.SOLID["orders"], from, direction):
 		_go_beside(Scenery.SOLID["orders"].position, hud.open_orders)

@@ -146,14 +146,14 @@
   },
   "animals": {
     "llama": { "name": "Llama", "plural": "Llamas", "gift": true, "max": 1, "growSeconds": 259200, "feed": 2, "produce": "wool", "produceSeconds": 14400 },
-    "chicken": { "name": "Chicken", "plural": "Chickens", "buyPrice": 40, "max": 8, "growSeconds": 600, "feed": 1, "produce": "egg", "produceSeconds": 600 },
-    "cow": { "name": "Cow", "plural": "Cows", "buyPrice": 200, "max": 4, "growSeconds": 1800, "feed": 3, "produce": "milk", "produceSeconds": 1800 },
-    "duck": { "name": "Duck", "plural": "Ducks", "buyPrice": 90, "max": 6, "growSeconds": 1200, "feed": 2, "produce": "duck_egg", "produceSeconds": 1200 },
-    "goat": { "name": "Goat", "plural": "Goats", "buyPrice": 320, "max": 4, "growSeconds": 2700, "feed": 3, "produce": "goat_milk", "produceSeconds": 2400 },
-    "pig": { "name": "Pig", "plural": "Pigs", "buyPrice": 500, "max": 4, "growSeconds": 3600, "feed": 5, "produce": "truffle", "produceSeconds": 3600 },
-    "sheep": { "name": "Sheep", "plural": "Sheep", "buyPrice": 260, "max": 4, "growSeconds": 2100, "feed": 4, "produce": "wool", "produceSeconds": 2100 },
-    "bunny": { "name": "Rabbit", "plural": "Rabbits", "buyPrice": 400, "max": 5, "growSeconds": 3000, "feed": 3, "produce": "angora", "produceSeconds": 3000 },
-    "horse": { "name": "Horse", "plural": "Horses", "buyPrice": 1200, "max": 3, "growSeconds": 7200, "feed": 6, "produce": "horseshoe", "produceSeconds": 7200 }
+    "chicken": { "name": "Chicken", "plural": "Chickens", "buyPrice": 40, "max": 8, "perBarn": 2, "growSeconds": 600, "feed": 1, "produce": "egg", "produceSeconds": 600 },
+    "cow": { "name": "Cow", "plural": "Cows", "buyPrice": 200, "max": 4, "perBarn": 1, "growSeconds": 1800, "feed": 3, "produce": "milk", "produceSeconds": 1800 },
+    "duck": { "name": "Duck", "plural": "Ducks", "buyPrice": 90, "max": 6, "perBarn": 1, "growSeconds": 1200, "feed": 2, "produce": "duck_egg", "produceSeconds": 1200 },
+    "goat": { "name": "Goat", "plural": "Goats", "buyPrice": 320, "max": 4, "perBarn": 1, "growSeconds": 2700, "feed": 3, "produce": "goat_milk", "produceSeconds": 2400 },
+    "pig": { "name": "Pig", "plural": "Pigs", "buyPrice": 500, "max": 4, "perBarn": 1, "growSeconds": 3600, "feed": 5, "produce": "truffle", "produceSeconds": 3600 },
+    "sheep": { "name": "Sheep", "plural": "Sheep", "buyPrice": 260, "max": 4, "perBarn": 1, "growSeconds": 2100, "feed": 4, "produce": "wool", "produceSeconds": 2100 },
+    "bunny": { "name": "Rabbit", "plural": "Rabbits", "buyPrice": 400, "max": 5, "perBarn": 1, "growSeconds": 3000, "feed": 3, "produce": "angora", "produceSeconds": 3000 },
+    "horse": { "name": "Horse", "plural": "Horses", "buyPrice": 1200, "max": 3, "perBarn": 1, "growSeconds": 7200, "feed": 6, "produce": "horseshoe", "produceSeconds": 7200 }
   },
   "vet": { "medicine": "medicine", "visitPrice": 10, "chance": 0.08, "gapHours": 2, "restHours": 6 },
   "crops": {
@@ -307,6 +307,18 @@
     "pumpkin": { "solid": true },
     "ghost": { "solid": true },
     "cauldron": { "solid": true }
+  },
+  "ranch": {
+    "barn": [
+      { "name": "Old barn", "price": 0, "wood": 0, "more": 0 },
+      { "name": "Big barn", "price": 1500, "wood": 30, "more": 1 },
+      { "name": "Grand barn", "price": 6000, "wood": 60, "more": 2 }
+    ],
+    "fence": [
+      { "name": "Wooden rails", "price": 0, "wood": 0, "ill": 1 },
+      { "name": "White pickets", "price": 600, "wood": 30, "ill": 0.7 },
+      { "name": "Stone walls", "price": 2500, "wood": 40, "ill": 0.4 }
+    ]
   },
   "album": {
     "pages": [

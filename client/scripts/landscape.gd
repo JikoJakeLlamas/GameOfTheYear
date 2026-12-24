@@ -279,7 +279,7 @@ func _light_pools() -> void:
 	add_child(pools)
 
 
-func _rail(kit: MeshKit, from: Vector2, to: Vector2, height: float) -> void:
+static func _rail(kit: MeshKit, from: Vector2, to: Vector2, height: float) -> void:
 	var length := from.distance_to(to)
 	var direction := (to - from) / length
 	var posts := maxi(1, roundi(length / 1.6))

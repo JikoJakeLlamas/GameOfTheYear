@@ -698,7 +698,7 @@ func _animal_rows(panel: VBoxContainer) -> void:
 	_trade_buttons(feed, "Feed: %d coins\nYou have %d" % [price, owned("feed")], "buy", "feed", [["1", 1], ["10", 10]], coins / price)
 	for kind: String in _catalog["animals"]:
 		var animal: Dictionary = _catalog["animals"][kind]
-		var row := _row(box, kind, "%s\n%d of %d" % [animal["name"], _animals(kind).size(), animal["max"]])
+		var row := _row(box, kind, "%s\n%d of %d" % [animal["name"], _animals(kind).size(), places(kind)])
 		if animal.has("buyPrice"):
 			var info := _label("Baby:\n%d coins" % animal["buyPrice"], 18)
 			info.custom_minimum_size.x = 160
@@ -725,9 +725,15 @@ func _sell_buttons(row: HBoxContainer, produce: String) -> void:
 	_trade_buttons(row, "%s: %d coins\nYou have %d" % [item["name"], item["sellPrice"], stock], "sell", produce, [["1", 1], ["all", clampi(stock, 1, 999)]], stock, 186)
 
 
+## How many animals of a kind fit, with the barn as it is.
+func places(kind: String) -> int:
+	var animal: Dictionary = _catalog["animals"][kind]
+	return int(animal["max"]) + int(animal.get("perBarn", 0)) * int(_catalog["ranch"]["barn"][int(_state["ranch"]["barn"]) - 1]["more"])
+
+
 func _buy_animal_button(kind: String, width: int) -> Button:
 	var animal: Dictionary = _catalog["animals"][kind]
-	var full := _animals(kind).size() >= int(animal["max"])
+	var full := _animals(kind).size() >= places(kind)
 	var button := _button("buy_" + kind, "Pen is full" if full else "Buy baby", func() -> void: action_requested.emit("buy_animal", {"kind": kind}), BLUE)
 	button.custom_minimum_size.x = width
 	button.disabled = full or int(_state["coins"]) < int(animal["buyPrice"])
@@ -895,6 +901,7 @@ func open_build() -> void:
 		inside_pressed.emit(), GREEN))
 	box.add_child(_button("GrowHouse", "Make the house bigger", open_house, BLUE))
 	box.add_child(_button("PaintHouse", "Paint the house", open_paint, BLUE))
+	box.add_child(_button("Ranch", "Barn and fences", open_ranch, BLUE))
 	box.add_child(_button("MoreLand", "Get more land", open_land, BLUE))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
@@ -991,13 +998,19 @@ func _centered(text: String) -> Label:
 
 ## Adds a picture of a house. Call what it returns with a look to draw it.
 func _house_picture(box: Container, pixels: Vector2i, tier: int) -> Callable:
+	var show_model := _model_picture(box, pixels, Vector3(0, 7.2, 11.5) * [1.0, 1.1, 1.3, 1.42][tier - 1] + Vector3(0, Scenery.STOREYS[tier - 1] * 0.4, 0))
+	return func(look: Dictionary) -> void: show_model.call(Scenery.house_model(Color(look["roof"]), Color(look["walls"]), tier))
+
+
+## Adds a picture of something built. Call what it returns with a model to draw it.
+func _model_picture(box: Container, pixels: Vector2i, from: Vector3) -> Callable:
 	var scene := SubViewport.new()
 	scene.size = pixels
 	scene.own_world_3d = true
 	_light_up(scene, Color("#86bb45"))
 	var lens := Camera3D.new()
 	lens.fov = 30.0
-	lens.position = Vector3(0, 7.2, 11.5) * [1.0, 1.1, 1.3, 1.42][tier - 1] + Vector3(0, Scenery.STOREYS[tier - 1] * 0.4, 0)
+	lens.position = from
 	lens.rotation.x = -0.46
 	scene.add_child(lens)
 	lens.make_current()
@@ -1006,12 +1019,67 @@ func _house_picture(box: Container, pixels: Vector2i, tier: int) -> Callable:
 	picture.texture = scene.get_texture()
 	box.add_child(picture)
 	var model := [null]
-	return func(look: Dictionary) -> void:
+	return func(fresh: Node3D) -> void:
 		if model[0]:
 			model[0].queue_free()
-		model[0] = Scenery.house_model(Color(look["roof"]), Color(look["walls"]), tier)
+		model[0] = fresh
 		scene.add_child(model[0])
 		scene.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+## The barn and the fences side by side, each with its next step.
+func open_ranch() -> void:
+	stop_building()
+	var box := _open_panel("Barn and fences")
+	_redraw_modal = open_ranch
+	var sides := HBoxContainer.new()
+	sides.add_theme_constant_override("separation", 18)
+	box.add_child(sides)
+	for what: String in ["barn", "fence"]:
+		var steps: Array = _catalog["ranch"][what]
+		var now := int(_state["ranch"][what])
+		var best := now == steps.size()
+		var shown := now if best else now + 1
+		var column := VBoxContainer.new()
+		column.add_theme_constant_override("separation", 10)
+		sides.add_child(column)
+		if what == "barn":
+			_model_picture(column, Vector2i(420, 260), Vector3(0, 9.6, 15.5) + Vector3(0, Scenery.LOFTS[shown - 1] * 0.8, 0)).call(Scenery.barn_model(shown))
+		else:
+			var kit := MeshKit.new()
+			Scenery.fence(kit, Vector2(-2.4, -0.9), Vector2(2.4, -0.9), 0.7, shown)
+			Scenery.fence(kit, Vector2(2.4, -0.9), Vector2(2.4, 1.6), 0.7, shown)
+			_model_picture(column, Vector2i(420, 260), Vector3(0, 4.2, 7.6)).call(kit.node())
+		column.add_child(_centered_line("Now: %s. Next: %s." % [steps[now - 1]["name"], steps[now]["name"]] if not best else steps[now - 1]["name"]))
+		var good: String
+		if what == "barn":
+			good = "%d more chickens and %d more of each other animal" % [int(steps[shown - 1]["more"]) * int(_catalog["animals"]["chicken"]["perBarn"]), int(steps[shown - 1]["more"])]
+		else:
+			good = "Animals feel ill %d%% less often" % roundi(100.0 * (1.0 - float(steps[shown - 1]["ill"])))
+		column.add_child(_centered_line(good + " than at first."))
+		if best:
+			column.add_child(_centered_line("The best there is. Well done!"))
+			continue
+		var next: Dictionary = steps[now]
+		var missing := _missing(int(next["price"]), int(next["wood"]))
+		var buy := _button("Improve_" + what, "%s: %d coins, %d wood" % [next["name"], int(next["price"]), int(next["wood"])], func() -> void:
+			close_modal()
+			action_requested.emit("improve", {"what": what, "step": now + 1}), GREEN)
+		buy.disabled = not missing.is_empty()
+		column.add_child(buy)
+		if buy.disabled:
+			column.add_child(_centered_line("You need %s." % missing))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+## What the player still lacks to pay this, in words.
+func _missing(price: int, wood: int) -> String:
+	var parts := PackedStringArray()
+	if int(_state["coins"]) < price:
+		parts.append("%d more coins" % (price - int(_state["coins"])))
+	if owned("wood") < wood:
+		parts.append("%d more wood" % (wood - owned("wood")))
+	return " and ".join(parts)
 
 
 ## The next size of the house: how it looks, what it costs and how long the builders need.
@@ -1048,14 +1116,10 @@ func open_house() -> void:
 		var build := _button("BuildHouse", "Build for %d coins and %d wood" % [price, wood], func() -> void:
 			close_modal()
 			action_requested.emit("grow_house", {"tier": tier + 1}), GREEN)
-		var missing := PackedStringArray()
-		if int(_state["coins"]) < price:
-			missing.append("%d more coins" % (price - int(_state["coins"])))
-		if owned("wood") < wood:
-			missing.append("%d more wood" % (wood - owned("wood")))
+		var missing := _missing(price, wood)
 		if not missing.is_empty():
 			build.disabled = true
-			build.text = "%d coins and %d wood. You need %s." % [price, wood, " and ".join(missing)]
+			build.text = "%d coins and %d wood. You need %s." % [price, wood, missing]
 		box.add_child(build)
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 

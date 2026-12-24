@@ -30,6 +30,7 @@ var _trees_drawn := ""
 var _solid_kinds := {}
 var _scenery: Scenery
 var _paint := ""
+var _ranch := ""
 var _decor_layers := {}  # mesh name -> MultiMesh
 var _overlay: MeshInstance3D
 
@@ -88,6 +89,7 @@ func set_land(tier: int) -> void:
 	decor = {}
 	trees = {}
 	_paint = ""
+	_ranch = ""
 	if _scenery:
 		_scenery.free()
 	_scenery = Scenery.new()
@@ -160,6 +162,12 @@ func planting_at(tile: Vector2i) -> Dictionary:
 		if int(p["x"]) == tile.x and int(p["y"]) == tile.y:
 			return p
 	return {}
+
+
+func show_ranch(ranch: Dictionary) -> void:
+	if str(ranch) != _ranch:
+		_ranch = str(ranch)
+		_scenery.show_ranch(ranch)
 
 
 func paint_house(look: Dictionary) -> void:
