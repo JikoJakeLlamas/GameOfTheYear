@@ -4,6 +4,7 @@ import catalogJson from './catalog.json' with { type: 'json' };
 import { QUEST_SCHEMA, type QuestCatalog, Quests } from './quests.ts';
 import { RANK_SCHEMA, Ranks } from './ranks.ts';
 import { Bank, BANK_SCHEMA, type BankCatalog } from './bank.ts';
+import { Health, HEALTH_SCHEMA, type HealthCatalog } from './health.ts';
 import { Room, ROOM_SCHEMA, type RoomCatalog } from './room.ts';
 import { Weather, type WeatherCatalog } from './weather.ts';
 
@@ -65,6 +66,7 @@ export type Catalog = {
   greetings: Record<string, { text: string; move: string }>;
   avatar: Record<string, string[]>; // what a player can choose for each part. The first one is used when none was chosen.
   bank: BankCatalog;
+  health: HealthCatalog;
   room: RoomCatalog; // the inside of every house
   heartsPerDay: number; // for farms a player likes
   /** Gifts between friends. Anything that can be sold can be given. */
@@ -300,13 +302,14 @@ export class Game {
   readonly ranks: Ranks;
   private room: Room;
   private bank: Bank;
+  private health: Health;
 
   constructor(dbPath: string, now: () => number = Date.now) {
     this.db = new DatabaseSync(dbPath);
     this.now = now;
     this.weather = new Weather(now);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA);
+    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA);
     this.quests = new Quests(this.db, now, (id, { coins, items }) => {
       if (coins) this.db.prepare('UPDATE players SET coins = coins + ? WHERE id = ?').run(coins, id);
       for (const [item, qty] of Object.entries(items ?? {})) if (qty) this.addItem(id, item, qty);
@@ -314,6 +317,7 @@ export class Game {
     this.ranks = new Ranks(this);
     this.room = new Room(this);
     this.bank = new Bank(this);
+    this.health = new Health(this);
     this.beforeDelete.push((id) => this.ranks.forget(id));
     this.moreActions.give_heart = (id) => this.ranks.giveHeart(id);
     this.moreActions.see_trophies = (id) => this.ranks.seen(id);
@@ -383,7 +387,7 @@ export class Game {
   deletePlayer(id: number) {
     this.transaction(() => {
       for (const erase of this.beforeDelete) erase(id);
-      for (const table of ['savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'animals', 'inventory'])
+      for (const table of ['health', 'savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
       this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
@@ -464,6 +468,7 @@ export class Game {
       house: this.paint(playerId),
       room: this.room.view(playerId),
       bank: this.bank.view(playerId),
+      health: this.health.view(playerId),
       visits: VISITS[Number(p.visits_open)]!,
       land: Number(p.land),
       gifts: this.giftsWaiting(playerId),
@@ -504,7 +509,7 @@ export class Game {
       const outcome = handler(playerId, params) as { item?: string; kind?: string; planted?: string; qty?: number; fed?: number; items?: Record<string, number> };
       if (HARVESTS.has(action)) this.ranks.earn(playerId, outcome.items ?? { [outcome.item!]: outcome.qty! });
       const effort = catalog.energy.costs[action];
-      if (effort) this.addEnergy(playerId, -effort);
+      if (effort && !this.health.boosted(playerId)) this.addEnergy(playerId, -effort);
       const { finished } = this.quests.record(playerId, action, outcome.item ?? outcome.kind ?? outcome.planted, outcome.qty ?? outcome.fed ?? 1);
       const result = { ...outcome, help: this.helpIfBroke(playerId), quests: finished };
       this.db

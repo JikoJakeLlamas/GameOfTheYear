@@ -42,6 +42,9 @@ const PODIUM := Vector2i(29, 6)
 ## The teller waits by the door of the Bank, across from a big piggy bank.
 const TELLER := Vector2i(39, 6)
 const PIGGY := Vector2i(36, 6)
+## The doctor waits by the door of the Hospital, and a scale stands on the other side.
+const DOCTOR := Vector2i(8, 6)
+const SCALE := Vector2i(3, 6)
 const FOUNTAIN := Rect2i(25, 22, 4, 4)
 const LAKE := Rect2i(48, 20, 6, 10)
 const DOCK := Rect2i(47, 26, 5, 2)
@@ -65,7 +68,7 @@ static func solid() -> Array:
 	var rects: Array = [FOUNTAIN] + BEDS + BENCHES + STALLS + CARS.keys()
 	for id: String in BUILDINGS:
 		rects.append(BUILDINGS[id]["rect"])
-	for tile in TABLES + MODELS + [VET, VET_TABLE, POSTMAN, CART, MAYOR, PODIUM, TELLER, PIGGY]:
+	for tile in TABLES + MODELS + [VET, VET_TABLE, POSTMAN, CART, MAYOR, PODIUM, TELLER, PIGGY, DOCTOR, SCALE]:
 		rects.append(Rect2i(tile, Vector2i.ONE))
 	# The dock leads over the water, so the lake is cut around it.
 	rects.append(Rect2i(LAKE.position, Vector2i(LAKE.size.x, DOCK.position.y - LAKE.position.y)))
@@ -463,6 +466,26 @@ func _public_buildings() -> void:
 		_window(kit, c + Vector3(x, 1.35, 1.52), Vector2(0.7, 0.8), Color.TRANSPARENT, true)
 	_door(kit, c + Vector3(0, 0, 1.53), 1.4, teal.darkened(0.2))
 	_sign(kit, c + Vector3(0, 2.75, 2.0), "Hospital")
+	# A scale with a round dial, and a board that shows how tall you are.
+	var weigh := Vector3(SCALE.x + 0.5, 0, SCALE.y + 0.4)
+	kit.box(weigh + Vector3(0.12, 0.07, 0.05), Vector3(0.56, 0.12, 0.6), teal)
+	kit.box(weigh + Vector3(0.12, 0.14, 0.07), Vector3(0.44, 0.03, 0.46), Color("#3a3a3e"))
+	kit.tube(weigh + Vector3(0.12, 0.65, -0.18), 0.045, 0.045, 1.05, Color.WHITE, Vector3.ZERO, 12)
+	kit.tube(weigh + Vector3(0.12, 1.25, -0.14), 0.24, 0.24, 0.1, teal, Vector3(PI / 2.0, 0, 0), 26)
+	kit.tube(weigh + Vector3(0.12, 1.25, -0.08), 0.195, 0.195, 0.03, Color("#fffdf6"), Vector3(PI / 2.0, 0, 0), 26)
+	for i in 9:
+		var angle := -0.6 + i * 0.54
+		kit.box(weigh + Vector3(0.12 + cos(angle) * 0.155, 1.25 + sin(angle) * 0.155, -0.06), Vector3(0.04, 0.014, 0.01), Color("#33363c"), Vector3(0, 0, angle))
+	kit.box(weigh + Vector3(0.155, 1.29, -0.055), Vector3(0.14, 0.02, 0.012), Color("#e2382c"), Vector3(0, 0, 0.85))
+	kit.box(weigh + Vector3(-0.32, 0.85, -0.15), Vector3(0.24, 1.6, 0.06), Color("#ffe08a"))
+	kit.box(weigh + Vector3(-0.32, 0.04, -0.12), Vector3(0.36, 0.08, 0.3), WOOD)
+	for i in 9:
+		var wide := 0.14 if i % 2 == 0 else 0.08
+		kit.box(weigh + Vector3(-0.44 + wide / 2.0, 0.25 + i * 0.15, -0.115), Vector3(wide, 0.018, 0.012), Color("#7a4d32"))
+	kit.ball(weigh + Vector3(-0.32, 1.68, -0.13), Vector3(0.2, 0.17, 0.08), Color("#fffaf0"), 14)
+	for side: float in [-1.0, 1.0]:
+		kit.ball(weigh + Vector3(-0.32 + side * 0.06, 1.78, -0.13), Vector3(0.05, 0.13, 0.04), Color("#f0e2cc"), 8)
+		kit.ball(weigh + Vector3(-0.32 + side * 0.045, 1.7, -0.09), Vector3.ONE * 0.025, Color("#222222"), 6)
 	# Bank and post office: columns under a front gable.
 	for id: String in ["bank", "post"]:
 		c = _middle(BUILDINGS[id]["rect"])

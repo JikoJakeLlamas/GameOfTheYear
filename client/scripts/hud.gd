@@ -1771,8 +1771,54 @@ func is_tired() -> bool:
 func _draw_energy() -> void:
 	_energy_bar.max_value = _catalog["energy"]["max"]
 	_energy_bar.value = energy()
-	_energy_bar.add_theme_stylebox_override("fill", _box(Color("#c2512f") if is_tired() else Color("#d99a22"), 10, 0))
+	_energy_bar.add_theme_stylebox_override("fill", _box(Color("#5fa83c") if boost_left() > 0.0 else Color("#c2512f") if is_tired() else Color("#d99a22"), 10, 0))
 	_energy_text.text = "%d / %d" % [energy(), _catalog["energy"]["max"]]
+
+
+## How long the vitamins still work, in milliseconds.
+func boost_left() -> float:
+	return maxf(0.0, _state["health"]["boostUntil"] - clock.call())
+
+
+## The vitamins in the bag, to take now.
+func _vitamins_row(box: Container) -> void:
+	var item: String = _catalog["health"]["vitamins"]
+	var row := _card(box)
+	row.add_child(_picture(item, 72))
+	var words := _label("", 18)
+	words.custom_minimum_size.x = 400
+	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	words.text = "Vitamins work for %s more.\nFarm work uses no energy now!" % duration(boost_left()) if boost_left() > 0.0 else "Vitamins  x%d\nFarm work uses no energy for %d minutes." % [owned(item), _catalog["health"]["boostMinutes"]]
+	row.add_child(words)
+	var take := _button("TakeVitamins", "Take one", func() -> void: action_requested.emit("take_vitamins", {}), GREEN)
+	take.disabled = owned(item) == 0 or boost_left() > 0.0
+	take.custom_minimum_size.x = 130
+	row.add_child(take)
+
+
+func open_hospital() -> void:
+	var box := _open_panel("Hospital")
+	_redraw_modal = open_hospital
+	var rules: Dictionary = _catalog["health"]
+	var hello := _card(box)
+	hello.add_child(_picture("stethoscope", 96))
+	var words := _label("Doc Ben: Hello! Here is today's tip.\n%s" % rules["tips"][int(clock.call() / 86400000.0) % rules["tips"].size()], 19)
+	words.custom_minimum_size.x = 540
+	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hello.add_child(words)
+	var visit := _button("Checkup", "", func() -> void: action_requested.emit("checkup", {}), GREEN)
+	box.add_child(visit)
+	_update_modal = func() -> void:
+		var wait: float = _state["health"]["checkupAt"] - clock.call()
+		visit.disabled = wait > 0.0 or energy() >= int(_catalog["energy"]["max"])
+		visit.text = "Next free check-up in %s" % duration(wait) if wait > 0.0 else "You are full of energy. Come back when you are tired!" if visit.disabled else "Free check-up: +%d energy" % rules["checkup"]
+	_update_modal.call()
+	var item: String = rules["vitamins"]
+	var price := int(_catalog["items"][item]["buyPrice"])
+	_trade_buttons(_row(box, item, "Vitamins\nWork without using energy", 230), "%d coins\nYou have %d" % [price, owned(item)], "buy", item, [["1", 1], ["5", 5]], int(_state["coins"]) / price, 120)
+	if owned(item) > 0 or boost_left() > 0.0:
+		_vitamins_row(box)
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
 ## What is in the bag to eat.
@@ -1781,6 +1827,8 @@ func open_energy() -> void:
 	_redraw_modal = open_energy
 	var rules: Dictionary = _catalog["energy"]
 	box.add_child(_label("Farm work uses energy. When it is low, you walk slower.\nYou rest all the time, even while the game is closed: +1 every %d minutes." % (int(rules["restSeconds"]) / 60), 18))
+	if owned(_catalog["health"]["vitamins"]) > 0 or boost_left() > 0.0:
+		_vitamins_row(box)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 14)
@@ -1789,7 +1837,7 @@ func open_energy() -> void:
 		if owned(item) > 0:
 			_food(grid, item, "%s  x%d" % [_catalog["items"][item]["name"], owned(item)], int(rules["food"][item]), "Eat", "eat", true)
 	if grid.get_child_count() > 0:
-		_scrolled(box, grid, "Energy", 420)
+		_scrolled(box, grid, "Energy", 320)
 	else:
 		grid.free()
 		box.add_child(_label("Nothing to eat in your bag. Grow tomatoes or carrots, make food\nunder Craft, or visit the Cafe or the Restaurant in town.", 18))

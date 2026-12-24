@@ -55,6 +55,7 @@
     "mango_sapling": { "name": "Mango sapling", "buyPrice": 300 },
     "mango": { "name": "Mango", "sellPrice": 14 },
     "medicine": { "name": "Animal medicine", "buyPrice": 15 },
+    "vitamins": { "name": "Vitamins", "buyPrice": 40 },
     "bait": { "name": "Bait", "buyPrice": 2 },
     "tilapia": { "name": "Tilapia", "sellPrice": 5 },
     "bangus": { "name": "Bangus", "sellPrice": 9 },
@@ -252,6 +253,20 @@
       { "id": "goat_milk", "text": "Collect 2 goat milk", "event": "collect", "of": "goat_milk", "qty": 2, "reward": { "coins": 28 }, "needs": "goat" },
       { "id": "truffle", "text": "Collect 2 truffles", "event": "collect", "of": "truffle", "qty": 2, "reward": { "coins": 40 }, "needs": "pig" },
       { "id": "gift", "text": "Send a gift to a friend", "event": "send_gift", "qty": 1, "reward": { "coins": 15 }, "needs": "friend" }
+    ]
+  },
+  "health": {
+    "checkup": 50,
+    "vitamins": "vitamins",
+    "boostMinutes": 60,
+    "tips": [
+      "Drink a glass of water before you work in the sun.",
+      "Eat fruit and vegetables of many colors.",
+      "Wash your hands after you feed the animals.",
+      "Go to bed early. Sleep makes you strong!",
+      "Wear a hat when the sun is high.",
+      "Take a break from the screen and stretch a little.",
+      "A walk with your llama is good for you both."
     ]
   },
   "bank": { "percent": 2, "mostPerDay": 20, "mostDays": 7 },

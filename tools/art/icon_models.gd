@@ -7,7 +7,7 @@ const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "l
 		"calamansi", "banana", "coconut", "mango", "calamansi_juice", "banana_cue", "buko_pie", "mango_shake"] + FULL
 ## These fill their picture from edge to edge.
 const FULL: Array[String] = ["eggplant", "strawberry", "chili", "rice", "watermelon", "duck_egg", "goat_milk", "truffle",
-		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy",
+		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy", "vitamins", "stethoscope",
 		"trophy_farming_1", "trophy_farming_2", "trophy_farming_3", "trophy_pretty_1", "trophy_pretty_2", "trophy_pretty_3"]
 const Sculpt := preload("sculpt.gd")
 const LEAF := Color("#4c9a35")
@@ -264,6 +264,42 @@ static func mesh(part: String) -> ArrayMesh:
 			kit.box(Vector3(0, 0.0, 0.1), Vector3(1.2, 0.1, 0.5), Color("#c2b9a8", MeshKit.STONY))
 			kit.box(Vector3(-0.3, 0.64, 0.33), Vector3(0.09, 1.16, 0.72), Color("#c4483a", MeshKit.WOODEN), Vector3(0, 0.55, 0))
 			kit.ball(Vector3(-0.05, 0.62, 0.55), Vector3.ONE * 0.12, Color("#f0c14b"), 12)
+		"vitamins":
+			# An orange jar with a white lid, and a few round vitamins in front.
+			kit.tube(Vector3(0, 0.36, 0), 0.34, 0.34, 0.66, Color("#ff9a2e"), Vector3.ZERO, 30)
+			kit.tube(Vector3(0, 0.72, 0), 0.34, 0.24, 0.08, Color("#ffab4a"), Vector3.ZERO, 30)
+			kit.tube(Vector3(0, 0.84, 0), 0.31, 0.31, 0.18, Color("#fffaf0"), Vector3.ZERO, 30)
+			for i in 26:
+				var turn := TAU * i / 26.0
+				kit.box(Vector3(cos(turn) * 0.31, 0.84, sin(turn) * 0.31), Vector3(0.02, 0.15, 0.022), Color("#dfe3e0"), Vector3(0, -turn, 0))
+			kit.tube(Vector3(0, 0.36, 0), 0.347, 0.347, 0.42, Color("#fffaf0"), Vector3.ZERO, 30)
+			kit.ball(Vector3(0, 0.36, 0.34), Vector3(0.28, 0.28, 0.06), Color("#ff8a1e"), 20)
+			for i in 6:
+				kit.ball(Vector3(cos(i * TAU / 6.0) * 0.07, 0.36 + sin(i * TAU / 6.0) * 0.07, 0.37), Vector3(0.055, 0.055, 0.02), Color("#ffd98a"), 10)
+			kit.leaf(Vector3(0.02, 0.49, 0.36), Vector3(0.13, 0.08, 0.02), 0.08, Color("#4f9a3c"))
+			for ball: Array in [[-0.36, 0.34, "#ff9a2e"], [-0.18, 0.5, "#f4cf3e"], [0.12, 0.52, "#e8577a"], [0.36, 0.36, "#7ac36a"]]:
+				kit.ball(Vector3(ball[0], 0.09, ball[1]), Vector3.ONE * 0.18, Color(ball[2] as String), 16)
+		"stethoscope":
+			var hose := Color("#2f9e93")
+			var points: Array[Vector3] = []
+			for i in 17:
+				var turn := PI + PI * i / 16.0
+				points.append(Vector3(cos(turn) * 0.32, 0.62 + sin(turn) * 0.34, 0))
+			points.push_front(Vector3(-0.27, 1.1, 0))
+			points.append(Vector3(0.27, 1.1, 0))
+			for i in points.size() - 1:
+				_pipe(kit, points[i], points[i + 1], 0.045, hose)
+			var low: Array[Vector3] = [Vector3(0, 0.28, 0), Vector3(0.02, 0.1, 0.02), Vector3(0.16, -0.02, 0.04), Vector3(0.36, -0.02, 0.05), Vector3(0.5, 0.1, 0.05), Vector3(0.54, 0.26, 0.05)]
+			for i in low.size() - 1:
+				_pipe(kit, low[i], low[i + 1], 0.045, hose)
+			for side: float in [-1.0, 1.0]:
+				_pipe(kit, Vector3(side * 0.27, 1.1, 0), Vector3(side * 0.15, 1.3, 0), 0.032, Color("#c9d1d6"))
+				kit.ball(Vector3(side * 0.13, 1.33, 0), Vector3.ONE * 0.12, Color("#3a3a3e"), 12)
+			kit.tube(Vector3(0.54, 0.42, 0.07), 0.19, 0.19, 0.09, Color("#c9d1d6"), Vector3(PI / 2.0, 0, 0), 26)
+			kit.tube(Vector3(0.54, 0.42, 0.13), 0.145, 0.145, 0.04, Color("#fffaf0"), Vector3(PI / 2.0, 0, 0), 26)
+			kit.ball(Vector3(0.515, 0.435, 0.155), Vector3(0.08, 0.08, 0.02), Color("#e2382c"), 12)
+			kit.ball(Vector3(0.565, 0.435, 0.155), Vector3(0.08, 0.08, 0.02), Color("#e2382c"), 12)
+			kit.ball(Vector3(0.54, 0.4, 0.155), Vector3(0.09, 0.09, 0.02), Color("#e2382c"), 12, Vector3(0, 0, PI / 4.0))
 		"piggy":
 			TownScenery.piggy(kit, Vector3.ZERO, 1.0)
 		"heart":
@@ -560,6 +596,11 @@ static func _add(kit: MeshKit, more: MeshKit) -> void:
 	kit._colors.append_array(more._colors)
 	for i in more._indices:
 		kit._indices.append(first + i)
+
+
+static func _pipe(kit: MeshKit, from: Vector3, to: Vector3, thick: float, color: Color) -> void:
+	kit.tube((from + to) / 2.0, thick, thick, from.distance_to(to), color, Basis(Quaternion(Vector3.UP, (to - from).normalized())).get_euler(), 12)
+	kit.ball(to, Vector3.ONE * thick * 2.0, color, 12)
 
 
 static func _shine(kit: MeshKit, at: Vector3, size: Vector3, lean: float) -> void:

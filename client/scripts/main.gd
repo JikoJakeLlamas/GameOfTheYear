@@ -6,7 +6,7 @@ const PING_SECONDS := 60.0
 const DRAG_LIMIT := 18.0
 const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
-	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
+	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
 	"paint_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
@@ -58,6 +58,8 @@ const MESSAGES := {
 	"no_gifts_left": "You sent all your gifts for today.",
 	"mailbox_full": "Their mailbox is full. They need to open some gifts first.",
 	"not_enough_saved": "There is not that much in the bank.",
+	"checked_today": "You had your check-up today. Come back tomorrow!",
+	"still_strong": "Your vitamins still work. One at a time!",
 	"blocks_door": "Leave the door free, please.",
 	"not_sleepy": "You are not sleepy yet.",
 	"no_bed": "You need a bed to sleep in.",
@@ -765,6 +767,12 @@ func perform(action: String, params: Dictionary) -> bool:
 		"sleep":
 			news = "Good morning! +%d energy" % result["energy"]
 			avatar.emote("jump")
+		"checkup":
+			news = "You are healthy! +%d energy" % result["energy"]
+			avatar.emote("jump")
+		"take_vitamins":
+			news = "Farm work uses no energy for %d minutes!" % catalog["health"]["boostMinutes"]
+			avatar.emote("jump")
 		"save_coins":
 			news = "%d coins are safe in the bank." % params["amount"]
 		"take_coins":
@@ -1036,6 +1044,8 @@ func _enter_building(id: String) -> void:
 		hud.open_vet()
 	elif id == "home":
 		hud.open_home_shop()
+	elif id == "hospital":
+		hud.open_hospital()
 	elif id == "bank":
 		hud.open_bank()
 	elif id == "hall":

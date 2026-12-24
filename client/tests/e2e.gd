@@ -44,6 +44,7 @@ func _ready() -> void:
 		await run_food()
 	elif scenario == "ranks":
 		await run_ranks()
+		await run_hospital()
 	elif scenario == "house":
 		await run_house()
 		await run_bank()
@@ -670,12 +671,12 @@ func run_town() -> void:
 	await until(func() -> bool: return find("VetVisit") != null)
 	check((find("VetVisit") as Button).disabled and panel_fits(), "the vet has nobody to heal")
 	await press(find("Close"))
-	var hospital: Vector2i = game.town.door("hospital")
-	game.avatar.position = game.town.center(hospital + Vector2i(0, 2))
+	var closed: Vector2i = game.town.door("vehicle")
+	game.avatar.position = game.town.center(closed + Vector2i(0, 2))
 	game.camera.snap()
 	await wait(0.2)
-	await click(game.camera.unproject_position(Vector3(hospital.x, 1.0, hospital.y - 0.1)))
-	await until(func() -> bool: return game.hud._toast.text.begins_with("The Hospital"))
+	await click(game.camera.unproject_position(Vector3(closed.x, 1.0, closed.y - 0.1)))
+	await until(func() -> bool: return game.hud._toast.text.begins_with("The Vehicle Shop"))
 	check(true, "a closed shop says so at its door")
 
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
@@ -1390,6 +1391,38 @@ func click_room(at: Vector3) -> void:
 	await wait(0.2)
 	await click(game.camera.unproject_position(at))
 	await wait(0.2)
+
+
+func run_hospital() -> void:
+	await press(find("Close"))
+	await press(find("Town"))
+	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
+	await call_test("rich")
+	await call_test("tired")
+	await game._connect_again()
+	game.avatar.position = game.town.center(Vector2i(6, 8))
+	game.camera.snap()
+	await wait(0.4)
+	await shot("102-hospital")
+	await click(game.camera.unproject_position(game.town.center(TownScenery.DOCTOR) + Vector3(0, 1.0, 0)))
+	await until(func() -> bool: return find("Checkup") != null)
+	await press(find("Checkup"))
+	await until(func() -> bool: return game.hud.energy() == 70)
+	check((find("Checkup") as Button).disabled and find("TakeVitamins") == null, "one free check-up a day")
+	await press(find("buy_1_vitamins"))
+	await until(func() -> bool: return coins() == 460)
+	check(panel_fits(), "the Hospital fits the screen")
+	await shot("103-checkup")
+	await press(find("TakeVitamins"))
+	await until(func() -> bool: return game.hud.boost_left() > 0.0)
+	check(game.hud.owned("vitamins") == 0 and (find("TakeVitamins") as Button).disabled, "one jar of vitamins at a time")
+	await press(find("Close"))
+	await game.perform("plant", {"x": 9, "y": 14, "crop": "tomato"})
+	check(game.hud.energy() == 70, "work uses no energy after vitamins")
+	game.hud.open_energy()
+	await wait(0.2)
+	check(panel_fits(), "the energy panel fits the screen")
+	await shot("104-vitamins")
 
 
 func click_stand() -> void:
