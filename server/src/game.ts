@@ -4,6 +4,7 @@ import catalogJson from './catalog.json' with { type: 'json' };
 import { QUEST_SCHEMA, type QuestCatalog, Quests } from './quests.ts';
 import { RANK_SCHEMA, Ranks } from './ranks.ts';
 import { Bank, BANK_SCHEMA, type BankCatalog } from './bank.ts';
+import { Bazaar, BAZAAR_SCHEMA, type BazaarCatalog } from './bazaar.ts';
 import { Garage, GARAGE_SCHEMA, type VehicleCatalog } from './garage.ts';
 import { Health, HEALTH_SCHEMA, type HealthCatalog } from './health.ts';
 import { Supplies, type SuppliesCatalog } from './supplies.ts';
@@ -68,6 +69,7 @@ export type Catalog = {
   forest: ForestCatalog;
   festivals: FestivalCatalog;
   help: HelpCatalog;
+  bazaar: BazaarCatalog;
   energy: Energy;
   fishing: Fishing;
   farm: { size: number; house: Rect; market: Rect };
@@ -323,6 +325,7 @@ export class Game {
   private forest: Forest;
   festivals: Festivals;
   helpers: Helpers;
+  bazaar: Bazaar;
   pets: Pets;
 
   constructor(dbPath: string, now: () => number = Date.now) {
@@ -330,7 +333,7 @@ export class Game {
     this.now = now;
     this.weather = new Weather(now);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA + FOREST_SCHEMA + FESTIVAL_SCHEMA + HELP_SCHEMA);
+    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA + FOREST_SCHEMA + FESTIVAL_SCHEMA + HELP_SCHEMA + BAZAAR_SCHEMA);
     this.quests = new Quests(this.db, now, (id, { coins, items }) => {
       if (coins) this.db.prepare('UPDATE players SET coins = coins + ? WHERE id = ?').run(coins, id);
       for (const [item, qty] of Object.entries(items ?? {})) if (qty) this.addItem(id, item, qty);
@@ -344,6 +347,7 @@ export class Game {
     this.workshop = new Workshop(this);
     this.forest = new Forest(this);
     this.helpers = new Helpers(this);
+    this.bazaar = new Bazaar(this);
     this.festivals = new Festivals(this, this.quests);
     this.pets = new Pets(this);
     this.beforeDelete.push((id) => this.ranks.forget(id));
@@ -505,6 +509,7 @@ export class Game {
       forest: this.forest.view(playerId),
       festival: this.festivals.view(playerId),
       helpers: this.helpers.view(playerId),
+      bazaar: this.bazaar.view(playerId),
       workshop: { spots: this.workshop.spots(playerId), recipes: this.workshop.recipes(playerId) },
       visits: VISITS[Number(p.visits_open)]!,
       land: Number(p.land),
@@ -990,6 +995,7 @@ export class Game {
       plantings.length > 0 ||
       crafts.length > 0 ||
       this.bank.saved(id) > 0 ||
+      this.bazaar.hasStall(id) ||
       coins >= Math.min(...seeds.map((s) => catalog.items[s].buyPrice ?? Infinity)) ||
       Object.keys(inventory).some((item) => seeds.includes(item) || catalog.items[item].sellPrice !== undefined);
     if (canEarn) return 0;

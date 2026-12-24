@@ -6,7 +6,7 @@ const PING_SECONDS := 60.0
 const DRAG_LIMIT := 18.0
 const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
-	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "buy_vehicle": "coin", "paint_vehicle": "craft", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
+	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "buy_vehicle": "coin", "paint_vehicle": "craft", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "offer": "pop", "buy_offer": "coin", "take_back": "pop", "take_earnings": "coin", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
 	"paint_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
@@ -78,7 +78,10 @@ const MESSAGES := {
 	"not_sleepy": "You are not sleepy yet.",
 	"no_bed": "You need a bed to sleep in.",
 	"visit_again": "Please visit this farm again first.",
-	"finish_guide_first": "Finish your First steps quests, then you can give hearts.",
+	"finish_guide_first": "Finish your First steps quests first.",
+	"offer_gone": "Too late! That one is gone.",
+	"bought_enough": "That is enough shopping for today. Come back tomorrow!",
+	"stall_full": "Your stall is full.",
 	"heart_given": "You gave this farm a heart this week. Come back next week!",
 	"no_hearts_left": "You gave all your hearts for today.",
 	"gift_gone": "That gift is gone.",
@@ -177,6 +180,7 @@ func _ready() -> void:
 		hud.toast("Someone wants to be your friend! Look under Social."))
 	crowd.gift_arrived.connect(_show_gifts)
 	hud.post_pressed.connect(_open_post)
+	hud.bazaar_pressed.connect(_open_bazaar)
 	hud.ranks_pressed.connect(_open_ranks)
 	hud.inside_pressed.connect(_go_inside)
 	hud.ride_pressed.connect(func(kind: Variant) -> void: perform("ride", {"kind": kind}))
@@ -353,7 +357,7 @@ func _ping() -> void:
 		if is_playing():
 			state["weather"] = reply["data"]["weather"]
 			_show_gifts(int(reply["data"]["gifts"]))
-			if int(reply["data"]["helped"]) > _help_count(state):
+			if int(reply["data"]["helped"]) > _help_count(state) or int(reply["data"]["sold"]) > _sold_count(state):
 				await _connect_again()
 
 
@@ -362,6 +366,10 @@ func _help_count(of: Dictionary) -> int:
 	for entry: Dictionary in of["helpers"]["log"]:
 		count += int(entry["watered"]) + int(entry["harvested"])
 	return count
+
+
+func _sold_count(of: Dictionary) -> int:
+	return of["bazaar"]["stall"].filter(func(o: Dictionary) -> bool: return o["sold"]).size() if of else 0
 
 
 ## Tells who helped while the player was away. Only at home, and never over another panel.
@@ -394,6 +402,17 @@ func _open_post(page: String, again := false) -> void:
 		return
 	if reply["ok"]:
 		hud.open_post(reply["data"], page, place == town)
+	else:
+		_explain(reply["error"])
+
+
+## What others sell at the Players' Market. With `again`, only if it is still open.
+func _open_bazaar(item := "", again := false) -> void:
+	var reply := await api.bazaar(item)
+	if again and not hud.is_bazaar_open():
+		return
+	if reply["ok"]:
+		hud.open_bazaar(reply["data"])
 	else:
 		_explain(reply["error"])
 
@@ -790,6 +809,9 @@ func _apply(new_state: Dictionary) -> void:
 	if helped > 0 and helped > _help_count(state):
 		Sounds.play("chime", -5.0, 0.0)
 		hud.toast("%s is helping on your farm!" % new_state["helpers"]["log"][0]["name"], 3.0)
+	if _sold_count(new_state) > _sold_count(state):
+		Sounds.play("coin", -5.0, 0.0)
+		hud.toast("Sold! Your coins wait at the Players' Market.", 3.5)
 	state = new_state
 	_clock_offset_ms = state["serverTime"] - Time.get_unix_time_from_system() * 1000.0
 	farm.plantings = state["plantings"]
@@ -828,6 +850,10 @@ func perform(action: String, params: Dictionary) -> bool:
 		else:
 			Sounds.play("oops", -4.0)
 			_explain(reply["error"])
+			if reply["error"] == "offer_gone" and hud.is_bazaar_open():
+				_connect_again()
+				if action == "buy_offer":
+					_open_bazaar(hud._bazaar_item, true)
 		return false
 	if SOUNDS.has(action):
 		Sounds.play(SOUNDS[action], -4.0)
@@ -847,6 +873,10 @@ func perform(action: String, params: Dictionary) -> bool:
 		_open_friends()
 	if action in ["send_gift", "open_gift"] and hud.is_post_open():
 		_open_post("mail")  # shows what is left, and what was sent
+	if action == "buy_offer" and hud.is_bazaar_open():
+		_open_bazaar(hud._bazaar_item, true)
+	if action == "offer" and hud.is_bazaar_open():
+		hud.open_stall()
 	var result: Dictionary = reply["data"]["result"]
 	_last_result = result
 	var news := ""
@@ -907,6 +937,15 @@ func perform(action: String, params: Dictionary) -> bool:
 			avatar.emote("wave")
 		"open_gift":
 			news = "A gift! +%d %s" % [result["qty"], catalog["items"][result["item"]]["name"]]
+			avatar.emote("jump")
+		"offer":
+			news = "On your stall: %d %s!" % [result["qty"], catalog["items"][result["item"]]["name"]]
+		"buy_offer":
+			news = "+%d %s" % [result["qty"], catalog["items"][result["item"]]["name"]]
+		"take_back":
+			news = "%s is back in your bag." % catalog["items"][result["item"]]["name"]
+		"take_earnings":
+			news = "+%d coins" % result["coins"]
 			avatar.emote("jump")
 		"heal":
 			news = "All better! Thank you."
@@ -1216,6 +1255,11 @@ func _enter_building(id: String) -> void:
 		hud.open_bank()
 	elif id == "hall":
 		_open_ranks()
+	elif id == "bazaar":
+		if _sold_count(state) > 0:
+			hud.open_stall()
+		else:
+			_open_bazaar()
 	elif id == "post":
 		_open_post("mail" if int(state["gifts"]) > 0 else "send")
 	else:

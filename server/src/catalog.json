@@ -325,6 +325,7 @@
     "basket": { "item": "basket" }
   },
   "help": { "waterSaves": 0.2, "perDay": 40, "paid": 10 },
+  "bazaar": { "offers": 6, "most": 20, "hours": 48, "perDay": 10, "priceUp": 2 },
   "festivals": {
     "giftStars": 3,
     "giftCoins": 10,

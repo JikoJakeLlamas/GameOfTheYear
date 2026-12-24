@@ -37,6 +37,7 @@ const DOCTOR_LOOK := {"body": "man", "skin": "#d9a37a", "hair": "#8d8d96", "styl
 const MECHANIC_LOOK := {"body": "woman", "skin": "#d9a37a", "hair": "#6b3f22", "style": "ponytail", "outfit": "overalls", "shirt": "#d63f31", "pants": "#3c5488", "shoes": "boots", "hat": "bandana", "accent": "#f0b63a"}
 const KEEPER_LOOK := {"body": "woman", "skin": "#b57a50", "hair": "#2b1d17", "style": "bun", "outfit": "skirt", "shirt": "#3c9a52", "pants": "#7a5a3c", "shoes": "sandals", "shoe_color": "#8a5630", "print": "checks", "accent": "#f0c14b", "extra": "earrings"}
 const CRAFTSMAN_LOOK := {"body": "man", "skin": "#b57a50", "hair": "#8d8d96", "style": "short", "outfit": "overalls", "shirt": "#e58a3c", "pants": "#7a5a3c", "shoes": "boots", "hat": "bandana", "accent": "#c4402c", "extra": "beard"}
+const BAZAAR_LOOK := {"body": "man", "skin": "#b57a50", "hair": "#2b1d17", "style": "curly", "outfit": "jeans", "shirt": "#3c9a52", "print": "checks", "pants": "#7a5a3c", "shoes": "boots", "hat": "straw", "accent": "#f0b63a"}
 const PET_KEEPER_LOOK := {"body": "woman", "skin": "#d9a37a", "hair": "#6b3f22", "style": "bob", "outfit": "overalls", "shirt": "#e88ab0", "pants": "#3c5488", "shoes": "sneakers", "shoe_color": "#f3ead8", "lips": "#e0795a", "accent": "#f0c14b"}
 const GREET_SECONDS := 4.0
 
@@ -73,7 +74,7 @@ func build(catalog: Dictionary) -> void:
 		model.set_process(false)  # they stand still
 		add_child(model)
 		_models.append(model)
-	for keeper: Array in [["DrAna", TownScenery.VET, 0.35, VET_LOOK], ["Pedring", TownScenery.POSTMAN, 0.2, POSTMAN_LOOK], ["MayorRosa", TownScenery.MAYOR, 0.2, MAYOR_LOOK], ["Ramon", TownScenery.TELLER, 0.2, TELLER_LOOK], ["DocBen", TownScenery.DOCTOR, 0.2, DOCTOR_LOOK], ["Joy", TownScenery.MECHANIC, 0.2, MECHANIC_LOOK], ["Nita", TownScenery.KEEPER, 0.2, KEEPER_LOOK], ["Tonyo", TownScenery.CRAFTSMAN, 0.2, CRAFTSMAN_LOOK], ["Lea", TownScenery.PET_KEEPER, 0.2, PET_KEEPER_LOOK]]:
+	for keeper: Array in [["DrAna", TownScenery.VET, 0.35, VET_LOOK], ["Pedring", TownScenery.POSTMAN, 0.2, POSTMAN_LOOK], ["MayorRosa", TownScenery.MAYOR, 0.2, MAYOR_LOOK], ["Ramon", TownScenery.TELLER, 0.2, TELLER_LOOK], ["DocBen", TownScenery.DOCTOR, 0.2, DOCTOR_LOOK], ["Joy", TownScenery.MECHANIC, 0.2, MECHANIC_LOOK], ["Nita", TownScenery.KEEPER, 0.2, KEEPER_LOOK], ["Tonyo", TownScenery.CRAFTSMAN, 0.2, CRAFTSMAN_LOOK], ["Lea", TownScenery.PET_KEEPER, 0.2, PET_KEEPER_LOOK], ["Kardo", TownScenery.BAZAAR_KEEPER, -0.2, BAZAAR_LOOK]]:
 		var worker := Avatar.new()
 		worker.name = keeper[0]
 		worker.position = center(keeper[1])
@@ -169,7 +170,7 @@ func building_at(from: Vector3, direction: Vector3) -> String:
 	var best_distance := INF
 	for id: String in TownScenery.BUILDINGS:
 		var rect: Rect2i = TownScenery.BUILDINGS[id]["rect"]
-		var bounds := AABB(Vector3(rect.position.x, 0, rect.position.y), Vector3(rect.size.x, 3.4, rect.size.y + (1 if id in ["vet", "post", "hall", "bank", "hospital", "vehicle", "store", "craft"] else 0)))  # with who works at the door
+		var bounds := AABB(Vector3(rect.position.x, 0, rect.position.y), Vector3(rect.size.x + (1 if id == "bazaar" else 0), 3.4, rect.size.y + (1 if id in ["vet", "post", "hall", "bank", "hospital", "vehicle", "store", "craft", "bazaar"] else 0)))  # with who works at the door
 		var hit: Variant = bounds.intersects_ray(from, direction)
 		if hit != null and from.distance_to(hit) < best_distance:
 			best = id
@@ -208,5 +209,5 @@ func map_patches() -> Array:
 	patches.append([Rect2(TownScenery.DOCK), Color(Scenery.WOOD, 1.0)])
 	patches.append([Rect2(TownScenery.FOUNTAIN), Color("#5cc3dd")])
 	for id: String in TownScenery.BUILDINGS:
-		patches.append([Rect2(TownScenery.BUILDINGS[id]["rect"]), Color("#f1b13c") if id == "market" else Scenery.ROOF])
+		patches.append([Rect2(TownScenery.BUILDINGS[id]["rect"]), Color("#f1b13c") if id in ["market", "bazaar"] else Scenery.ROOF])
 	return patches

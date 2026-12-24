@@ -19,6 +19,7 @@ const BUILDINGS := {
 	"vehicle": {"name": "Vehicle Shop", "rect": Rect2i(2, 23, 9, 4)},
 	"fishing": {"name": "Fishing Shop", "rect": Rect2i(41, 21, 6, 4)},
 	"fashion": {"name": "Clothing Shop", "rect": Rect2i(6, 36, 7, 4)},
+	"bazaar": {"name": "Players' Market", "rect": Rect2i(41, 36, 8, 4)},
 }
 const ROADS: Array[Rect2i] = [
 	Rect2i(-28, 8, 110, 3), Rect2i(-28, 31, 110, 3), Rect2i(14, 11, 3, 20), Rect2i(37, 11, 3, 20),
@@ -27,6 +28,7 @@ const PAVED: Array[Rect2i] = [
 	Rect2i(0, 6, 54, 2), Rect2i(0, 11, 54, 2), Rect2i(0, 17, 14, 3), Rect2i(17, 13, 20, 18),
 	Rect2i(13, 11, 1, 20), Rect2i(0, 27, 14, 4), Rect2i(40, 11, 1, 20), Rect2i(41, 17, 13, 2), Rect2i(41, 25, 6, 6),
 	Rect2i(47, 30, 7, 1), Rect2i(0, 34, 54, 1), Rect2i(3, 35, 2, 7), Rect2i(5, 40, 9, 2),
+	Rect2i(38, 35, 2, 7), Rect2i(40, 40, 11, 2),
 ]
 ## Where the models of the Clothing Shop stand.
 const MODELS: Array[Vector2i] = [Vector2i(7, 40), Vector2i(11, 40)]
@@ -52,6 +54,8 @@ const FOR_SALE := Vector2i(4, 27)
 const KEEPER := Vector2i(33, 17)
 ## The craftsman, by the door of the Craft Shop.
 const CRAFTSMAN := Vector2i(43, 17)
+## Who keeps an eye on the stalls of the Players' Market.
+const BAZAAR_KEEPER := Vector2i(49, 40)
 ## Puppies and kittens wait here for a home, next to who looks after them.
 const PET_PEN := Rect2i(30, 39, 4, 3)
 const PET_KEEPER := Vector2i(29, 39)
@@ -66,7 +70,7 @@ const CARS := {Rect2i(1, 28, 3, 2): Color("#3f7fc4"), Rect2i(9, 28, 3, 2): Color
 const TREES: Array[Vector2i] = [
 	Vector2i(10, 3), Vector2i(42, 3), Vector2i(52, 3), Vector2i(0, 21), Vector2i(12, 21), Vector2i(17, 22), Vector2i(36, 22),
 	Vector2i(17, 28), Vector2i(36, 28), Vector2i(41, 29), Vector2i(1, 38), Vector2i(1, 43), Vector2i(16, 38), Vector2i(18, 41),
-	Vector2i(22, 37), Vector2i(33, 38), Vector2i(38, 41), Vector2i(43, 37), Vector2i(48, 41), Vector2i(52, 37),
+	Vector2i(22, 37), Vector2i(33, 38), Vector2i(36, 38), Vector2i(51, 39), Vector2i(52, 42), Vector2i(52, 36),
 ]
 const BLOSSOMS: Array[Vector2i] = [Vector2i(20, 3), Vector2i(33, 3), Vector2i(0, 4), Vector2i(20, 38), Vector2i(35, 41)]
 const PLASTER := Color("#f4eee2", MeshKit.PLASTERED)
@@ -78,7 +82,7 @@ static func solid() -> Array:
 	var rects: Array = [FOUNTAIN, PET_PEN] + BEDS + BENCHES + STALLS + CARS.keys()
 	for id: String in BUILDINGS:
 		rects.append(BUILDINGS[id]["rect"])
-	for tile in TABLES + MODELS + [VET, VET_TABLE, POSTMAN, CART, MAYOR, PODIUM, TELLER, PIGGY, DOCTOR, SCALE, MECHANIC, FOR_SALE, KEEPER, CRAFTSMAN, PET_KEEPER]:
+	for tile in TABLES + MODELS + [VET, VET_TABLE, POSTMAN, CART, MAYOR, PODIUM, TELLER, PIGGY, DOCTOR, SCALE, MECHANIC, FOR_SALE, KEEPER, CRAFTSMAN, PET_KEEPER, BAZAAR_KEEPER]:
 		rects.append(Rect2i(tile, Vector2i.ONE))
 	# The dock leads over the water, so the lake is cut around it.
 	rects.append(Rect2i(LAKE.position, Vector2i(LAKE.size.x, DOCK.position.y - LAKE.position.y)))
@@ -416,6 +420,7 @@ func _shops() -> void:
 		fashion.tube(Vector3(tile.x + 0.5, 0.07, tile.y + 0.5), 0.5, 0.44, 0.14, Color("#fff3da"), Vector3.ZERO, 20)
 		fashion.ring(Vector3(tile.x + 0.5, 0.13, tile.y + 0.5), 0.44, 0.025, Color("#d9b36c"), Vector3.ZERO, 20)
 	add_child(fashion.node())
+	add_child(_bazaar().node())
 	var vet := _shop("vet", SLATE, PLASTER, Color("#3d9c8c"))
 	var table := Vector3(VET_TABLE.x + 0.5, 0, VET_TABLE.y + 0.42)
 	vet.box(table + Vector3(0, 0.62, 0), Vector3(0.96, 0.08, 0.6), Color("#e8eef0"))
@@ -455,6 +460,154 @@ func _shops() -> void:
 			tables.tube(at + Vector3(side * 0.2, 0.555, 0.14), 0.12, 0.12, 0.02, Color.WHITE)
 			tables.tube(at + Vector3(side * 0.2, 0.6, 0.14), 0.045, 0.06, 0.09, Color("#fff7ea"))
 	add_child(tables.node())
+
+
+## Three open stalls side by side under striped cloth: from the field, from the kitchen, and made by hand.
+func _bazaar() -> MeshKit:
+	var kit := MeshKit.new()
+	var c := _middle(BUILDINGS["bazaar"]["rect"])
+	for i in 13:
+		kit.box(c + Vector3(-3.6 + i * 0.6, 0.07, -0.05), Vector3(0.57, 0.14, 3.7), Color(WOOD.lightened(0.1 + 0.05 * (i % 3)), MeshKit.WOODEN))
+	for x: float in [-3.75, -1.25, 1.25, 3.75]:
+		for post: Array in [[-1.6, 3.0], [1.0, 2.25]]:
+			kit.box(c + Vector3(x, post[1] / 2.0, post[0]), Vector3(0.15, post[1], 0.15), Color(DARK_WOOD, MeshKit.WOODEN))
+			kit.box(c + Vector3(x, 0.2, post[0]), Vector3(0.24, 0.2, 0.24), STONE)
+		_lantern(kit, c + Vector3(x, 1.75, 1.18))
+	for y: float in [0.45, 0.85, 1.25, 1.65]:
+		kit.box(c + Vector3(0, y, -1.62), Vector3(7.5, 0.36, 0.07), Color(WOOD.darkened(0.05 + 0.12 * (roundi(y * 5.0) % 2)), MeshKit.WOODEN))
+	for stall in 3:
+		var at := c + Vector3((stall - 1) * 2.5, 0, 0)
+		var dye: Color = [Color("#d63f31"), Color("#f0a52e"), Color("#3b7fc0")][stall]
+		# The cloth falls from the high posts at the back to the low ones in front.
+		for i in 6:
+			var cloth := Color(dye if i % 2 == 0 else Color("#fff7ea"), MeshKit.FUR)
+			var x := -1.04 + i * 0.415
+			kit.box(at + Vector3(x, 2.68, -0.22), Vector3(0.415, 0.07, 3.0), cloth, Vector3(0.28, 0, 0))
+			kit.ball(at + Vector3(x, 2.16, 1.23), Vector3(0.41, 0.36, 0.07), cloth, 12)
+		kit.box(at + Vector3(0, 2.24, 1.02), Vector3(2.5, 0.08, 0.08), Color(DARK_WOOD, MeshKit.WOODEN))
+		# The counter, with a cloth over the front in the color of the stall.
+		kit.box(at + Vector3(0, 0.48, 0.75), Vector3(2.16, 0.72, 0.7), Color(WOOD.darkened(0.12), MeshKit.WOODEN))
+		kit.box(at + Vector3(0, 0.87, 0.77), Vector3(2.28, 0.07, 0.84), Color(WOOD.lightened(0.2), MeshKit.WOODEN))
+		kit.box(at + Vector3(0, 0.915, 0.77), Vector3(1.5, 0.02, 0.86), Color("#fff7ea", MeshKit.CLOTH))
+		for i in 5:
+			kit.prism(at + Vector3(-0.6 + i * 0.3, 0.74, 1.215), Vector3(0.3, 0.3, 0.02), Color(dye if i % 2 == 0 else Color("#fff7ea"), MeshKit.CLOTH), Vector3(0, 0, PI))
+		for side in 2:
+			_crate(kit, at + Vector3(-0.55 + side * 1.1, 0.14, 1.62), stall * 2 + side)
+	_field_goods(kit, c + Vector3(-2.5, 0.93, 0.77))
+	_kitchen_goods(kit, c + Vector3(0, 0.93, 0.77))
+	_made_goods(kit, c + Vector3(2.5, 0.93, 0.77))
+	_sign(kit, c + Vector3(0, 3.35, 0.35), BUILDINGS["bazaar"]["name"])
+	return kit
+
+
+## A tilted crate in front of a stall, so everyone sees what is in it.
+func _crate(kit: MeshKit, at: Vector3, kind: int) -> void:
+	var tilt := Vector3(0.38, 0, 0)
+	var face := Basis.from_euler(tilt)
+	var middle := at + Vector3(0, 0.24, 0)
+	kit.box(middle, Vector3(0.92, 0.2, 0.62), Color(WOOD.darkened(0.2), MeshKit.WOODEN), tilt)
+	for z: float in [-0.31, 0.31]:
+		kit.box(middle + face * Vector3(0, 0.04, z), Vector3(0.96, 0.28, 0.04), Color(WOOD.lightened(0.18), MeshKit.WOODEN), tilt)
+	for x: float in [-0.46, 0.46]:
+		kit.box(middle + face * Vector3(x, 0.04, 0), Vector3(0.04, 0.28, 0.62), Color(WOOD.lightened(0.12), MeshKit.WOODEN), tilt)
+	kit.box(at + Vector3(0, 0.08, -0.18), Vector3(0.8, 0.3, 0.1), Color(DARK_WOOD, MeshKit.WOODEN))
+	for i in 12:
+		var spot := middle + face * Vector3(-0.33 + (i % 4) * 0.22, 0.16 + 0.02 * (i % 2), -0.18 + (i / 4) * 0.18)
+		match kind:
+			0:  # tomatoes
+				kit.ball(spot, Vector3(0.21, 0.19, 0.21), Color("#e2352a").lightened(0.05 * (i % 3)), 14)
+				kit.leaf(spot + Vector3(0, 0.1, 0), Vector3(0.07, 0.02, 0.03), 0.06, Color("#3f8a2f"))
+			1:  # mangoes
+				kit.ball(spot, Vector3(0.24, 0.17, 0.17), Color("#ffb52e") if i % 3 else Color("#f28a3a"), 14, Vector3(0, i * 0.7, 0))
+				kit.leaf(spot + Vector3(0, 0.08, 0), Vector3(0.08, 0.03, 0.02), 0.05, Color("#3f8a2f"))
+			2:  # small loaves
+				kit.ball(spot, Vector3(0.25, 0.16, 0.18), Color("#d9964a", MeshKit.SCUFFED).darkened(0.06 * (i % 3)), 14)
+				kit.box(spot + Vector3(0, 0.07, 0), Vector3(0.12, 0.02, 0.025), Color("#f6dfae"), Vector3(0, 0.5, 0))
+			3:  # eggs in straw
+				kit.leaf(spot - Vector3(0.05, 0.02, 0), Vector3(0.16, 0.03, 0.05 - 0.02 * (i % 4)), 0.05, Color("#e6c66a"))
+				kit.ball(spot, Vector3(0.14, 0.19, 0.14), Color("#fbeedd") if i % 3 else Color("#d9a27a"), 14)
+			4:  # balls of wool
+				var wool: Color = [Color("#e88ab0"), Color("#fff3e0"), Color("#7fb8e0"), Color("#f0c14b")][(i + i / 4) % 4]
+				kit.ball(spot, Vector3.ONE * 0.22, Color(wool, MeshKit.CLOTH), 14)
+				kit.ring(spot, 0.108, 0.01, wool.darkened(0.12), Vector3(0.6 + i, 0, i * 0.8), 14)
+			_:  # flowers in bunches
+				kit.ball(spot - Vector3(0, 0.03, 0), Vector3(0.22, 0.14, 0.2), Color("#5ba63f", MeshKit.LEAFY), 10)
+				for k in 4:
+					kit.ball(spot + Vector3(cos(k * 1.57 + i) * 0.06, 0.07, sin(k * 1.57 + i) * 0.06), Vector3.ONE * 0.08, [Color("#f07fb4"), Color("#fff6f0"), Color("#ffd23c"), Color("#a987e0")][(i + k) % 4], 8)
+
+
+func _field_goods(kit: MeshKit, at: Vector3) -> void:
+	# A watermelon and its slices, corn, carrots, and a scale.
+	kit.ball(at + Vector3(-0.78, 0.17, -0.05), Vector3(0.44, 0.36, 0.36), Color("#2f7d3a"), 20)
+	for i in 6:
+		kit.ring(at + Vector3(-0.78, 0.17, -0.05), 0.178, 0.012, Color("#7cc05a"), Vector3(i * PI / 6.0, 0, PI / 2.0), 18)
+	for i in 2:
+		kit.tube(at + Vector3(-0.42 + i * 0.12, 0.11, 0.2 - i * 0.05), 0.15, 0.15, 0.04, Color("#3a8f45"), Vector3(PI / 2.0 - 0.5, 0, 0), 18)
+		kit.tube(at + Vector3(-0.42 + i * 0.12, 0.115, 0.21 - i * 0.05), 0.13, 0.13, 0.045, Color("#ee4a4a"), Vector3(PI / 2.0 - 0.5, 0, 0), 18)
+	for i in 4:
+		var ear := at + Vector3(0.02 + i * 0.13, 0.07, 0.02)
+		kit.capsule(ear, 0.06, 0.34, Color("#ffd23c", MeshKit.SCUFFED), Vector3(PI / 2.0, 0, 0))
+		for side: float in [-1.0, 1.0]:
+			kit.leaf(ear + Vector3(side * 0.03, 0.0, -0.2), Vector3(side * 0.04, 0.04, 0.24), 0.09, Color("#7cbf4f"))
+	var scale := at + Vector3(0.8, 0, -0.02)
+	kit.box(scale + Vector3(0, 0.09, 0), Vector3(0.32, 0.18, 0.26), Color("#d63f31"))
+	kit.tube(scale + Vector3(0, 0.1, 0.135), 0.075, 0.075, 0.02, Color("#fffaf0"), Vector3(PI / 2.0, 0, 0), 18)
+	kit.box(scale + Vector3(0.015, 0.125, 0.15), Vector3(0.012, 0.06, 0.01), Color("#2b2b30"), Vector3(0, 0, -0.5))
+	kit.tube(scale + Vector3(0, 0.23, 0), 0.03, 0.03, 0.1, IRON)
+	kit.tube(scale + Vector3(0, 0.29, 0), 0.2, 0.15, 0.05, Color("#dfe6e8"), Vector3.ZERO, 20)
+	for i in 3:
+		kit.tube(scale + Vector3(-0.07 + i * 0.07, 0.34, 0), 0.03, 0.01, 0.24, Color("#f28322"), Vector3(PI / 2.0, 0.3 * (i - 1), 0), 10)
+
+
+func _kitchen_goods(kit: MeshKit, at: Vector3) -> void:
+	# A wheel of cheese, a pie, and jars with cloth lids.
+	var cheese := at + Vector3(-0.78, 0.09, 0)
+	kit.tube(cheese, 0.24, 0.24, 0.18, Color("#ffcf5a"), Vector3.ZERO, 24)
+	kit.ring(cheese + Vector3(0, 0.09, 0), 0.225, 0.02, Color("#e8a93a"), Vector3.ZERO, 24)
+	for i in 5:
+		kit.ball(cheese + Vector3(cos(i * 1.3) * 0.13, 0.09, sin(i * 1.3) * 0.13), Vector3(0.06, 0.02, 0.06), Color("#e8a93a"), 8)
+	var pie := at + Vector3(-0.2, 0.05, 0.08)
+	kit.tube(pie, 0.25, 0.2, 0.1, Color("#c9ccd1"), Vector3.ZERO, 24)
+	kit.ball(pie + Vector3(0, 0.05, 0), Vector3(0.44, 0.14, 0.44), Color("#a03a5a"), 18)
+	for i in 3:
+		for turn: float in [0.0, PI / 2.0]:
+			var across := Vector3(cos(turn), 0, -sin(turn)) * (i - 1) * 0.12
+			kit.capsule(pie + across + Vector3(0, 0.12 - 0.02 * absf(i - 1), 0), 0.018, 0.42 - 0.08 * absf(i - 1), Color("#e0a558"), Vector3(PI / 2.0, turn, 0))
+	kit.ring(pie + Vector3(0, 0.06, 0), 0.23, 0.035, Color("#e0a558"), Vector3.ZERO, 22)
+	for i in 6:
+		var jar := at + Vector3(0.24 + (i % 3) * 0.26, 0.11 + 0.0 * i, -0.16 + (i / 3) * 0.28)
+		var jam: Color = [Color("#d8324a"), Color("#ffb52e"), Color("#7a3a9c"), Color("#f28322"), Color("#c22a3a"), Color("#8fbf4a")][i]
+		kit.tube(jar, 0.09, 0.09, 0.2, jam, Vector3.ZERO, 16)
+		kit.box(jar + Vector3(0, 0, 0.088), Vector3(0.1, 0.08, 0.012), Color("#fff7ea"))
+		kit.ball(jar + Vector3(0, 0.115, 0), Vector3(0.23, 0.08, 0.23), Color(Color("#fff7ea") if i % 2 else Color("#e2574c"), MeshKit.PLAID), 14)
+
+
+func _made_goods(kit: MeshKit, at: Vector3) -> void:
+	# A birdhouse, painted pots, a folded scarf and a fish on ice.
+	var house := at + Vector3(-0.8, 0, -0.05)
+	kit.box(house + Vector3(0, 0.16, 0), Vector3(0.28, 0.32, 0.26), Color("#7fb8e0", MeshKit.WOODEN))
+	kit.prism(house + Vector3(0, 0.39, 0), Vector3(0.28, 0.14, 0.25), Color("#7fb8e0", MeshKit.WOODEN))
+	for side: float in [-1.0, 1.0]:
+		kit.box(house + Vector3(side * 0.09, 0.41, 0), Vector3(0.26, 0.03, 0.34), Color("#c4483a", MeshKit.WOODEN), Vector3(0, 0, -side * 0.75))
+	kit.tube(house + Vector3(0, 0.2, 0.13), 0.055, 0.055, 0.03, Color("#33231a"), Vector3(PI / 2.0, 0, 0), 16)
+	kit.tube(house + Vector3(0, 0.1, 0.17), 0.012, 0.012, 0.1, WOOD, Vector3(PI / 2.0, 0, 0), 8)
+	for i in 3:
+		var pot := at + Vector3(-0.4 + i * 0.24, 0.1, 0.1 * (i % 2) - 0.08)
+		var clay: Color = [Color("#b8603a"), Color("#3b8fb5"), Color("#e0b647")][i]
+		kit.ball(pot, Vector3(0.22, 0.22, 0.22), clay, 18)
+		kit.ring(pot + Vector3(0, 0.02, 0), 0.108, 0.012, Color("#fff7ea"), Vector3.ZERO, 20)
+		kit.tube(pot + Vector3(0, 0.12, 0), 0.075, 0.055, 0.06, clay.lightened(0.1), Vector3.ZERO, 16)
+	for i in 4:
+		kit.box(at + Vector3(0.32, 0.03 + i * 0.05, 0.02), Vector3(0.3, 0.05, 0.34), Color([Color("#d9577f"), Color("#fff3e0"), Color("#d9577f"), Color("#fff3e0")][i], MeshKit.CLOTH))
+	var tray := at + Vector3(0.82, 0, 0.02)
+	kit.box(tray + Vector3(0, 0.04, 0), Vector3(0.42, 0.08, 0.5), Color("#aab3b8"))
+	for i in 10:
+		kit.box(tray + Vector3(-0.15 + (i % 4) * 0.1, 0.09, -0.18 + (i / 4) * 0.17), Vector3(0.08, 0.05, 0.08), Color("#dff1f8"), Vector3(0.3 * i, i, 0))
+	for i in 2:
+		var fish := tray + Vector3(-0.09 + i * 0.18, 0.13, 0.02)
+		kit.ball(fish, Vector3(0.12, 0.08, 0.34), Color("#8fb6cc") if i else Color("#e08a7a"), 16)
+		kit.prism(fish + Vector3(0, 0, -0.2), Vector3(0.14, 0.12, 0.03), Color("#7ea9c0") if i else Color("#c96f62"), Vector3(PI / 2.0, 0, 0))
+		kit.ball(fish + Vector3(0.035, 0.03, 0.12), Vector3.ONE * 0.022, Color("#1d1a1a"), 6)
 
 
 func _public_buildings() -> void:
@@ -915,7 +1068,7 @@ func _pet_corner() -> void:
 
 ## Too close to a pavement or a building for flowers.
 func _taken(at: Vector3) -> bool:
-	for rect: Rect2i in PAVED + [BUILDINGS["fashion"]["rect"]]:
+	for rect: Rect2i in PAVED + [BUILDINGS["fashion"]["rect"], BUILDINGS["bazaar"]["rect"]]:
 		if Rect2(rect).grow(0.45).has_point(Vector2(at.x, at.z)):
 			return true
 	return false
@@ -967,7 +1120,7 @@ func _plants() -> void:
 		bloom[(i / 2 + i / 8) % 3].append(in_beds[i])
 	for i in 26:
 		var at := Vector3(1.5 + i * 2.05, 0, 35.5 if i % 2 else 43.9)
-		if absf(at.x - 27.0) > (7.0 if i % 2 == 0 else 2.0) and not (at.x > 2.4 and at.x < 5.6 and at.z < 40.0):
+		if absf(at.x - 27.0) > (7.0 if i % 2 == 0 else 2.0) and not (at.x > 2.4 and at.x < 5.6 and at.z < 40.0) and not (at.x > 37.4 and at.x < 40.6 and at.z < 40.0):
 			bloom[i % 3].append(at)
 	for i in 12:
 		bloom[i % 3].append(Vector3([1.0, 6.4, 11.1, 18.7, 20.6, 33.4, 34.2, 41.6, 43.2, 51.0, 52.2, 19.3][i], 0, 5.35))

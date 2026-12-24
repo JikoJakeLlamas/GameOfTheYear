@@ -38,6 +38,7 @@ signal ranks_pressed(board: String, who: String)
 signal ranked_visit(key: String)
 signal heart_pressed
 signal post_pressed(page: String)
+signal bazaar_pressed(item: String)  # what to look for, or empty for everything
 signal friend_action(path: String, body: Dictionary)
 signal seed_changed
 
@@ -92,6 +93,9 @@ var _redraw_modal := Callable()
 var _update_modal := Callable()  # runs every second while a panel shows a countdown
 var _state: Dictionary
 var _waiting := {"requests": 0, "gifts": 0}  # what the Social button counts
+var _bazaar_page := ""  # of the Players' Market, or empty while it is closed
+var _bazaar_item := ""  # the kind of goods shown there, or empty for everything
+var _sale := {}  # what the player is about to put on their stall
 var _post_page := ""  # of the Post Office, or empty while it is closed
 var _gift := {}  # what the player is about to send
 var _help_button: Button
@@ -261,6 +265,7 @@ func close_modal() -> void:
 	_redraw_modal = Callable()
 	_update_modal = Callable()
 	_post_page = ""
+	_bazaar_page = ""
 	if _modal:
 		_root.remove_child(_modal)
 		_modal.queue_free()
@@ -1732,27 +1737,9 @@ func _gift_page(box: VBoxContainer, post: Dictionary) -> void:
 		people.add_child(button)
 	column.call("1. To", people, "GiftTo", 220)
 
-	var shelf := GridContainer.new()
-	shelf.columns = 4
-	shelf.add_theme_constant_override("h_separation", 8)
-	shelf.add_theme_constant_override("v_separation", 8)
-	var what := ButtonGroup.new()
-	for item: String in goods:
-		var button := _choice("Gift_" + item, "", what, func() -> void:
-			_gift["item"] = item
-			update.call())
-		button.custom_minimum_size = Vector2(98, 98)
-		button.set_pressed_no_signal(item == _gift["item"])
-		var picture := _picture(item, 60)
-		picture.position = Vector2(19, 6)
-		button.add_child(picture)
-		var stock := _label("x%d" % owned(item), 16)
-		stock.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-		stock.grow_vertical = Control.GROW_DIRECTION_BEGIN
-		stock.offset_bottom = -5
-		stock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		button.add_child(stock)
-		shelf.add_child(button)
+	var shelf := _shelf("Gift_", goods, _gift["item"], func(item: String) -> void:
+		_gift["item"] = item
+		update.call())
 	column.call("2. Gift", shelf, "GiftWhat", 430)
 
 	var cards := VBoxContainer.new()
@@ -1781,6 +1768,274 @@ func _gift_page(box: VBoxContainer, post: Dictionary) -> void:
 	var rest := _label("You can send %d more %s today, one to each friend." % [left, "gift" if left == 1 else "gifts"], 17)
 	rest.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(rest)
+	update.call()
+
+
+## Things from the bag to pick one from.
+func _shelf(prefix: String, goods: Array, chosen: String, on_pick: Callable) -> GridContainer:
+	var shelf := GridContainer.new()
+	shelf.columns = 4
+	shelf.add_theme_constant_override("h_separation", 8)
+	shelf.add_theme_constant_override("v_separation", 8)
+	var group := ButtonGroup.new()
+	for item: String in goods:
+		var button := _item_choice(prefix + item, item, "x%d" % owned(item), group, on_pick.bind(item))
+		button.set_pressed_no_signal(item == chosen)
+		shelf.add_child(button)
+	return shelf
+
+
+func _item_choice(id: String, icon: String, note: String, group: ButtonGroup, on_press: Callable) -> Button:
+	var button := _choice(id, "", group, on_press)
+	button.custom_minimum_size = Vector2(98, 98)
+	var picture := _picture(icon, 60)
+	picture.position = Vector2(19, 6)
+	button.add_child(picture)
+	var text := _label(note, 16)
+	text.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	text.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	text.offset_bottom = -5
+	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.add_child(text)
+	return button
+
+
+# --- Players' Market ---
+
+func is_bazaar_open() -> bool:
+	return not _bazaar_page.is_empty()
+
+
+func _open_bazaar_page(page: String) -> VBoxContainer:
+	var box := _open_panel("Players' Market")
+	_bazaar_page = page
+	box.add_theme_constant_override("separation", 12)
+	var tabs := HBoxContainer.new()
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	tabs.add_theme_constant_override("separation", 12)
+	var sold := _sold_offers().size()
+	var group := ButtonGroup.new()
+	for tab: Array in [["buy", "Buy", func() -> void: bazaar_pressed.emit(_bazaar_item)], ["stall", "My stall (%d sold!)" % sold if sold > 0 else "My stall", func() -> void: open_stall.call_deferred()]]:
+		var button := _choice("Bazaar_" + tab[0], tab[1], group, tab[2])
+		button.custom_minimum_size.x = 220
+		button.set_pressed_no_signal(tab[0] == page)
+		tabs.add_child(button)
+	box.add_child(tabs)
+	if not _state["bazaar"]["open"]:
+		box.add_child(_centered_line("Kardo: Welcome! Finish your First steps quests, then you can trade here."))
+	return box
+
+
+func _sold_offers() -> Array:
+	return _state["bazaar"]["stall"].filter(func(o: Dictionary) -> bool: return o["sold"])
+
+
+## What other players sell.
+func open_bazaar(view: Dictionary) -> void:
+	_bazaar_item = view["item"]
+	var box := _open_bazaar_page("buy")
+	var left := int(_state["bazaar"]["left"])
+	if view["kinds"].is_empty():
+		var empty := _card(box)
+		empty.add_child(_picture("basket", 110))
+		var words := _label("Nothing is for sale right now.\nBe the first! Open My stall and sell something.", 20)
+		words.name = "NoOffers"
+		words.custom_minimum_size.x = 520
+		words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		empty.add_child(words)
+		box.add_child(_button("Close", "Close", close_modal, BROWN))
+		return
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 18)
+	box.add_child(columns)
+	var kinds := GridContainer.new()
+	kinds.columns = 3
+	kinds.add_theme_constant_override("h_separation", 8)
+	kinds.add_theme_constant_override("v_separation", 8)
+	var group := ButtonGroup.new()
+	var all := _item_choice("Kind_all", "basket", "All", group, func() -> void: bazaar_pressed.emit(""))
+	all.set_pressed_no_signal(_bazaar_item.is_empty())
+	kinds.add_child(all)
+	for kind: Dictionary in view["kinds"]:
+		var button := _item_choice("Kind_" + kind["item"], kind["item"], str(int(kind["offers"])), group, func() -> void: bazaar_pressed.emit(kind["item"]))
+		button.set_pressed_no_signal(kind["item"] == _bazaar_item)
+		kinds.add_child(button)
+	var side := VBoxContainer.new()
+	columns.add_child(side)
+	_scrolled(side, kinds, "BazaarKinds", 400).custom_minimum_size = Vector2(326, 400)
+	var rows := VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rows.add_theme_constant_override("separation", 10)
+	for offer: Dictionary in view["offers"]:
+		var id := int(offer["id"])
+		var cost := int(offer["qty"]) * int(offer["price"])
+		var card := _card(rows)
+		card.add_child(_picture(offer["item"], 64))
+		var words := VBoxContainer.new()
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		words.alignment = BoxContainer.ALIGNMENT_CENTER
+		words.add_theme_constant_override("separation", 0)
+		words.add_child(_label("%s x%d" % [_catalog["items"][offer["item"]]["name"], offer["qty"]], 21))
+		var note := _label("from %s, %s each" % [offer["seller"], _coins_text(int(offer["price"]))], 16)
+		note.add_theme_color_override("font_color", Color("#ffd873"))
+		words.add_child(note)
+		card.add_child(words)
+		var buy := _button("BuyOffer_%d" % id, _coins_text(cost), func() -> void: action_requested.emit("buy_offer", {"offer": id}), GREEN)
+		buy.custom_minimum_size.x = 150
+		buy.disabled = cost > int(_state["coins"]) or left <= 0 or not _state["bazaar"]["open"]
+		card.add_child(buy)
+	if view["offers"].is_empty():
+		rows.add_child(_centered_line("Nothing is left of this."))
+	var shop := VBoxContainer.new()
+	columns.add_child(shop)
+	_scrolled(shop, rows, "BazaarOffers", 400).custom_minimum_size = Vector2(610, 400)
+	box.add_child(_centered_line("You have %s. You can buy %d more times today." % [_coins_text(int(_state["coins"])), left] if left > 0 else "That is enough shopping for today. Come back tomorrow!"))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func _coins_text(count: int) -> String:
+	return "1 coin" if count == 1 else "%s coins" % _number(count)
+
+
+## What this player sells, one card for each place on the stall.
+func open_stall() -> void:
+	var box := _open_bazaar_page("stall")
+	_redraw_modal = open_stall
+	var rules: Dictionary = _catalog["bazaar"]
+	var stall: Array = _state["bazaar"]["stall"]
+	var earned := 0
+	for offer: Dictionary in _sold_offers():
+		earned += int(offer["qty"]) * int(offer["price"])
+	if earned > 0:
+		box.add_child(_button("TakeEarnings", "Take your %s!" % _coins_text(earned), func() -> void: action_requested.emit("take_earnings", {}), GREEN))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 10)
+	for i in int(rules["offers"]):
+		var card := _card(grid)
+		card.custom_minimum_size = Vector2(440, 76)
+		if i >= stall.size():
+			var add := _button("Sell_%d" % i, "+ Sell something", func() -> void: open_sale.call_deferred(), BROWN)
+			add.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			add.disabled = not _state["bazaar"]["open"]
+			card.add_child(add)
+			continue
+		var offer: Dictionary = stall[i]
+		var id := int(offer["id"])
+		card.add_child(_picture(offer["item"], 64))
+		var words := VBoxContainer.new()
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		words.alignment = BoxContainer.ALIGNMENT_CENTER
+		words.add_theme_constant_override("separation", 0)
+		words.add_child(_label("%s x%d" % [_catalog["items"][offer["item"]]["name"], offer["qty"]], 20))
+		var wait: float = float(offer["endsAt"]) - clock.call()
+		var cost := _coins_text(int(offer["qty"]) * int(offer["price"]))
+		var note := _label("Sold for %s!" % cost if offer["sold"] else "%s, %s left" % [cost, duration(wait)] if wait > 0.0 else "Nobody bought it", 16)
+		note.add_theme_color_override("font_color", Color("#8fd06b") if offer["sold"] else Color("#ffd873"))
+		words.add_child(note)
+		card.add_child(words)
+		if not offer["sold"]:
+			card.add_child(_button("TakeBack_%d" % id, "Take back", func() -> void: action_requested.emit("take_back", {"offer": id}), BROWN))
+	box.add_child(grid)
+	box.add_child(_centered_line("Your stall sells for you, also while you are away."))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+## Picks what to sell, how many and for how much.
+func open_sale() -> void:
+	var goods: Array = _catalog["items"].keys().filter(func(item: String) -> bool: return _catalog["items"][item].has("sellPrice") and owned(item) > 0)
+	if goods.is_empty():
+		toast("Your bag has nothing to sell yet. Harvest, cook or catch something first.")
+		return
+	var box := _open_panel("Sell something")
+	_bazaar_page = "sale"
+	var rules: Dictionary = _catalog["bazaar"]
+	if not _sale.get("item", "") in goods:
+		_sale = {"item": goods[0]}
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 24)
+	box.add_child(columns)
+	var side := VBoxContainer.new()
+	side.custom_minimum_size.x = 430
+	side.add_theme_constant_override("separation", 12)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 14)
+	var picture := _picture(_sale["item"], 96)
+	top.add_child(picture)
+	var title := _label("", 22)
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	top.add_child(title)
+	side.add_child(top)
+	side.add_child(_label("How many?", 19))
+	var amounts := HBoxContainer.new()
+	amounts.add_theme_constant_override("separation", 8)
+	side.add_child(amounts)
+	side.add_child(_label("Price for each", 19))
+	var pricing := HBoxContainer.new()
+	pricing.alignment = BoxContainer.ALIGNMENT_CENTER
+	pricing.add_theme_constant_override("separation", 14)
+	side.add_child(pricing)
+	var sell := _button("PutUp", "", func() -> void: action_requested.emit("offer", _sale.duplicate()), GREEN)
+	var price := _label("", 24)
+	price.custom_minimum_size.x = 150
+	price.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var hint := _centered_line("")
+	var steps: Array[Button] = []
+	var update := func() -> void:
+		var item: String = _sale["item"]
+		var worth := int(_catalog["items"][item]["sellPrice"])
+		var top_price := worth * int(rules["priceUp"])
+		var most := mini(owned(item), int(rules["most"]))
+		_sale["qty"] = clampi(_sale.get("qty", most), 1, most)
+		_sale["price"] = clampi(_sale.get("price", roundi(worth * 1.5)), worth, top_price)
+		picture.texture = load("res://art/%s.png" % item)
+		title.text = "%s\nYou have %d" % [_catalog["items"][item]["name"], owned(item)]
+		for button: Button in amounts.get_children():
+			var count := most if button.name == "Qty_all" else int(button.text)
+			button.disabled = count > most
+			button.set_pressed_no_signal(count == _sale["qty"])
+			if button.name == "Qty_all":
+				button.text = "All" if most == owned(item) else str(most)
+		price.text = _coins_text(_sale["price"])
+		steps[0].disabled = _sale["price"] <= worth
+		steps[1].disabled = _sale["price"] >= top_price
+		hint.text = "The Market pays %s each." % _coins_text(worth)
+		sell.text = "Sell %d for %s" % [_sale["qty"], _coins_text(_sale["qty"] * _sale["price"])]
+	var many := ButtonGroup.new()
+	for count: String in ["1", "5", "10", "all"]:
+		var button := _choice("Qty_" + count, count, many, func() -> void:
+			_sale["qty"] = mini(owned(_sale["item"]), int(rules["most"])) if count == "all" else int(count)
+			update.call())
+		amounts.add_child(button)
+	for step: Array in [["Cheaper", "-", -1], ["Dearer", "+", 1]]:
+		var button := _button(step[0], step[1], func() -> void:
+			# Dear goods change in bigger steps.
+			_sale["price"] += step[2] * maxi(1, roundi(int(_catalog["items"][_sale["item"]]["sellPrice"]) / 20.0))
+			update.call(), BROWN)
+		button.custom_minimum_size = Vector2(80, 56)
+		steps.append(button)
+	pricing.add_child(steps[0])
+	pricing.add_child(price)
+	pricing.add_child(steps[1])
+	side.add_child(hint)
+	var shelf := _shelf("Sale_", goods, _sale["item"], func(item: String) -> void:
+		_sale = {"item": item}
+		update.call())
+	var bag := VBoxContainer.new()
+	bag.add_theme_constant_override("separation", 6)
+	bag.add_child(_label("From your bag", 19))
+	columns.add_child(bag)
+	_scrolled(bag, shelf, "BazaarSale", 340).custom_minimum_size = Vector2(430, 340)
+	columns.add_child(side)
+	var last := HBoxContainer.new()
+	last.alignment = BoxContainer.ALIGNMENT_CENTER
+	last.add_theme_constant_override("separation", 12)
+	sell.custom_minimum_size.x = 420
+	last.add_child(sell)
+	last.add_child(_button("Back", "Back", func() -> void: open_stall.call_deferred(), BROWN))
+	box.add_child(last)
+	box.add_child(_centered_line("What nobody buys in %d hours, you can take back." % int(rules["hours"])))
 	update.call()
 
 

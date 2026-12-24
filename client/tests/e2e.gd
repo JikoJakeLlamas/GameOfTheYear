@@ -42,6 +42,8 @@ func _ready() -> void:
 	elif scenario == "animals":
 		await run_animals()
 		await run_food()
+	elif scenario == "bazaar":
+		await run_bazaar()
 	elif scenario == "helping":
 		await run_helping()
 	elif scenario == "festival":
@@ -1580,6 +1582,86 @@ func run_helping() -> void:
 	await game._connect_again()
 
 
+func run_bazaar() -> void:
+	await call_test("visitor")
+	await press(find("Town"))
+	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
+	await game._enter_building("bazaar")
+	await until(func() -> bool: return find("NoOffers") != null)
+	check(panel_fits() and not game.state["bazaar"]["open"], "a newcomer sees the empty market")
+	await shot("200-newcomer")
+	await press(find("Bazaar_stall"))
+	await until(func() -> bool: return find("Sell_0") != null)
+	check((find("Sell_0") as Button).disabled, "newcomers cannot sell yet")
+	await press(find("Close"))
+
+	await call_test("graduate")
+	await call_test("pantry")
+	await call_test("coins?to=100")
+	await game._connect_again()
+	for goods: Array in [["tomato", 5, 4], ["tomato", 2, 3], ["egg", 3, 9], ["mango", 10, 28]]:
+		await visitor_acts({"action": "offer", "item": goods[0], "qty": goods[1], "price": goods[2]})
+	game.avatar.position = game.town.center(Vector2i(45, 41))
+	game.camera.snap()
+	await wait(0.4)
+	await shot("201-bazaar")
+	await click(game.camera.unproject_position(game.town.center(TownScenery.BAZAAR_KEEPER) + Vector3(0, 1.0, 0)))
+	await until(func() -> bool: return find("Kind_tomato") != null)
+	await wait(0.2)
+	check(panel_fits() and find("Kind_egg") != null and find_all("BuyOffer_*").size() == 4, "a tap on Kardo shows what is for sale")
+	check((find_all("BuyOffer_*")[0] as Button).disabled, "what costs too much cannot be bought")
+	await shot("202-buy")
+	await press(find("Kind_tomato"))
+	await until(func() -> bool: return find_all("BuyOffer_*").size() == 2)
+	check((find_all("BuyOffer_*")[0] as Button).text == "6 coins", "one kind shows the cheapest first")
+	await press(find_all("BuyOffer_*")[0])
+	await until(func() -> bool: return coins() == 94 and find_all("BuyOffer_*").size() == 1)
+	check(game.hud.owned("tomato") == 12, "the goods are in the bag")
+	# Kiko takes the other one back while the list is open.
+	var gone := int(str(find("BuyOffer_*").name).trim_prefix("BuyOffer_"))
+	await visitor_acts({"action": "take_back", "offer": gone})
+	await press(find("BuyOffer_*"))
+	await until(func() -> bool: return game.hud._toast.text.begins_with("Too late!") and find("BuyOffer_*") == null)
+	check(coins() == 94, "what is gone costs nothing")
+	await press(find("Kind_all"))
+	await until(func() -> bool: return find_all("BuyOffer_*").size() == 2)
+
+	await press(find("Bazaar_stall"))
+	await until(func() -> bool: return find("Sell_0") != null)
+	await press(find("Sell_0"))
+	await until(func() -> bool: return find("PutUp") != null)
+	await press(find("Sale_tomato"))
+	await press(find("Qty_5"))
+	await press(find("Dearer"))
+	await wait(0.2)
+	check(panel_fits() and (find("PutUp") as Button).text == "Sell 5 for 30 coins" and (find("Dearer") as Button).disabled, "the price has a top")
+	await shot("203-sale")
+	await press(find("PutUp"))
+	await until(func() -> bool: return find("TakeBack_*") != null)
+	check(game.hud.owned("tomato") == 7, "the goods wait on the stall")
+	await press(find("Sell_1"))
+	await until(func() -> bool: return find("PutUp") != null)
+	await press(find("Sale_egg"))
+	await press(find("PutUp"))
+	await until(func() -> bool: return find_all("TakeBack_*").size() == 2)
+	var mine: Array = game.state["bazaar"]["stall"]
+	await call_test("coins?to=100")
+	await visitor_acts({"action": "buy_offer", "offer": int(mine[0]["id"])})
+	await game._ping()
+	await until(func() -> bool: return find("TakeEarnings") != null)
+	check(panel_fits() and game.hud._toast.text.begins_with("Sold!"), "the seller hears about it at once")
+	await shot("204-stall")
+	await press(find("TakeEarnings"))
+	await until(func() -> bool: return coins() == 130 and find("TakeEarnings") == null)
+	await skip(48 * 3_600_000)
+	await game._connect_again()
+	await shot("205-unsold")
+	await press(find("TakeBack_*"))
+	await until(func() -> bool: return find("TakeBack_*") == null)
+	check(game.hud.owned("egg") == 10, "what nobody bought comes back")
+	await press(find("Close"))
+
+
 func run_festival() -> void:
 	check(find("Festival") == null or not (find("Festival") as Button).is_visible_in_tree(), "no festival, no button")
 	game.hud.open_quests()
@@ -2071,6 +2153,11 @@ func until(done: Callable) -> void:
 
 func find(node_name: String) -> Node:
 	return game.find_child(node_name, true, false)
+
+
+## In the order they are on the screen.
+func find_all(node_name: String) -> Array[Node]:
+	return game.find_children(node_name, "", true, false)
 
 
 func press(target: Control) -> void:
