@@ -10,6 +10,7 @@ var _pellets: MultiMesh  # around crops that got fertilizer
 var _layers := {}  # [crop, stage, band of rows] -> MultiMesh, made when first needed
 var _meshes := {}  # crop -> one mesh per stage
 var _drawn := ""
+var _pests := {}  # tile -> the bug on it
 
 
 func build(crops: Array) -> void:
@@ -34,8 +35,31 @@ static func stage_of(planting: Dictionary, now_ms: float) -> int:
 	return stage
 
 
+## The kind of bug on a crop right now, or empty. One that would come after the crop is ripe never does.
+static func pest_on(planting: Dictionary, now_ms: float) -> String:
+	var kind: Variant = planting.get("pest")
+	return kind if kind != null and now_ms >= planting["pestAt"] and planting["pestAt"] < planting["readyAt"] else ""
+
+
+func _show_pests(plantings: Array, now_ms: float) -> void:
+	var here := {}
+	for p: Dictionary in plantings:
+		var kind := pest_on(p, now_ms)
+		if not kind.is_empty():
+			var tile := Vector2i(int(p["x"]), int(p["y"]))
+			here[tile] = true
+			if not _pests.has(tile):
+				_pests[tile] = Pest.on(kind, _spot(p), 0.45 if stage_of(p, now_ms) >= 2 else 0.18)
+				add_child(_pests[tile])
+	for tile: Vector2i in _pests.keys():
+		if not here.has(tile):
+			(_pests[tile] as Pest).leave()
+			_pests.erase(tile)
+
+
 ## Cheap to call often: it only draws again when something looks different.
 func show_crops(plantings: Array, now_ms: float) -> void:
+	_show_pests(plantings, now_ms)
 	var places := {}
 	for p: Dictionary in plantings:
 		if _meshes.has(p["crop"]):

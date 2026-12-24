@@ -3,8 +3,8 @@ import { catalog, type Game, GameError, type Params } from './game.ts';
 export type VehicleCatalog = {
   paintPrice: number;
   colors: string[];
-  /** speed: how many times as fast as walking. */
-  kinds: Record<string, { name: string; price: number; speed: number }>;
+  /** speed: how many times as fast as walking. cargo: how many things of an order fit on it. */
+  kinds: Record<string, { name: string; price: number; speed: number; cargo: number }>;
 };
 export type Vehicle = { kind: string; color: string };
 

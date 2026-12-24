@@ -48,6 +48,8 @@ var _riding := ""  # what this person is on: a kind and a color
 var _vehicle: Node3D
 var _seat := {}  # one of VehicleModels.POSES
 var _was_at := Vector3.ZERO
+var _load := ""  # what is in the crates of a delivery
+var _crates: Node3D
 var heard := false  # the hoofs of the player's own horse make a sound
 
 signal arrived
@@ -155,6 +157,9 @@ func ride(kind: String, color := "") -> void:
 	if _riding == (kind + color):
 		return
 	_riding = kind + color
+	if _crates:
+		_crates.free()
+		_crates = null
 	if _vehicle:
 		_vehicle.free()
 		_vehicle = null
@@ -163,10 +168,30 @@ func ride(kind: String, color := "") -> void:
 		_vehicle = HorseMount.build(color) if kind == "horse" else VehicleModels.build(kind, Color(color))
 		_seat = VehicleModels.POSES[kind]
 		add_child(_vehicle)
+	_stack(kind)
 	if _name_tag:
 		_name_tag.position.y = 2.2 + _raised()
 	if _bones:
 		_pose()
+
+
+## Crates full of an item, or nothing with an empty name.
+func carry(item: String) -> void:
+	if item == _load:
+		return
+	_load = item
+	if _crates:
+		_crates.free()
+		_crates = null
+	_stack(_riding.get_slice("#", 0) if not _vehicle is HorseMount else "horse")
+
+
+func _stack(kind: String) -> void:
+	if _load.is_empty():
+		return
+	_crates = Cargo.on(kind, _load)
+	# On a horse the crates go up and down with its back.
+	((_vehicle as HorseMount).back() if _vehicle is HorseMount else self as Node3D).add_child(_crates)
 
 
 ## How much higher someone sits than they stand.

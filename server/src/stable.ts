@@ -4,6 +4,7 @@ import type { Vehicle } from './garage.ts';
 export type HorseCatalog = {
   /** How many times as fast as walking. */
   speed: number;
+  cargo: number; // how many things of an order it carries
   coats: { id: string; name: string; color: string }[];
   coatPrice: number;
   clothPrice: number;

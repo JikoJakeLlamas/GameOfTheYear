@@ -7,7 +7,7 @@ const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "l
 		"calamansi", "banana", "coconut", "mango", "calamansi_juice", "banana_cue", "buko_pie", "mango_shake"] + FULL
 ## These fill their picture from edge to edge.
 const FULL: Array[String] = ["eggplant", "strawberry", "chili", "rice", "watermelon", "duck_egg", "goat_milk", "truffle",
-		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy", "vitamins", "stethoscope", "fertilizer", "basket", "wood", "mushroom", "wildflower", "berries", "mushroom_soup", "berry_pie", "flower_crown", "wooden_llama", "forest", "barangay", "work", "star", "camera", "watering_can", "cooking_pot", "lumpia", "bibingka", "paella", "fruit_cake", "truffle_pasta", "blanket",
+		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy", "vitamins", "stethoscope", "fertilizer", "pest_spray", "crate", "basket", "wood", "mushroom", "wildflower", "berries", "mushroom_soup", "berry_pie", "flower_crown", "wooden_llama", "forest", "barangay", "work", "star", "camera", "watering_can", "cooking_pot", "lumpia", "bibingka", "paella", "fruit_cake", "truffle_pasta", "blanket",
 		"onion", "potato", "wheat", "sunflower", "kalabasa", "angora", "horseshoe", "french_fries", "onion_rings", "bread", "sunflower_snack", "ginataan", "kalabasa_pie", "sweater",
 		"trophy_farming_1", "trophy_farming_2", "trophy_farming_3", "trophy_pretty_1", "trophy_pretty_2", "trophy_pretty_3"]
 const Sculpt := preload("sculpt.gd")
@@ -280,6 +280,30 @@ static func mesh(part: String) -> ArrayMesh:
 			for side: float in [-1.0, 1.0]:
 				kit.leaf(Vector3(0, 0.36, 0.36), Vector3(side * 0.16, 0.13, 0.01), 0.13, Color("#4f9a3c"))
 			kit.pipe(Vector3(0, 0.26, 0.355), Vector3(0, 0.4, 0.36), 0.014, Color("#4f9a3c"))
+		"pest_spray":
+			# A green bottle with a spray head, and a leaf and a crossed-out bug on its label.
+			var glass := Color("#5fb35a")
+			kit.tube(Vector3(0, 0.38, 0), 0.3, 0.3, 0.62, glass, Vector3.ZERO, 28)
+			kit.ball(Vector3(0, 0.69, 0), Vector3(0.6, 0.36, 0.6), glass, 24)
+			kit.tube(Vector3(0, 0.07, 0), 0.31, 0.31, 0.08, glass.darkened(0.2), Vector3.ZERO, 28)
+			kit.tube(Vector3(0, 0.9, 0), 0.12, 0.12, 0.16, Color("#fffaf0"), Vector3.ZERO, 20)
+			kit.box(Vector3(0, 1.06, 0.06), Vector3(0.2, 0.18, 0.42), Color("#e2574c"))
+			kit.tube(Vector3(0, 1.08, 0.31), 0.06, 0.05, 0.1, Color("#fffaf0"), Vector3(PI / 2.0, 0, 0), 14)
+			kit.box(Vector3(0, 0.92, 0.22), Vector3(0.08, 0.2, 0.05), Color("#c4402c"), Vector3(-0.35, 0, 0))
+			for i in 9:
+				kit.ball(Vector3(sin(i * 2.4) * 0.05 * (1 + i / 3), 1.1 + cos(i * 2.4) * 0.045 * (1 + i / 3), 0.44 + i / 3 * 0.1), Vector3.ONE * 0.05, Color("#bfe6f5"), 8)
+			kit.ball(Vector3(0, 0.4, 0.27), Vector3(0.42, 0.42, 0.1), Color("#fffaf0"), 22)
+			for side: float in [-1.0, 1.0]:
+				kit.leaf(Vector3(0, 0.32, 0.335), Vector3(side * 0.15, 0.16, 0.0), 0.12, Color("#3f8a34"))
+			kit.pipe(Vector3(0, 0.24, 0.33), Vector3(0, 0.38, 0.335), 0.014, Color("#3f8a34"))
+		"crate":
+			# Full of vegetables, seen a little from the side.
+			var goods := MeshKit.new()
+			load("res://scripts/cargo.gd").empty_crate(goods)
+			for spot: Array in [[-0.14, 0.09, "#e2382c"], [0.03, 0.12, "#f2a23a"], [0.16, 0.06, "#e2382c"], [-0.05, -0.05, "#8cc33e"], [0.12, -0.09, "#7a4aa8"], [-0.17, -0.09, "#f4cf3e"]]:
+				goods.ball(Vector3(spot[0], 0.46, spot[1]), Vector3.ONE * 0.2, Color(spot[2] as String), 18)
+				goods.leaf(Vector3(spot[0], 0.55, spot[1]), Vector3(0.05, 0.05, 0.02), 0.05, Color("#4f9a3c"))
+			return goods.build()
 		"basket":
 			var cane := Color("#c98f4a", MeshKit.PLAID)
 			kit.tube(Vector3(0, 0.26, 0), 0.4, 0.54, 0.5, cane, Vector3.ZERO, 32)

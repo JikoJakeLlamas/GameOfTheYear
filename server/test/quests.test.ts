@@ -122,6 +122,7 @@ test('every quest in the catalog can be finished', () => {
   for (const q of [...guide, ...daily]) {
     const allowed = {
       tend: [],
+      deliver: [],
       plant: Object.keys(catalog.crops), harvest: produce, sell: Object.keys(catalog.items), craft: Object.keys(catalog.craft.recipes), eat_out: [], plant_tree: Object.keys(catalog.trees), pick: Object.values(catalog.trees).map((t) => t.produce), reel: Object.keys(catalog.fishing.fish), gather: Object.values(catalog.forest.kinds).map((k) => k.item), help: [], rename: [], visit: [], greet: [], send_gift: [],
       own: Object.keys(catalog.animals), feed: Object.keys(catalog.animals), collect: Object.values(catalog.animals).map((a) => a.produce),
     }[q.event] as string[] | undefined;

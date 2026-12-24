@@ -47,6 +47,8 @@ signal post_pressed(page: String)
 signal bazaar_pressed(item: String)  # what to look for, or empty for everything
 signal friend_action(path: String, body: Dictionary)
 signal seed_changed
+signal deliver_pressed(order: Dictionary)
+signal carry_on_pressed  # to where the delivery goes
 
 const GOLD := Color("#d9b36c")
 const DARK := Color(0.12, 0.095, 0.07, 0.86)
@@ -62,6 +64,16 @@ const HOTBAR_ROOM := 830.0  # between the joystick and the round buttons
 var clock := Callable()  # returns server time in ms
 var build_tool := ""  # what a tap builds, "remove", or empty when not building
 var seed_crop := ""  # selected in the hotbar, or empty
+var carrying := {}:  # the order that is on its way
+	set(value):
+		carrying = value
+		if not _state.is_empty():
+			_draw_tracker()
+var bugs := 0:  # on the own field right now
+	set(value):
+		if value != bugs:
+			bugs = value
+			_draw_hotbar()
 var fertilizing := false  # the fertilizer is selected in the hotbar
 var sapling := ""  # the kind of tree selected in the hotbar, or empty
 var _scrolled_to := {}  # panel title -> how far down it is
@@ -1066,6 +1078,7 @@ func open_quests() -> void:
 			var left: float = quests["nextDayAt"] - clock.call()
 			heading.text = "Today's quests. New ones in %s" % duration(left) if left > 0.0 else "New quests are ready. Play a little to see them."
 		_update_modal.call()
+	box.add_child(_button("Orders", "Deliveries for the town", func() -> void: open_orders.call_deferred(), BLUE))
 	var next: Variant = _state["festival"]["next"]
 	if _state["festival"]["now"] == null and next != null:
 		box.add_child(_centered_line("Next festival in town: %s, in %s." % [festival(next["id"])["name"], duration(next["startsAt"] - clock.call())]))
@@ -1282,19 +1295,115 @@ func _build_tracker() -> void:
 	_tracker_tip.position = Vector2(14, 32)
 	_tracker.add_child(_tracker_text)
 	_tracker.add_child(_tracker_tip)
-	_tracker.pressed.connect(open_quests)
+	_tracker.pressed.connect(func() -> void:
+		if carrying.is_empty():
+			open_quests()
+		else:
+			carry_on_pressed.emit())
 	_play.add_child(_tracker)
 
 
 func _draw_tracker() -> void:
 	var guide: Variant = _state["quests"]["guide"]
-	_tracker.visible = guide != null
-	if guide == null:
-		return
-	var quest := _quest("guide", guide["id"])
-	_tracker_text.text = "%s  %d/%d" % [quest["text"], guide["amount"], quest["qty"]]
-	_tracker_tip.text = quest["tip"]
+	_tracker.visible = guide != null or not carrying.is_empty()
+	if not carrying.is_empty():
+		_tracker_text.text = "%d %s for the %s" % [carrying["qty"], _catalog["items"][carrying["item"]]["name"], place_name(carrying["place"])]
+		_tracker_tip.text = "Tap here to go there."
+	elif guide != null:
+		var quest := _quest("guide", guide["id"])
+		_tracker_text.text = "%s  %d/%d" % [quest["text"], guide["amount"], quest["qty"]]
+		_tracker_tip.text = quest["tip"]
 	_tracker.size = Vector2(maxf(_tracker_text.get_minimum_size().x, _tracker_tip.get_minimum_size().x) + 28, 60)
+
+
+func place_name(id: String) -> String:
+	return TownScenery.BUILDINGS[id]["name"]
+
+
+## How much fits on what the player is on.
+func cargo() -> int:
+	var ride: Variant = _state["ride"]
+	if ride == null:
+		return int(_catalog["deliveries"]["onFoot"])
+	return int(_catalog["horses"]["cargo"] if ride["kind"] == "horse" else _catalog["vehicles"]["kinds"][ride["kind"]]["cargo"])
+
+
+## The smallest ride of the player that can carry so much, or nothing.
+func ride_for(qty: int) -> Dictionary:
+	var able := _rides().filter(func(one: Dictionary) -> bool: return one["cargo"] >= qty)
+	able.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["cargo"] < b["cargo"])
+	return {} if able.is_empty() else able[0]
+
+
+## What the town asks for today.
+func open_orders() -> void:
+	var box := _open_panel("Deliveries")
+	_redraw_modal = open_orders
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	box.add_child(row)
+	var waits := []
+	for order: Dictionary in _state["orders"]:
+		var job := int(order["job"])
+		var frame := PanelContainer.new()
+		frame.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 14, 12, GOLD.darkened(0.3), 2))
+		row.add_child(frame)
+		var card := VBoxContainer.new()
+		card.custom_minimum_size = Vector2(300, 372)
+		card.alignment = BoxContainer.ALIGNMENT_CENTER
+		card.add_theme_constant_override("separation", 8)
+		frame.add_child(card)
+		if order["readyAt"] > clock.call():
+			var crate := _picture("crate", 110)
+			crate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			crate.modulate.a = 0.55
+			card.add_child(crate)
+			var words := _centered_line("")
+			words.name = "OrderWaits_%d" % job
+			card.add_child(words)
+			waits.append([words, order["readyAt"]])
+			continue
+		var qty := int(order["qty"])
+		var have := owned(order["item"])
+		var title := _centered_line(place_name(order["place"]))
+		title.add_theme_font_size_override("font_size", 23)
+		title.add_theme_color_override("font_color", Color("#ffd873"))
+		card.add_child(title)
+		var goods := _picture(order["item"], 104)
+		goods.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		card.add_child(goods)
+		card.add_child(_centered_line("%d %s" % [qty, _catalog["items"][order["item"]]["name"]]))
+		var bag := _centered_line("You have %d" % have)
+		bag.add_theme_color_override("font_color", Color("#8fd06b") if have >= qty else Color("#f0a08a"))
+		card.add_child(bag)
+		var how := "You can carry this"
+		if qty > cargo():
+			var ride := ride_for(qty)
+			how = "Goes with: %s" % ride["name"] if not ride.is_empty() else "Needs a bigger ride"
+		card.add_child(_centered_line(how))
+		var on_way: bool = not carrying.is_empty() and int(carrying["job"]) == job
+		var go := _button("Deliver_%d" % job, "On the way" if on_way else "Deliver for %s" % _coins_text(int(order["coins"])), func() -> void:
+			close_modal()
+			deliver_pressed.emit(order), GREEN)
+		go.disabled = have < qty or (qty > cargo() and ride_for(qty).is_empty())
+		card.add_child(go)
+		var other := _button("SkipOrder_%d" % job, "Another order", func() -> void: action_requested.emit("skip_order", {"job": job, "n": int(order["n"])}), BROWN)
+		other.custom_minimum_size.y = 44
+		card.add_child(other)
+	if not waits.is_empty():
+		_update_modal = func() -> void:
+			for wait: Array in waits:
+				if wait[1] <= clock.call():
+					open_orders.call_deferred()
+					return
+				(wait[0] as Label).text = "The next order comes\nin %s" % duration(wait[1] - clock.call())
+		_update_modal.call()
+	var names := PackedStringArray(["On foot %d" % int(_catalog["deliveries"]["onFoot"])])
+	for kind: Dictionary in _catalog["vehicles"]["kinds"].values():
+		names.append("%s %d" % [kind["name"].to_lower(), int(kind["cargo"])])
+	names.append("horse %d" % int(_catalog["horses"]["cargo"]))
+	box.add_child(_centered_line("The town pays more than the Market. How much fits:\n" + ", ".join(names) + "."))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
 ## Ready-made lines only, so strangers cannot send each other free text.
@@ -2499,12 +2608,13 @@ func open_store() -> void:
 		[rules["fertilizer"]["item"], "A growing crop needs only half\nof the time that is left", [["1", 1], ["10", 10]]],
 		[rules["sprinkler"]["decor"], "Crops you plant around it\ngrow %d%% faster" % roundi((rules["sprinkler"]["growth"] - 1.0) * 100.0), [["1", 1], ["2", 2]]],
 		[rules["basket"]["item"], "One tap also harvests the same\nripe crop on the tiles around", [["1", 1]]],
+		[_catalog["pests"]["spray"], "One spray chases away all the bugs\non your field", [["1", 1], ["5", 5]]],
 	]
 	for good: Array in goods:
 		var item: String = good[0]
 		var price := int(_catalog["items"][item]["buyPrice"])
 		var card := _card(box)
-		card.add_child(_picture(item, 96))
+		card.add_child(_picture(item, 84))
 		var words := VBoxContainer.new()
 		words.custom_minimum_size.x = 330
 		words.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2514,7 +2624,7 @@ func open_store() -> void:
 		var once: bool = _catalog["items"][item].get("once", false)
 		var mine := once and owned(item) > 0
 		_trade_buttons(card, "Yours" if mine else "%d coins\nYou have %d" % [price, owned(item)], "buy", item, good[2], 0 if mine else int(_state["coins"]) / price, 120)
-	box.add_child(_centered_line("Aling Nita: Place the sprinkler with Build. The fertilizer is next to your seeds."))
+	box.add_child(_centered_line("Aling Nita: Place the sprinkler with Build. The rest is next to your seeds."))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
@@ -2522,10 +2632,10 @@ func open_store() -> void:
 func _rides() -> Array:
 	var rides := []
 	for vehicle: Dictionary in _state["vehicles"]:
-		rides.append({"id": vehicle["kind"], "name": _catalog["vehicles"]["kinds"][vehicle["kind"]]["name"], "art": _vehicle_art(vehicle["kind"], vehicle["color"]), "on": {"kind": vehicle["kind"]}})
+		rides.append({"id": vehicle["kind"], "name": _catalog["vehicles"]["kinds"][vehicle["kind"]]["name"], "art": _vehicle_art(vehicle["kind"], vehicle["color"]), "cargo": int(_catalog["vehicles"]["kinds"][vehicle["kind"]]["cargo"]), "on": {"kind": vehicle["kind"]}})
 	for horse: Dictionary in _animals("horse"):
 		if clock.call() >= horse["grownAt"] and not is_sick(horse):
-			rides.append({"id": "horse_%d" % int(horse["id"]), "name": horse["name"], "art": "horse_" + horse["coat"], "on": {"kind": "horse", "animalId": int(horse["id"])}})
+			rides.append({"id": "horse_%d" % int(horse["id"]), "name": horse["name"], "art": "horse_" + horse["coat"], "cargo": int(_catalog["horses"]["cargo"]), "on": {"kind": "horse", "animalId": int(horse["id"])}})
 	return rides
 
 
@@ -2669,7 +2779,7 @@ func open_vehicles() -> void:
 		side.custom_minimum_size.x = 290
 		side.add_theme_constant_override("separation", 6)
 		side.add_child(_label(vehicle["name"], 21))
-		side.add_child(_label("%d%% faster than walking" % roundi((vehicle["speed"] - 1.0) * 100.0), 16))
+		side.add_child(_label("%d%% faster than walking, carries %d" % [roundi((vehicle["speed"] - 1.0) * 100.0), int(vehicle["cargo"])], 16))
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 7)
 		var group := ButtonGroup.new()
@@ -3484,6 +3594,7 @@ func _draw_hotbar() -> void:
 		_hotbar.add_child(tile)
 	_draw_saplings()
 	_draw_fertilizer()
+	_draw_spray()
 	_fit_bar(_hotbar)
 
 
@@ -3517,6 +3628,15 @@ func _draw_fertilizer() -> void:
 		toast("Tap a growing crop to give it fertilizer." if fertilizing else "Fertilizer put away.")
 		_draw_hotbar.call_deferred())
 	_hotbar.add_child(tile)
+
+
+## Only while there are bugs to chase away.
+func _draw_spray() -> void:
+	var item: String = _catalog["pests"]["spray"]
+	if bugs > 0 and owned(item) > 0:
+		var tile := _bar_tile("Spray", item, false, str(owned(item)))
+		tile.pressed.connect(func() -> void: action_requested.emit("spray", {}))
+		_hotbar.add_child(tile)
 
 
 ## Saplings join the seeds while the player has any.

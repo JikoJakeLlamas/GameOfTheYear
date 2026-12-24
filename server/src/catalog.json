@@ -106,6 +106,7 @@
     "medicine": { "name": "Animal medicine", "buyPrice": 15 },
     "vitamins": { "name": "Vitamins", "buyPrice": 40 },
     "fertilizer": { "name": "Fertilizer", "buyPrice": 10 },
+    "pest_spray": { "name": "Herb spray", "buyPrice": 8 },
     "sprinkler": { "name": "Sprinkler", "buyPrice": 75 },
     "basket": { "name": "Big basket", "buyPrice": 300, "once": true },
     "bait": { "name": "Bait", "buyPrice": 2 },
@@ -332,6 +333,7 @@
       { "id": "tree", "text": "Plant a fruit tree", "tip": "Buy a sapling at the market, under Trees.", "event": "plant_tree", "qty": 1, "reward": { "coins": 20 } }
     ],
     "daily": [
+      { "id": "deliver", "text": "Deliver 10 goods to the town", "event": "deliver", "qty": 10, "reward": { "coins": 20 } },
       { "id": "tend", "text": "Do 10 jobs on the barangay farm", "event": "tend", "qty": 10, "reward": { "coins": 15 } },
       { "id": "forest", "text": "Gather 12 things in the forest", "event": "gather", "qty": 12, "reward": { "coins": 15 } },
       { "id": "tomato", "text": "Harvest 10 tomatoes", "event": "harvest", "of": "tomato", "qty": 10, "reward": { "coins": 10 } },
@@ -361,6 +363,33 @@
       { "id": "help", "text": "Help 5 times on a friend's farm", "event": "help", "qty": 5, "reward": { "coins": 15 }, "needs": "friend" },
       { "id": "gift", "text": "Send a gift to a friend", "event": "send_gift", "qty": 1, "reward": { "coins": 15 }, "needs": "friend" }
     ]
+  },
+  "pests": {
+    "chance": 0.08,
+    "most": 3,
+    "leaves": 0.5,
+    "scarecrow": { "decor": "scarecrow", "reach": 4 },
+    "spray": "pest_spray",
+    "kinds": ["caterpillar", "snail", "grasshopper"]
+  },
+  "deliveries": {
+    "onFoot": 8,
+    "waitMinutes": 45,
+    "skipMinutes": 5,
+    "jobs": [
+      { "from": 4, "to": 8, "pay": 1.5 },
+      { "from": 10, "to": 18, "pay": 1.6 },
+      { "from": 24, "to": 36, "pay": 1.7 }
+    ],
+    "places": {
+      "cafe": ["strawberry", "wheat", "egg", "carrot"],
+      "restaurant": ["tomato", "onion", "eggplant", "rice", "cabbage"],
+      "hospital": ["carrot", "tomato", "rice", "cabbage"],
+      "store": ["corn", "potato", "onion", "chili"],
+      "vet": ["corn", "carrot", "wheat"],
+      "hall": ["rice", "corn", "strawberry", "potato"],
+      "craft": ["wheat", "corn", "chili"]
+    }
   },
   "supplies": {
     "fertilizer": { "item": "fertilizer", "left": 0.5 },
@@ -471,13 +500,14 @@
     "paintPrice": 20,
     "colors": ["#d63f31", "#2f6fc0", "#f0b63a", "#3c9a52", "#e36fa0"],
     "kinds": {
-      "scooter": { "name": "Scooter", "price": 120, "speed": 1.35 },
-      "bicycle": { "name": "Bicycle", "price": 250, "speed": 1.6 },
-      "tricycle": { "name": "Tricycle", "price": 600, "speed": 1.85 },
-      "jeepney": { "name": "Mini jeepney", "price": 1200, "speed": 2.1 }
+      "scooter": { "name": "Scooter", "price": 120, "speed": 1.35, "cargo": 10 },
+      "bicycle": { "name": "Bicycle", "price": 250, "speed": 1.6, "cargo": 14 },
+      "tricycle": { "name": "Tricycle", "price": 600, "speed": 1.85, "cargo": 26 },
+      "jeepney": { "name": "Mini jeepney", "price": 1200, "speed": 2.1, "cargo": 40 }
     }
   },
   "horses": {
+    "cargo": 18,
     "speed": 2.3,
     "coatPrice": 60,
     "clothPrice": 20,

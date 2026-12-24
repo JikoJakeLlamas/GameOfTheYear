@@ -37,6 +37,10 @@ static func build(look: String) -> HorseMount:
 	return horse
 
 
+func back() -> Node3D:
+	return _body
+
+
 func _turning(part: String, joint: Vector3) -> Node3D:
 	var holder := Node3D.new()
 	holder.position = joint

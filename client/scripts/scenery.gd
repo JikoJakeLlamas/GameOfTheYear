@@ -12,7 +12,7 @@ const SOLID := {
 	"shed": Rect2i(-8, 0, 5, 4), "windmill": Rect2i(-7, -6, 3, 3), "well": Rect2i(-5, 5, 2, 2),
 	"pond": Rect2i(-8, 13, 6, 6), "hay": Rect2i(23, 5, 3, 1),
 	"gazebo": Rect2i(-8, 8, 3, 3), "hives": Rect2i(-8, 20, 4, 1), "pergola": Rect2i(33, 8, 4, 3),
-	"trophies": Rect2i(-2, 1, 2, 1),
+	"trophies": Rect2i(-2, 1, 2, 1), "orders": Rect2i(20, 2, 2, 1),
 	"sunflowers": Rect2i(34, 12, 3, 2), "lavender": Rect2i(34, 15, 3, 2), "tulips": Rect2i(34, 18, 3, 2),
 }
 ## Homes of penned animals. Players tend them from the gate on the west side.
@@ -47,6 +47,7 @@ func build(house: Rect2i, market: Rect2i, rows := FIRST_ROWS, for_sale := false)
 	_greenhouse()
 	_small_buildings()
 	_mailbox()
+	_order_board()
 	_trophy_stand()
 	_pond()
 	_garden()
@@ -491,6 +492,12 @@ func show_trophies(list: Array) -> void:
 
 
 ## A round-topped box on a post, with a small flower bed at its foot.
+func _order_board() -> void:
+	var kit := MeshKit.new()
+	Cargo.board(kit, _middle(SOLID["orders"]))
+	add_child(kit.node())
+
+
 func _mailbox() -> void:
 	var kit := MeshKit.new()
 	var at := Vector3(MAILBOX.x + 0.5, 0, MAILBOX.y + 0.5)

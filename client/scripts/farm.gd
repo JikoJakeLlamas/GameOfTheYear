@@ -320,6 +320,11 @@ func nearest_dry(from: Vector3, now_ms: float) -> Vector2i:
 	return _nearest(from, tiles)
 
 
+## Crops with a bug on them.
+func bitten(now_ms: float) -> Array:
+	return plantings.filter(func(p: Dictionary) -> bool: return not CropField.pest_on(p, now_ms).is_empty())
+
+
 ## Nearest empty field tile, or (-1, -1).
 func nearest_empty(from: Vector3) -> Vector2i:
 	var used := {}

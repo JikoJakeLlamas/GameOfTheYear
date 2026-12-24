@@ -6,7 +6,7 @@ const PING_SECONDS := 60.0
 const DRAG_LIMIT := 18.0
 const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
-	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "buy_vehicle": "coin", "paint_vehicle": "craft", "groom": "chime", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "offer": "pop", "buy_offer": "coin", "take_back": "pop", "take_earnings": "coin", "barangay_reward": "fanfare", "heal": "chime", "vet_visit": "chime",
+	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "shoo": "pop", "spray": "splash", "deliver": "coin", "skip_order": "pop", "buy_vehicle": "coin", "paint_vehicle": "craft", "groom": "chime", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "offer": "pop", "buy_offer": "coin", "take_back": "pop", "take_earnings": "coin", "barangay_reward": "fanfare", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
 	"paint_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
@@ -72,6 +72,9 @@ const MESSAGES := {
 	"already_owned": "You have one already.",
 	"not_owned": "You do not have this one yet.",
 	"already_fertilized": "This one got fertilizer already.",
+	"no_pests": "There are no bugs here.",
+	"order_gone": "This order is gone. Look at the board for others.",
+	"too_much_to_carry": "That is too much to carry. Get on something bigger.",
 	"already_watered": "This one has water already.",
 	"cannot_help": "The owner takes care of this farm alone right now.",
 	"worked_enough": "You worked so hard today! Rest now, and come back tomorrow.",
@@ -195,6 +198,8 @@ func _ready() -> void:
 	hud.ranks_pressed.connect(_open_ranks)
 	hud.inside_pressed.connect(_go_inside)
 	hud.ride_pressed.connect(func(on: Dictionary) -> void: perform("ride", on))
+	hud.deliver_pressed.connect(_start_delivery)
+	hud.carry_on_pressed.connect(_carry_on)
 	hud.trick_pressed.connect(func(id: int, trick: String) -> void:
 		if herd.pet(id):
 			herd.pet(id).perform(trick))
@@ -620,6 +625,8 @@ func _travel(their_farm := {}, wanted := "") -> void:
 	_travelling = false
 	hud.uncover()
 	_show_helpers()
+	if place == town and not hud.carrying.is_empty():
+		_carry_on()
 
 
 ## The plaza looks like the festival that is held now.
@@ -878,6 +885,8 @@ func _apply(new_state: Dictionary) -> void:
 	if forest:
 		forest.show_spots(state["forest"], now_ms())
 	herd.refresh(now_ms())
+	if not hud.carrying.is_empty() and int(state["orders"][int(hud.carrying["job"])]["n"]) != int(hud.carrying["n"]):
+		hud.carrying = {}
 	hud.show_state(state, catalog)
 	_mount()
 	if town:
@@ -947,6 +956,15 @@ func perform(action: String, params: Dictionary) -> bool:
 			news = ("+%d %s" % [result["qty"], catalog["items"][result["item"]]["name"]])
 			if result.get("sick", false):
 				news += "\nOh no, your %s does not feel well." % catalog["animals"][params["kind"]]["name"].to_lower()
+			if int(result.get("eaten", 0)) > 0:
+				news += "\nBugs ate %d. Tap them first next time!" % result["eaten"]
+		"shoo":
+			news = "Shoo! The %s is gone." % result["pest"]
+		"spray":
+			news = "All the bugs are gone!"
+		"deliver":
+			news = "The %s says thank you! +%d coins" % [hud.place_name(result["place"]), result["coins"]]
+			avatar.emote("cheer")
 		"sleep":
 			news = "Good morning! +%d energy" % result["energy"]
 			avatar.emote("jump")
@@ -1075,6 +1093,7 @@ func _mount() -> void:
 		avatar.ride("")
 	else:
 		avatar.ride(vehicle["kind"], vehicle["color"])
+	avatar.carry("" if hud.carrying.is_empty() or place == room or angler.active else hud.carrying["item"])
 	avatar.speed = _pace()
 
 
@@ -1114,6 +1133,7 @@ func _process(delta: float) -> void:
 			visited.refresh(now_ms())
 			_visited_herd.refresh(now_ms())
 		farm.refresh(now_ms())
+		_look_for_bugs()
 		herd.refresh(now_ms())
 		if place == forest and forest:
 			forest.show_spots(state["forest"], now_ms())
@@ -1241,6 +1261,9 @@ func tap(screen: Vector2) -> void:
 	if farm.hits_building(Scenery.SOLID["trophies"], from, direction):
 		hud.open_trophies()
 		return
+	if farm.hits_building(Scenery.SOLID["orders"], from, direction):
+		_go_beside(Scenery.SOLID["orders"].position, hud.open_orders)
+		return
 	if farm.hits_mailbox(from, direction):
 		_go_beside(Scenery.MAILBOX, _open_post.bind("mail"))
 		return
@@ -1309,6 +1332,10 @@ func _tap_town(from: Vector3, direction: Vector3) -> void:
 
 
 func _enter_building(id: String) -> void:
+	if not hud.carrying.is_empty() and hud.carrying["place"] == id:
+		if not await perform("deliver", {"job": int(hud.carrying["job"]), "n": int(hud.carrying["n"])}):
+			_connect_again()
+		return
 	if id == "market":
 		hud.open_market()
 	elif id == "fishing":
@@ -1340,6 +1367,44 @@ func _enter_building(id: String) -> void:
 		_open_post("mail" if int(state["gifts"]) > 0 else "send")
 	else:
 		hud.open_menu(id)  # the Cafe or the Restaurant
+
+
+## Loads the goods of an order, on something big enough, and sets off.
+func _start_delivery(order: Dictionary) -> void:
+	if int(order["qty"]) > hud.cargo():
+		var ride := hud.ride_for(int(order["qty"]))
+		if ride.is_empty() or not await perform("ride", ride["on"]):
+			return
+	hud.carrying = order
+	_mount()
+	hud.toast("Bring it to the %s!" % hud.place_name(order["place"]))
+	_carry_on()
+
+
+## Towards the building that waits for the delivery. Out of the house and through the gate first.
+func _carry_on() -> void:
+	if _travelling or hud.carrying.is_empty():
+		return
+	hud.stop_building()
+	if place == room:
+		await _go_outside()
+	if place == town:
+		_go(town.door(hud.carrying["place"]), _enter_building.bind(hud.carrying["place"]))
+	elif place == farm:
+		_go(farm.exit.position + farm.exit.size / 2, Callable())
+	elif place != room:
+		_go_to("town")
+
+
+## Tells when new bugs settle on the field.
+func _look_for_bugs() -> void:
+	var bitten := farm.bitten(now_ms())
+	if bitten.size() > hud.bugs and place == farm and not hud.is_modal_open() and not _travelling:
+		Sounds.play("oops", -8.0)
+		hud.toast("Bugs are on your %s! Tap them to chase them away." % catalog["crops"][bitten[-1]["crop"]]["name"].to_lower(), 3.5)
+	elif bitten.size() > hud.bugs:
+		return  # told as soon as the player looks at the farm
+	hud.bugs = bitten.size()
 
 
 ## The button casts the line, and pulls it in once it is out.
@@ -1536,7 +1601,7 @@ func _harvest_nearest() -> void:
 	elif farm.trees.has(tile):
 		_go_beside(tile, _use_tree.bind(tile))
 	else:
-		_go(tile, _use_tile.bind(tile))
+		_go(tile, perform.bind("harvest", {"x": tile.x, "y": tile.y}))
 
 
 func _plant_nearest() -> void:
@@ -1673,7 +1738,9 @@ func _use_tile(tile: Vector2i) -> void:
 	var planting := farm.planting_at(tile)
 	if not planting.is_empty():
 		var left := ceili((planting["readyAt"] - now_ms()) / 1000.0)
-		if left > 0 and hud.fertilizing:
+		if not CropField.pest_on(planting, now_ms()).is_empty():
+			perform("shoo", where)
+		elif left > 0 and hud.fertilizing:
 			perform("fertilize", where)
 		elif left > 0:
 			hud.toast("%s ready in %s" % [catalog["crops"][planting["crop"]]["name"], hud.duration(left * 1000.0)])

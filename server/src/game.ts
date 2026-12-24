@@ -13,6 +13,8 @@ import { Supplies, type SuppliesCatalog } from './supplies.ts';
 import { type PetCatalog, Pets, PETS_SCHEMA } from './pets.ts';
 import { FESTIVAL_SCHEMA, type FestivalCatalog, Festivals } from './festivals.ts';
 import { HELP_SCHEMA, type HelpCatalog, Helpers } from './helpers.ts';
+import { Deliveries, DELIVERY_SCHEMA, type DeliveryCatalog } from './deliveries.ts';
+import { type PestCatalog, Pests } from './pests.ts';
 import { Forest, FOREST_SCHEMA, type ForestCatalog } from './forest.ts';
 import { Workshop, WORKSHOP_SCHEMA } from './workshop.ts';
 import { Room, ROOM_SCHEMA, type RoomCatalog } from './room.ts';
@@ -88,6 +90,8 @@ export type Catalog = {
   vehicles: VehicleCatalog;
   horses: HorseCatalog;
   supplies: SuppliesCatalog;
+  pests: PestCatalog;
+  deliveries: DeliveryCatalog;
   room: RoomCatalog; // the inside of every house
   heartsPerDay: number; // for farms a player likes
   /** Gifts between friends. Anything that can be sold can be given. */
@@ -333,6 +337,8 @@ export class Game {
   helpers: Helpers;
   bazaar: Bazaar;
   barangay: Barangay;
+  private pests: Pests;
+  private deliveries: Deliveries;
   pets: Pets;
 
   constructor(dbPath: string, now: () => number = Date.now) {
@@ -340,7 +346,7 @@ export class Game {
     this.now = now;
     this.weather = new Weather(now);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + STABLE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA + FOREST_SCHEMA + FESTIVAL_SCHEMA + HELP_SCHEMA + BAZAAR_SCHEMA + BARANGAY_SCHEMA);
+    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + STABLE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA + FOREST_SCHEMA + FESTIVAL_SCHEMA + HELP_SCHEMA + BAZAAR_SCHEMA + BARANGAY_SCHEMA + DELIVERY_SCHEMA);
     this.quests = new Quests(this.db, now, (id, { coins, items }) => {
       if (coins) this.db.prepare('UPDATE players SET coins = coins + ? WHERE id = ?').run(coins, id);
       for (const [item, qty] of Object.entries(items ?? {})) if (qty) this.addItem(id, item, qty);
@@ -357,6 +363,8 @@ export class Game {
     this.helpers = new Helpers(this);
     this.bazaar = new Bazaar(this);
     this.barangay = new Barangay(this);
+    this.pests = new Pests(this);
+    this.deliveries = new Deliveries(this);
     this.festivals = new Festivals(this, this.quests);
     this.pets = new Pets(this);
     this.beforeDelete.push((id) => this.ranks.forget(id));
@@ -393,6 +401,10 @@ export class Game {
         PRAGMA user_version = 6;`);
     if (Number(user_version) < 7) this.db.exec('ALTER TABLE plantings ADD COLUMN fertilized INTEGER NOT NULL DEFAULT 0; PRAGMA user_version = 7;');
     if (Number(user_version) < 8) this.db.exec('ALTER TABLE plantings ADD COLUMN watered INTEGER NOT NULL DEFAULT 0; PRAGMA user_version = 8;'); // by a friend
+    if (Number(user_version) < 9)
+      this.db.exec(`ALTER TABLE plantings ADD COLUMN pest TEXT; -- NULL for most crops
+        ALTER TABLE plantings ADD COLUMN pest_at INTEGER; -- when it comes, or came
+        PRAGMA user_version = 9;`);
   }
 
   /** The client makes the secret token, so repeating a lost registration returns the same player. */
@@ -430,7 +442,7 @@ export class Game {
   deletePlayer(id: number) {
     this.transaction(() => {
       for (const erase of this.beforeDelete) erase(id);
-      for (const table of ['festival_days', 'festival_stars', 'forest_spots', 'pets', 'workshops', 'recipes', 'vehicles', 'health', 'savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'horses', 'animals', 'inventory'])
+      for (const table of ['orders', 'festival_days', 'festival_stars', 'forest_spots', 'pets', 'workshops', 'recipes', 'vehicles', 'health', 'savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'horses', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
       this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
@@ -474,7 +486,7 @@ export class Game {
     for (const r of this.db.prepare('SELECT item, qty FROM inventory WHERE player_id = ? AND qty > 0').all(playerId))
       inventory[String(r.item)] = Number(r.qty);
     const plantings = this.db
-      .prepare('SELECT x, y, crop, planted_at AS plantedAt, ready_at AS readyAt, fertilized, watered FROM plantings WHERE player_id = ? ORDER BY y, x')
+      .prepare('SELECT x, y, crop, planted_at AS plantedAt, ready_at AS readyAt, fertilized, watered, pest, pest_at AS pestAt FROM plantings WHERE player_id = ? ORDER BY y, x')
       .all(playerId)
       .map((r) => Object.assign({ ...r }, { fertilized: Boolean(r.fertilized), watered: Boolean(r.watered) }));
     const animals = this.db
@@ -522,6 +534,7 @@ export class Game {
       helpers: this.helpers.view(playerId),
       bazaar: this.bazaar.view(playerId),
       barangay: this.barangay.view(playerId),
+      orders: this.deliveries.view(playerId),
       workshop: { spots: this.workshop.spots(playerId), recipes: this.workshop.recipes(playerId) },
       visits: VISITS[Number(p.visits_open)]!,
       land: Number(p.land),
@@ -582,6 +595,8 @@ export class Game {
 
   /** A friend harvests for the owner. It all counts as the owner's own work. Call inside a transaction. */
   harvestFor(owner: number, action: 'harvest' | 'pick', p: Params) {
+    // Friends pick the bugs off first, so their help never costs the owner anything.
+    if (action === 'harvest' && Number.isInteger(p.x) && Number.isInteger(p.y)) this.pests.clear(owner, p.x as number, p.y as number, 1);
     const { item, qty } = (action === 'pick' ? this.treeActions.pick! : this.actions.harvest!)(owner, p) as { item: string; qty: number };
     this.ranks.earn(owner, { [item]: qty });
     this.track(owner, action, item, qty);
@@ -608,6 +623,7 @@ export class Game {
       this.db
         .prepare('INSERT INTO plantings (player_id, x, y, crop, planted_at, ready_at) VALUES (?, ?, ?, ?, ?, ?)')
         .run(id, x, y, String(p.crop), at, this.weather.ripeAt(at, crop.growSeconds / this.supplies.growthAt(id, x, y)));
+      this.pests.plan(id, x, y);
       return { planted: p.crop };
     },
 
@@ -618,12 +634,13 @@ export class Game {
       if (this.now() < Number(row.ready_at)) throw new GameError(409, 'not_ready');
       const crop = catalog.crops[String(row.crop)];
       const reach = this.supplies.hasBasket(id) ? 1 : 0;
-      const { changes } = this.db
-        .prepare('DELETE FROM plantings WHERE player_id = ? AND crop = ? AND ready_at <= ? AND abs(x - ?) <= ? AND abs(y - ?) <= ?')
-        .run(id, String(row.crop), this.now(), x, reach, y, reach);
-      const qty = crop.yield * Number(changes);
+      const cut = this.db
+        .prepare('DELETE FROM plantings WHERE player_id = ? AND crop = ? AND ready_at <= ? AND abs(x - ?) <= ? AND abs(y - ?) <= ? RETURNING pest, pest_at, ready_at')
+        .all(id, String(row.crop), this.now(), x, reach, y, reach);
+      const eaten = cut.filter((c) => this.pests.isThere(c)).length * (crop.yield - Math.ceil(crop.yield * catalog.pests.leaves));
+      const qty = crop.yield * cut.length - eaten;
       this.addItem(id, crop.produce, qty);
-      return { item: crop.produce, qty };
+      return { item: crop.produce, qty, eaten };
     },
 
     fertilize: (id, p) => {
