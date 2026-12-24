@@ -30,6 +30,9 @@ const PAVED: Array[Rect2i] = [
 ]
 ## Where the models of the Clothing Shop stand.
 const MODELS: Array[Vector2i] = [Vector2i(7, 40), Vector2i(11, 40)]
+## The vet waits by the door of the clinic, next to a table with two small patients.
+const VET := Vector2i(14, 6)
+const VET_TABLE := Vector2i(16, 6)
 const FOUNTAIN := Rect2i(25, 22, 4, 4)
 const LAKE := Rect2i(48, 20, 6, 10)
 const DOCK := Rect2i(47, 26, 5, 2)
@@ -53,7 +56,7 @@ static func solid() -> Array:
 	var rects: Array = [FOUNTAIN] + BEDS + BENCHES + STALLS + CARS.keys()
 	for id: String in BUILDINGS:
 		rects.append(BUILDINGS[id]["rect"])
-	for tile in TABLES + MODELS:
+	for tile in TABLES + MODELS + [VET, VET_TABLE]:
 		rects.append(Rect2i(tile, Vector2i.ONE))
 	# The dock leads over the water, so the lake is cut around it.
 	rects.append(Rect2i(LAKE.position, Vector2i(LAKE.size.x, DOCK.position.y - LAKE.position.y)))
@@ -221,6 +224,26 @@ func _goods(kit: MeshKit, id: String, left: Vector3, right: Vector3) -> void:
 						var shoe := right + Vector3(-0.16 + i * 0.32 + foot, 0.32 + step * 0.26, 0.1 - step * 0.2)
 						kit.ball(shoe + Vector3(0, 0, 0.03), Vector3(0.085, 0.07, 0.17), [Color("#c4402c"), Color("#3f8fd2"), Color("#f3ead8"), Color("#2e2a2a")][step * 2 + i], 8)
 						kit.ball(shoe + Vector3(0, 0.035, -0.03), Vector3(0.075, 0.08, 0.08), [Color("#c4402c"), Color("#3f8fd2"), Color("#f3ead8"), Color("#2e2a2a")][step * 2 + i], 7)
+		"vet":
+			# A round sign with a paw, a big teal cross on the roof, and a carrier for small animals.
+			var teal := Color("#2f9e93")
+			var post := left + Vector3(0.1, 0, 0.75)
+			kit.tube(post + Vector3(0, 0.05, 0), 0.24, 0.2, 0.1, STONE, Vector3.ZERO, 14)
+			kit.tube(post + Vector3(0, 0.75, 0), 0.045, 0.045, 1.4, teal.darkened(0.25))
+			_paw(kit, post + Vector3(0, 1.5, 0.02), 0.42, teal)
+			var roof := (left + right) / 2.0 + Vector3(-1.55, 3.55, -0.95)
+			kit.tube(roof, 0.62, 0.62, 0.1, Color.WHITE, Vector3(1.0, 0, 0), 28)
+			kit.ring(roof, 0.62, 0.05, teal, Vector3(1.0, 0, 0), 28)
+			for size: Vector3 in [Vector3(0.84, 0.13, 0.28), Vector3(0.28, 0.13, 0.84)]:
+				kit.box(roof + Vector3(0, 0.03, 0.02), size, teal, Vector3(1.0, 0, 0))
+			kit.box(right + Vector3(0.05, 0.26, 0), Vector3(0.62, 0.44, 0.46), Color("#e9e4da"))
+			kit.box(right + Vector3(0.05, 0.27, 0.235), Vector3(0.48, 0.32, 0.02), Color("#3a3532"))
+			for i in 5:
+				kit.box(right + Vector3(-0.13 + i * 0.09, 0.27, 0.25), Vector3(0.022, 0.32, 0.02), Color("#aab3b8"))
+			kit.box(right + Vector3(0.05, 0.5, 0), Vector3(0.66, 0.07, 0.5), teal)
+			kit.box(right + Vector3(0.05, 0.6, 0), Vector3(0.26, 0.04, 0.06), teal.darkened(0.2))
+			for x: float in [-0.08, 0.18]:
+				kit.box(right + Vector3(x, 0.56, 0), Vector3(0.04, 0.08, 0.06), teal.darkened(0.2))
 		"craft":
 			kit.tube(left + Vector3(0, 0.2, 0), 0.24, 0.22, 0.4, DARK_WOOD)
 			kit.box(left + Vector3(0, 0.5, 0), Vector3(0.5, 0.14, 0.2), IRON.lightened(0.1))
@@ -252,6 +275,18 @@ func _goods(kit: MeshKit, id: String, left: Vector3, right: Vector3) -> void:
 		_:
 			_planter(kit, left, 0.95)
 			_planter(kit, right, 0.95)
+
+
+## A white board with a paw print, facing the camera.
+func _paw(kit: MeshKit, at: Vector3, size: float, rim: Color) -> void:
+	var flat := Vector3(PI / 2.0 - 0.35, 0, 0)
+	var lean := Basis(Vector3.RIGHT, -0.35)
+	kit.tube(at, size, size, 0.07, Color("#fffaf0"), flat, 28)
+	kit.ring(at, size, 0.045, rim, flat, 28)
+	var brown := Color("#7a4d32")
+	kit.ball(at + lean * Vector3(0, -0.24, 0.1) * size, Vector3(0.78, 0.62, 0.2) * size, brown, 14)
+	for toe: Array in [[-0.5, 0.08, 0.35], [-0.19, 0.38, 0.12], [0.19, 0.38, -0.12], [0.5, 0.08, -0.35]]:
+		kit.ball(at + lean * Vector3(toe[0], toe[1], 0.1) * size, Vector3(0.27, 0.36, 0.18) * size, brown, 10, Vector3(-0.35, 0, toe[2]))
 
 
 func _shops() -> void:
@@ -288,7 +323,24 @@ func _shops() -> void:
 		fashion.tube(Vector3(tile.x + 0.5, 0.07, tile.y + 0.5), 0.5, 0.44, 0.14, Color("#fff3da"), Vector3.ZERO, 20)
 		fashion.ring(Vector3(tile.x + 0.5, 0.13, tile.y + 0.5), 0.44, 0.025, Color("#d9b36c"), Vector3.ZERO, 20)
 	add_child(fashion.node())
-	add_child(_shop("vet", SLATE, PLASTER, Color("#3d9c8c")).node())
+	var vet := _shop("vet", SLATE, PLASTER, Color("#3d9c8c"))
+	var table := Vector3(VET_TABLE.x + 0.5, 0, VET_TABLE.y + 0.42)
+	vet.box(table + Vector3(0, 0.62, 0), Vector3(0.96, 0.08, 0.6), Color("#e8eef0"))
+	vet.box(table + Vector3(0, 0.665, 0), Vector3(0.86, 0.03, 0.5), Color("#9fd8d0", MeshKit.CLOTH))
+	for x: float in [-0.4, 0.4]:
+		for z: float in [-0.22, 0.22]:
+			vet.tube(table + Vector3(x, 0.3, z), 0.03, 0.03, 0.6, Color("#aab3b8"))
+	vet.box(table + Vector3(0, 0.2, 0), Vector3(0.84, 0.04, 0.46), Color("#dfe6e8"))
+	for i in 4:  # bottles and a roll of bandage on the shelf
+		vet.tube(table + Vector3(-0.3 + i * 0.16, 0.3, 0.08), 0.05, 0.05, 0.16, [Color("#e2574c"), Color("#3f8fd2"), Color("#f0b63a"), Color("#2f9e93")][i], Vector3.ZERO, 10)
+		vet.tube(table + Vector3(-0.3 + i * 0.16, 0.4, 0.08), 0.03, 0.03, 0.05, Color.WHITE, Vector3.ZERO, 8)
+	vet.tube(table + Vector3(0.34, 0.28, 0.08), 0.07, 0.07, 0.1, Color("#fffaf0"), Vector3(PI / 2.0, 0, 0), 14)
+	add_child(vet.node())
+	for small: Array in [["chick", Vector3(-0.22, 0.68, 0.02), 0.5], ["duckling", Vector3(0.2, 0.68, 0.0), -0.4]]:
+		var patient := MeshKit.sculpted(small[0])
+		patient.position = table + small[1]
+		patient.rotation.y = small[2]
+		add_child(patient)
 	var tables := MeshKit.new()
 	for tile in TABLES:
 		var at := Vector3(tile.x + 0.5, 0, tile.y + 0.5)

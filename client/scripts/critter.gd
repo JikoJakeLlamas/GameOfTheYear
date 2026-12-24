@@ -11,11 +11,26 @@ const HABITS := {
 	"calf": {"idle": ["look", "graze", "frolic"], "greet": "frolic", "near": ["frolic", "nod", "swish"], "hurry": 2.0},
 	"chicken": {"idle": ["peck", "peck", "look"], "greet": "flutter", "near": ["flutter", "peck", "look"], "hurry": 2.2},
 	"chick": {"idle": ["peck", "spin", "hops"], "greet": "hops", "near": ["hops", "spin", "peck"], "hurry": 2.4},
+	"duck": {"idle": ["dabble", "wiggle", "look"], "greet": "flap", "near": ["wiggle", "flap", "look"], "hurry": 1.6},
+	"duckling": {"idle": ["wiggle", "hops", "peck"], "greet": "wiggle", "near": ["hops", "wiggle", "spin"], "hurry": 2.2},
+	"goat": {"idle": ["graze", "look", "shake", "rear"], "greet": "rear", "near": ["nuzzle", "nod", "look", "rear"], "hurry": 1.8},
+	"kid": {"idle": ["frolic", "look", "graze"], "greet": "frolic", "near": ["frolic", "spin", "nuzzle"], "hurry": 2.6},
+	"pig": {"idle": ["root", "root", "look", "roll"], "greet": "trot", "near": ["root", "look", "roll", "trot"], "hurry": 1.5},
+	"piglet": {"idle": ["root", "trot", "look"], "greet": "trot", "near": ["trot", "spin", "root"], "hurry": 2.4},
 }
 const LENGTHS := {
 	"look": 2.4, "graze": 3.6, "shake": 0.8, "pronk": 1.9, "nuzzle": 1.8, "swish": 2.0, "nod": 1.7,
 	"frolic": 1.5, "peck": 1.6, "flutter": 1.3, "hops": 1.4, "spin": 0.9,
+	"dabble": 2.4, "wiggle": 1.2, "flap": 1.5, "rear": 1.8, "root": 3.0, "roll": 3.2, "trot": 1.6,
 }
+
+## What an animal is called until it is half grown.
+const YOUNG := {"cow": "calf", "chicken": "chick", "duck": "duckling", "goat": "kid", "pig": "piglet"}
+## The young that look like small adults. The others have a shape of their own.
+const LIKE := {"calf": "cow", "kid": "goat", "piglet": "pig"}
+## How far above the ground hearts appear.
+const HEIGHTS := {"chicken": 0.95, "chick": 0.6, "duck": 1.1, "duckling": 0.6, "cow": 2.0, "goat": 1.75, "pig": 1.2}
+const WATERLINE := 0.2  # how deep a swimming duck lies
 
 ## Where the parts of each animal turn.
 const JOINTS := {
@@ -23,6 +38,10 @@ const JOINTS := {
 	"cow": {"head": Vector3(0, 1.12, 0.5), "tail": Vector3(0, 1.15, -0.82), "legs": [Vector3(-0.24, 0.66, 0.42), Vector3(0.24, 0.66, 0.42), Vector3(-0.25, 0.66, -0.56), Vector3(0.25, 0.66, -0.56)]},
 	"chicken": {"head": Vector3(0, 0.52, 0.14), "wing": Vector3(0.2, 0.53, 0.04), "legs": [Vector3(-0.09, 0.24, 0.0), Vector3(0.09, 0.24, 0.0)]},
 	"chick": {},
+	"duck": {"head": Vector3(0, 0.46, 0.2), "wing": Vector3(0.19, 0.46, 0.05), "legs": [Vector3(-0.1, 0.2, 0.0), Vector3(0.1, 0.2, 0.0)]},
+	"duckling": {},
+	"goat": {"head": Vector3(0, 0.86, 0.32), "tail": Vector3(0, 0.86, -0.52), "legs": [Vector3(-0.16, 0.5, 0.28), Vector3(0.16, 0.5, 0.28), Vector3(-0.17, 0.5, -0.34), Vector3(0.17, 0.5, -0.34)]},
+	"pig": {"head": Vector3(0, 0.64, 0.4), "tail": Vector3(0, 0.7, -0.6), "legs": [Vector3(-0.21, 0.36, 0.3), Vector3(0.21, 0.36, 0.3), Vector3(-0.22, 0.36, -0.4), Vector3(0.22, 0.36, -0.4)]},
 }
 
 var kind := ""
@@ -30,10 +49,12 @@ var info: Dictionary
 var pen: Rect2
 var player: Node3D
 var follow: Node3D
+var pool := Vector3.ZERO  # water in its pen: middle in x and z, radius in y
 var can_stand := Callable()
 var action := ""  # what it is doing right now, or empty
 var greetings := 0
 var quiet := false  # never shows what it needs
+var sick := false  # lies down and waits for medicine
 var _body: Node3D
 var _head: Node3D
 var _tail: Node3D
@@ -79,28 +100,41 @@ func growth(now_ms: float) -> float:
 func refresh(now_ms: float, produce: String) -> void:
 	_seen_at = now_ms
 	var grown := growth(now_ms)
-	var look := "chick" if kind == "chicken" and grown < 0.5 else kind
-	_habits = HABITS["calf" if kind == "cow" and grown < 0.5 else look]
+	var look: String = YOUNG.get(kind, kind) if grown < 0.5 else kind
+	_habits = HABITS[look]
 	if look != _look:
 		_look = look
 		_build()
-	_body.scale = Vector3.ONE * (lerpf(0.8, 1.0, grown) if look == "chick" else lerpf(0.5, 1.0, grown))
+	_body.scale = Vector3.ONE * (lerpf(0.8, 1.0, grown) if look in ["chick", "duckling"] else lerpf(0.5, 1.0, grown))
 	var icon := ""
 	if grown >= 1.0 and not quiet:
 		if info["readyAt"] == null:
 			icon = "feed"
 		elif now_ms >= info["readyAt"]:
 			icon = produce
+	var was_sick := sick
+	sick = info.get("sickUntil") != null and now_ms < info["sickUntil"]
+	if sick:
+		action = ""
+		icon = "" if quiet else "sick"
+	elif was_sick:  # so happy to feel well again
+		_start(_habits["greet"])
+		call_out()
+		_show_heart()
 	_bubble.visible = not icon.is_empty()
 	if _bubble.visible:
 		_bubble.texture = load("res://art/%s.png" % icon)
-		_bubble.position.y = {"chicken": 1.75, "cow": 2.7}.get(kind, 3.1)
+		_bubble.position.y = HEIGHTS.get(kind, 2.3) + 0.8
 
 
 func _process(delta: float) -> void:
 	if _body == null:
 		return
 	_clock += delta
+	if sick:
+		_goal = position
+		_pose(delta, false)
+		return
 	_notice_player()
 	_choose_action(delta)
 	var speed := _choose_goal(delta)
@@ -197,9 +231,13 @@ func _pose(delta: float, moved: bool) -> void:
 	var tail := sin(_clock * 1.9) * 0.15
 	var wings := 0.0
 	var stride := 0.0
-	if moved:
+	var swims := pool.y > 0.0 and Vector2(position.x - pool.x, position.z - pool.z).length() < pool.y
+	if moved and swims:
+		stride = sin(_phase) * 0.8
+		head.x += sin(_phase) * 0.08
+	elif moved:
 		lift = absf(sin(_phase)) * 0.05
-		tilt.z = sin(_phase) * 0.04
+		tilt.z = sin(_phase) * (0.13 if kind == "duck" else 0.04)  # ducks waddle
 		stride = sin(_phase) * 0.5
 		head.x += sin(_phase * 2.0) * (0.12 if kind == "chicken" else 0.04)
 	elif not action.is_empty():
@@ -241,7 +279,42 @@ func _pose(delta: float, moved: bool) -> void:
 				tilt.z = sin(p * PI * 6.0) * 0.16
 			"spin":
 				tilt.y = smoothstep(0.0, 1.0, p) * TAU
-	_body.position.y = lift
+			"dabble":  # tail up, head under
+				tilt.x = ease_in_out * (0.75 if swims else 0.35)
+				head.x += ease_in_out * (0.9 + sin(t * 11.0) * 0.15)
+			"wiggle":
+				tilt.y = sin(t * 22.0) * 0.22 * ease_in_out
+			"flap":  # stands tall and beats its wings
+				tilt.x = -0.4 * ease_in_out
+				head.x += 0.25 * ease_in_out
+				wings = (1.0 + sin(t * 26.0) * 0.7) * ease_in_out
+			"rear":  # goats like to stand on two legs
+				tilt.x = -0.7 * ease_in_out
+				lift = 0.16 * ease_in_out
+				head.x += (0.5 + sin(t * 7.0) * 0.12) * ease_in_out
+			"root":  # digs with its snout
+				tilt.x = 0.1 * ease_in_out
+				head += Vector3(0.5 + absf(sin(t * 6.0)) * 0.22, sin(t * 3.0) * 0.3, 0) * ease_in_out
+				tail += sin(t * 12.0) * 0.5 * ease_in_out
+			"roll":  # on its back in the mud
+				tilt.z = ease_in_out * 2.5 + sin(t * 6.0) * 0.2 * ease_in_out
+				lift = 0.75 * ease_in_out
+				stride = sin(t * 10.0) * 0.5 * ease_in_out
+			"trot":
+				lift = absf(sin(p * PI * 5.0)) * 0.16
+				tilt.y = sin(p * TAU) * 0.6
+				stride = sin(t * 16.0) * 0.6 * ease_in_out
+				tail += sin(t * 18.0) * 0.8
+	if sick:
+		head = Vector3(0.5 + sin(_clock * 1.1) * 0.05, 0.25, 0.12)  # breathes slowly, with its head down
+		tail = 0.0
+		var joints: Array = JOINTS[LIKE.get(_look, _look)].get("legs", [])
+		if not joints.is_empty() and not swims:
+			lift = -(joints[0] as Vector3).y * 0.68 * _body.scale.y
+			stride = -1.35
+	if swims:
+		lift += sin(_clock * 2.2) * 0.02 - WATERLINE * _body.scale.y * (0.45 if _look == "duckling" else 1.0)
+	_body.position.y = lerpf(_body.position.y, lift, minf(1.0, 12.0 * delta)) if kind == "duck" or sick else lift  # into the water and out
 	_body.rotation = tilt
 	if _head:
 		_head.rotation = _head.rotation.lerp(head, minf(1.0, 16.0 * delta))
@@ -250,11 +323,11 @@ func _pose(delta: float, moved: bool) -> void:
 	for i in _wings.size():
 		_wings[i].rotation.z = wings * (1.0 if i == 0 else -1.0) * -1.0
 	for i in _legs.size():
-		_legs[i].rotation.x = lerpf(_legs[i].rotation.x, stride * (1.0 if i in [0, 3] else -1.0), minf(1.0, 14.0 * delta))
+		_legs[i].rotation.x = lerpf(_legs[i].rotation.x, stride * (1.0 if sick or i in [0, 3] else -1.0), minf(1.0, 14.0 * delta))
 
 
 func _show_heart() -> void:
-	var height: float = {"chicken": 0.95, "chick": 0.6, "cow": 2.0}.get(_look, 2.3) * maxf(_body.scale.y, 0.6)
+	var height: float = HEIGHTS.get(_look, HEIGHTS.get(kind, 2.3)) * maxf(_body.scale.y, 0.6)
 	_heart.visible = true
 	_heart.position = Vector3(0, height, 0)
 	_heart.scale = Vector3.ONE * 0.1
@@ -273,23 +346,24 @@ func _build() -> void:
 	_wings.clear()
 	_head = null
 	_tail = null
-	_body = _part(_look, Vector3.ZERO)
+	var shape: String = LIKE.get(_look, _look)
+	_body = _part(shape, Vector3.ZERO)
 	add_child(_body)
-	var joints: Dictionary = JOINTS[_look]
+	var joints: Dictionary = JOINTS[shape]
 	if joints.has("head"):
-		_head = _part(_look + "_head", joints["head"], _body)
+		_head = _part("kid_head" if _look == "kid" else shape + "_head", joints["head"], _body)
 	if joints.has("tail"):
-		_tail = _part(_look + "_tail", joints["tail"], _body)
+		_tail = _part(shape + "_tail", joints["tail"], _body)
 	if joints.has("wing"):
 		for side: float in [-1.0, 1.0]:
-			var wing := _part("chicken_wing", joints["wing"], _body)
+			var wing := _part(shape + "_wing", joints["wing"], _body)
 			if side < 0.0:
 				wing.position.x *= -1.0
 				(wing.get_child(0) as Node3D).position.x *= -1.0
 				(wing.get_child(0) as Node3D).scale.x = -1.0
 			_wings.append(wing)
 	for at: Vector3 in joints.get("legs", []):
-		var leg := _part(_look + "_leg", Vector3(0, at.y, 0), _body)
+		var leg := _part(shape + "_leg", Vector3(0, at.y, 0), _body)
 		leg.position = at
 		_legs.append(leg)
 

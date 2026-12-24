@@ -42,6 +42,8 @@ func _ready() -> void:
 	elif scenario == "animals":
 		await run_animals()
 		await run_food()
+	elif scenario == "pasture":
+		await run_pasture()
 	elif scenario == "account":
 		await run_account()
 	elif scenario == "town":
@@ -288,6 +290,143 @@ func _voices_heard() -> int:
 	return ["cluck_1", "cluck_2", "peep", "hum_1", "hum_2", "moo_1", "moo_2"].reduce(func(sum: int, s: String) -> int: return sum + game.sounds.played.get(s, 0), 0)
 
 
+## The crops and animals that came after the first ones.
+func run_pasture() -> void:
+	var screen := Rect2(0, 0, 1280, 720)
+	await call_test("coins?to=5000")
+	await game._connect_again()
+	var x := 6
+	for crop: String in game.catalog["crops"]:
+		await game.perform("buy", {"item": game.catalog["crops"][crop]["seed"], "qty": 5})
+		for row in 2:
+			await game.perform("plant", {"x": x, "y": 8 + row, "crop": crop})
+		x += 1
+	var bar: Control = game.hud._hotbar
+	var right: Control = find("Town")
+	check(bar.get_child_count() == 9 and bar.get_global_rect().position.x > 184 and bar.get_global_rect().end.x < right.get_global_rect().position.x, "nine seeds fit at the bottom")
+	for kind: String in game.catalog["trees"]:
+		await game.perform("buy", {"item": kind + "_sapling", "qty": 1})
+	await wait(0.2)
+	check(bar.get_child_count() == 13 and bar.get_global_rect().position.x > 184 and bar.get_global_rect().end.x < right.get_global_rect().position.x, "and four saplings next to them")
+	await shot("140-all-seeds")
+	for tab: String in ["crops", "crafts", "animals"]:
+		game.hud.open_market(tab)
+		await wait(0.2)
+		check(screen.encloses(game.hud._modal.get_child(0).get_child(0).get_global_rect()), "the %s market fits the screen" % tab)
+		await shot("141-market-" + tab)
+	for kind: String in ["duck", "goat", "pig"]:
+		await see("buy_" + kind)
+		await press(find("buy_" + kind))
+		await until(func() -> bool: return game.state["animals"].any(func(a: Dictionary) -> bool: return a["kind"] == kind))
+	await see("buy_10_feed")
+	await press(find("buy_10_feed"))
+	await until(func() -> bool: return game.hud.owned("feed") >= 10)
+	await shot("142-animals-bought")
+	await press(find("Close"))
+	for kind: String in Scenery.PENS:
+		check(not game.farm.path(game.farm.center(game.farm.arrival), Scenery.gate(kind)).is_empty(), "there is a way to the %s pen" % kind)
+	await skip(3_600_000)
+	await game._connect_again()
+	await wait(0.3)
+	for kind: String in ["duck", "goat", "pig"]:
+		var animal: Critter = game.herd.get_children().filter(func(c: Critter) -> bool: return c.kind == kind)[0]
+		check(animal._look == kind and is_equal_approx(animal._body.scale.x, 1.0), "the %s grew up" % kind)
+		var pen: Rect2i = Scenery.PENS[kind]
+		game.avatar.position = game.farm.center(Scenery.gate(kind)) - Vector3(1, 0, 0)
+		game.camera.snap()
+		animal.position = Vector3(pen.position.x + 1.5, 0, pen.get_center().y)
+		await until(func() -> bool: return animal.greetings > 0)
+		await wait(0.4)
+		await shot("143-" + kind)
+		await click(game.camera.unproject_position(Vector3(pen.position.x + 2, 0, pen.end.y - 1.5)))
+		await until(func() -> bool: return find("Feed") != null)
+		await press(find("Feed"))
+		await until(func() -> bool: return game.herd._catalog != null and game.state["animals"].any(func(a: Dictionary) -> bool: return a["kind"] == kind and a["readyAt"] != null))
+		await shot("144-panel-" + kind)
+		await press(find("Close"))
+	await skip(3_600_000)
+	await game._connect_again()
+	await wait(1.1)
+	for kind: String in ["duck", "goat", "pig"]:
+		game.hud.open_animals(kind)
+		await wait(0.1)
+		await press(find("Collect"))
+		var item: String = game.catalog["animals"][kind]["produce"]
+		await until(func() -> bool: return game.hud.owned(item) == 1)
+		check(true, "collected " + item)
+		await press(find("Close"))
+	var duck: Critter = game.herd.get_children().filter(func(c: Critter) -> bool: return c.kind == "duck")[0]
+	duck.follow = null
+	duck.position = Vector3(Scenery.POOL.x, 0, Scenery.POOL.z)
+	duck._goal = duck.position
+	duck._pause = 9.0
+	duck.action = ""
+	duck._next_action = 9.0
+	game.avatar.position = game.farm.center(Vector2i(32, 6))
+	await wait(0.6)
+	check(duck._body.position.y < -0.12, "ducks swim in their pool")
+	# Everyone falls ill: one gets medicine, the vet heals the others.
+	await call_test("sick")
+	await game._connect_again()
+	await wait(0.8)
+	var pig: Critter = game.herd.get_children().filter(func(c: Critter) -> bool: return c.kind == "pig")[0]
+	check(pig.sick and pig._body.position.y < -0.15 and pig._bubble.visible, "a sick pig lies down")
+	game.avatar.position = game.farm.center(Vector2i(38, 12))
+	game.camera.snap()
+	await wait(0.3)
+	await shot("147-sick")
+	game.hud.open_animals("pig")
+	await wait(0.1)
+	check((find("Heal") as Button).visible and (find("Heal") as Button).disabled, "no medicine yet")
+	await shot("148-sick-panel")
+	game.hud.open_vet()
+	await wait(0.1)
+	check(panel_fits(), "the clinic fits the screen")
+	await shot("149-vet")
+	await press(find("buy_1_medicine"))
+	await until(func() -> bool: return game.hud.owned("medicine") == 1)
+	game.hud.open_animals("pig")
+	await wait(0.1)
+	await press(find("Heal"))
+	await until(func() -> bool: return game.hud.owned("medicine") == 0)
+	await wait(0.6)
+	check(not pig.sick and pig._body.position.y > -0.1, "medicine makes it well")
+	game.hud.open_vet()
+	await wait(0.1)
+	var had := coins()
+	await press(find("VetVisit"))
+	await until(func() -> bool: return coins() == had - 2 * int(game.catalog["vet"]["visitPrice"]))
+	check(not game.state["animals"].any(game.hud.is_sick), "the vet heals everyone else")
+	await press(find("Close"))
+	var heard := game.sounds.played
+	for pair: Array in [["duck", "quack"], ["goat", "bleat"], ["pig", "oink"]]:
+		Sounds.it._animal_wait = 0.0
+		Sounds.animal(pair[0], 1.0, 3.0)
+		check(heard.get(pair[1] + "_1", 0) + heard.get(pair[1] + "_2", 0) > 0, "the %s has a voice" % pair[0])
+	for crop: String in game.catalog["crops"]:
+		var at := Vector2i(6 + game.catalog["crops"].keys().find(crop), 8)
+		await game.perform("harvest", {"x": at.x, "y": at.y})
+		check(game.hud.owned(crop) == int(game.catalog["crops"][crop]["yield"]), "harvested " + crop)
+	game.avatar.position = game.farm.center(Vector2i(10, 11))
+	game.camera.snap()
+	await wait(0.3)
+	await shot("145-ripe")
+	game.hud.open_craft()
+	await wait(0.2)
+	check(screen.encloses(game.hud._modal.get_child(0).get_child(0).get_global_rect()), "nineteen recipes fit the screen")
+	await see("Make_1_chili_sauce")
+	await press(find("Make_1_chili_sauce"))
+	await until(func() -> bool: return game.state["crafts"].size() == 1)
+	await shot("146-craft")
+
+
+## Scrolls the open list until this button shows.
+func see(id: String) -> void:
+	var scroll: ScrollContainer = game.hud._modal.find_child("Scroll", true, false)
+	scroll.ensure_control_visible(find(id))
+	await wait(0.15)
+
+
 func run_food() -> void:
 	check(find("Energy").get_global_rect().end.x < 950 and not find("Energy").get_global_rect().intersects(game.hud._name.get_global_rect()), "the energy bar has its own place")
 	await call_test("rich")
@@ -520,9 +659,17 @@ func run_town() -> void:
 	check(game.state["wardrobe"].size() == 2, "both deals are in the wardrobe")
 	game.avatar.position = game.town.center(Vector2i(15, 8))
 	game.camera.snap()
+	await wait(0.4)
+	await shot("29-vet-clinic")
+	await click(game.camera.unproject_position(game.town.center(TownScenery.VET) + Vector3(0, 1.0, 0)))
+	await until(func() -> bool: return find("VetVisit") != null)
+	check((find("VetVisit") as Button).disabled and panel_fits(), "the vet has nobody to heal")
+	await press(find("Close"))
+	game.avatar.position = game.town.center(Vector2i(38, 8))
+	game.camera.snap()
 	await wait(0.2)
-	await click(game.camera.unproject_position(Vector3(15, 1.0, 5.9)))
-	await until(func() -> bool: return game.hud._toast.text.begins_with("The Vet Clinic"))
+	await click(game.camera.unproject_position(Vector3(38, 1.0, 5.9)))
+	await until(func() -> bool: return game.hud._toast.text.begins_with("The Bank"))
 	check(true, "a closed shop says so at its door")
 
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
@@ -837,7 +984,7 @@ func run_trees() -> void:
 	scroll.scroll_vertical = 1000
 	await wait(0.2)
 	var down := scroll.scroll_vertical
-	await press(find("Make_1_mango_shake"))
+	await press(find("Make_1_melon_shake"))
 	await until(func() -> bool: return game.state["crafts"].size() == 1)
 	await wait(0.2)
 	check((find("Scroll") as ScrollContainer).scroll_vertical == down, "the list stays where it was")

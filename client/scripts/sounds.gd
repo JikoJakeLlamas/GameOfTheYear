@@ -42,7 +42,7 @@ static func animal(look: String, growth: float, distance: float) -> void:
 	# The young have higher voices.
 	var pitch := lerpf(1.6, 1.0, growth)
 	match look:
-		"cow":
+		"cow", "calf":
 			it._play(["moo_1", "moo_2"].pick_random(), volume, 0.08, pitch)
 		"llama":
 			it._play(["hum_1", "hum_2"].pick_random(), volume, 0.08, pitch)
@@ -50,6 +50,14 @@ static func animal(look: String, growth: float, distance: float) -> void:
 			it._play(["cluck_1", "cluck_2"].pick_random(), volume, 0.1)
 		"chick":
 			it._play("peep", volume - 3.0, 0.1)
+		"duckling":
+			it._play("peep", volume - 3.0, 0.1, 0.8)
+		"duck":
+			it._play(["quack_1", "quack_2"].pick_random(), volume, 0.08)
+		"goat", "kid":
+			it._play(["bleat_1", "bleat_2"].pick_random(), volume, 0.08, pitch)
+		"pig", "piglet":
+			it._play(["oink_1", "oink_2"].pick_random(), volume, 0.08, pitch)
 
 
 func _enter_tree() -> void:

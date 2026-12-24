@@ -40,7 +40,9 @@ func set_animals(animals: Array) -> void:
 			critter.player = _avatar
 			critter.quiet = _visiting
 			if _visiting or Scenery.PENS.has(critter.kind):
-				critter.pen = Rect2(Scenery.PENS[critter.kind]).grow(-1.0) if Scenery.PENS.has(critter.kind) else Rect2(3, 5.4, 14, 1.0)
+				critter.pen = Scenery.roam(critter.kind) if Scenery.PENS.has(critter.kind) else Rect2(3, 5.4, 14, 1.0)
+				if critter.kind == "duck":
+					critter.pool = Scenery.POOL
 				critter.position = Vector3(randf_range(critter.pen.position.x, critter.pen.end.x), 0, randf_range(critter.pen.position.y, critter.pen.end.y))
 			else:
 				critter.follow = _avatar

@@ -200,6 +200,58 @@ const bird_2 = make(0.95, () => 0);
 for (let i = 0; i < 7; i++) add(bird_2, sweep(0.07, [[0, 4700 - i * 130], [0.07, 3700 - i * 110]]), i * 0.115, 1 - i * 0.08);
 save('bird_2', bird_2, 0.28);
 
+// --- Animals that came later ---
+
+const seedBefore = seed;
+
+const honk = (long, from, to) =>
+  voice(long, {
+    pitch: curve([[0, from * 0.9], [long * 0.2, from], [long, to]]),
+    first: curve([[0, 700], [long * 0.3, 1150], [long, 800]]),
+    second: () => 2300,
+    loud: curve([[0, 0], [0.015, 1], [long * 0.6, 0.75], [long, 0]]),
+    breath: 0.1,
+    rough: 0.09,
+  });
+const quack_1 = make(0.75, () => 0);
+for (const [at, long, gain] of [[0, 0.21, 1], [0.27, 0.17, 0.8], [0.5, 0.15, 0.6]]) add(quack_1, honk(long, 255, 190), at, gain);
+save('quack_1', quack_1, 0.42);
+const quack_2 = make(0.5, () => 0);
+for (const [at, long, gain] of [[0, 0.13, 0.7], [0.19, 0.26, 1]]) add(quack_2, honk(long, 235, 178), at, gain);
+save('quack_2', quack_2, 0.42);
+
+const bleat = (long, from) => {
+  const cry = voice(long, {
+    pitch: (t) => curve([[0, from * 0.94], [long * 0.25, from * 1.08], [long, from * 0.88]])(t) * (1 + 0.035 * Math.sin(TAU * 8.5 * t)),
+    first: () => 780,
+    second: () => 1650,
+    loud: curve([[0, 0], [0.05, 0.9], [long * 0.7, 0.8], [long, 0]]),
+    breath: 0.06,
+    rough: 0.03,
+  });
+  return cry.map((v, i) => v * (0.66 + 0.34 * Math.sin((TAU * 8.5 * i) / RATE)));  // the shaking of a goat's voice
+};
+save('bleat_1', bleat(0.95, 330), 0.45);
+save('bleat_2', bleat(0.65, 365), 0.45);
+
+const grunt = (long, from) =>
+  voice(long, {
+    pitch: curve([[0, from], [long * 0.4, from * 1.3], [long, from * 0.8]]),
+    first: curve([[0, 380], [long * 0.5, 620], [long, 400]]),
+    second: () => 1250,
+    loud: curve([[0, 0], [0.02, 1], [long * 0.5, 0.8], [long, 0]]),
+    breath: 0.35,
+    rough: 0.22,
+  });
+const oink_1 = make(0.62, () => 0);
+for (const [at, long, gain] of [[0, 0.2, 1], [0.3, 0.26, 0.85]]) add(oink_1, grunt(long, 128), at, gain);
+save('oink_1', oink_1, 0.5);
+const oink_2 = make(0.7, () => 0);
+for (const [at, long, gain] of [[0, 0.12, 0.7], [0.19, 0.12, 0.8], [0.38, 0.28, 1]]) add(oink_2, grunt(long, 112), at, gain);
+save('oink_2', oink_2, 0.5);
+
+seed = seedBefore; // so the sounds below stay the same
+
 // --- Weather and water ---
 
 const drops = make(5, noise);

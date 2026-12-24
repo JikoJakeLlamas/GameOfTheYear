@@ -7,7 +7,7 @@ const FOLK := {
 	"Berto": "The Market buys everything you grow.",
 	"Luz": "The fountain is my favorite spot.",
 	"Isko": "Tap your llama to see how it is doing.",
-	"Mila": "Hens and cows eat first, then give eggs and milk.",
+	"Mila": "Is an animal ill? Dr. Ana at the Vet Clinic can help.",
 	"Dado": "More shops will open soon. Come back again!",
 }
 const LOOKS := {
@@ -29,6 +29,7 @@ const SKY_TALK := {
 	"storm": "What a storm! Your farm is safe, do not worry.",
 	"night": "Good evening! The lamps are so pretty.",
 }
+const VET_LOOK := {"body": "woman", "skin": "#b57a50", "hair": "#2b1d17", "style": "ponytail", "outfit": "hoodie", "shirt": "#f3ead8", "pants": "#3c5488", "shoes": "sneakers", "shoe_color": "#f3ead8", "extra": "glasses", "accent": "#2f8f5b", "lips": "#e0795a"}
 const GREET_SECONDS := 4.0
 
 var sky_talk := ""  # a key of SKY_TALK, or empty
@@ -59,6 +60,12 @@ func build(catalog: Dictionary) -> void:
 		model.set_process(false)  # they stand still
 		add_child(model)
 		_models.append(model)
+	var vet := Avatar.new()
+	vet.name = "DrAna"
+	vet.position = center(TownScenery.VET)
+	vet.rotation.y = 0.35
+	add_child(vet)
+	vet.dress(VET_LOOK)
 	for who: String in FOLK:
 		var person := Avatar.new()
 		var i := _folk.size()
@@ -105,7 +112,7 @@ func building_at(from: Vector3, direction: Vector3) -> String:
 	var best_distance := INF
 	for id: String in TownScenery.BUILDINGS:
 		var rect: Rect2i = TownScenery.BUILDINGS[id]["rect"]
-		var bounds := AABB(Vector3(rect.position.x, 0, rect.position.y), Vector3(rect.size.x, 3.4, rect.size.y))
+		var bounds := AABB(Vector3(rect.position.x, 0, rect.position.y), Vector3(rect.size.x, 3.4, rect.size.y + (1 if id == "vet" else 0)))  # with the vet herself
 		var hit: Variant = bounds.intersects_ray(from, direction)
 		if hit != null and from.distance_to(hit) < best_distance:
 			best = id

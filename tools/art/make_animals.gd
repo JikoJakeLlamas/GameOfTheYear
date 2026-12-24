@@ -11,7 +11,7 @@ const PINK := Color("#f2a9a2")
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
-	for animal: String in args[0].split(",") if args.size() else ["llama", "cow", "chicken", "chick", "duck", "mallard"]:
+	for animal: String in args[0].split(",") if args.size() else ["llama", "cow", "chicken", "chick", "duck", "duckling", "goat", "pig", "pond_duck", "mallard"]:
 		call(animal)
 	quit()
 
@@ -296,10 +296,243 @@ func chick() -> void:
 	save(kit, "chick")
 
 
-# ---------------------------------------------------------------- ducks on the pond; y = 0 is the water
+# ---------------------------------------------------------------- duck
+
+const BILL := Color("#f39a2b")
+
 
 func duck() -> void:
-	_swimmer("duck", Color("#f6f0e6"), Color("#f6f0e6"), Color("#e6ddcf"), Color("#f6f0e6"))
+	var white := Color("#f7f1e6")
+	var clay := Sculpt.new()
+	clay.cell = 0.021
+	clay.ball(Vector3(0, 0.35, -0.02), Vector3(0.44, 0.36, 0.62), fur(white), 0.08)
+	clay.ball(Vector3(0, 0.38, 0.17), Vector3(0.36, 0.36, 0.32), fur(white), 0.1)
+	clay.ball(Vector3(0, 0.27, -0.1), Vector3(0.36, 0.26, 0.4), fur(white), 0.08)
+	for i in 5:  # a broad tail that points up
+		var fan := (i - 2) * 0.3
+		clay.limb(Vector3(sin(fan) * 0.08, 0.4, -0.26), Vector3(sin(fan) * 0.17, 0.5 - absf(fan) * 0.05, -0.44), 0.05, 0.028, fur(white.darkened(0.04 if i % 2 else 0.0)), 0.03)
+	clay.limb(Vector3(0, 0.48, -0.36), Vector3(0, 0.56, -0.33), 0.024, 0.014, fur(white), 0.02)  # its curl
+	for row in 3:
+		for i in 5:
+			var turn := (i - 2 + 0.5 * (row % 2)) * 0.42
+			clay.ball(Vector3(sin(turn) * 0.18, 0.46 - row * 0.08, 0.16 + cos(turn) * (0.13 + 0.025 * row)), Vector3(0.1, 0.12, 0.06), fur(white), 0.012, Vector3(0.25, turn, 0))
+	for side: float in [-1.0, 1.0]:
+		clay.ball(Vector3(side * 0.1, 0.2, 0.0), Vector3(0.15, 0.14, 0.18), fur(white), 0.05)
+	save(clay.skin(), "duck")
+
+	clay = Sculpt.new()
+	clay.cell = 0.019
+	clay.limb(Vector3(0, 0.44, 0.2), Vector3(0, 0.7, 0.25), 0.12, 0.078, fur(white), 0.05)
+	clay.ball(Vector3(0, 0.77, 0.27), Vector3(0.23, 0.22, 0.25), fur(white), 0.05)
+	clay.ball(Vector3(0, 0.755, 0.4), Vector3(0.12, 0.075, 0.13), BILL, 0.02)
+	clay.ball(Vector3(0, 0.742, 0.47), Vector3(0.155, 0.036, 0.16), BILL, 0.02, Vector3(-0.08, 0, 0))
+	clay.ball(Vector3(0, 0.715, 0.44), Vector3(0.12, 0.028, 0.16), BILL.darkened(0.12), 0.006, Vector3(0.12, 0, 0))
+	for side: float in [-1.0, 1.0]:
+		clay.paint(Vector3(side * 0.028, 0.775, 0.45), Vector3(0.018, 0.03, 0.03), Color("#9a5a16"), 0.3)
+		clay.paint(Vector3(side * 0.1, 0.735, 0.33), Vector3(0.07, 0.06, 0.09), fur(Color("#f7b6a0")), 0.4)
+	for i in 3:
+		clay.limb(Vector3(0, 0.87, 0.24), Vector3((i - 1) * 0.03, 0.925, 0.2 - 0.02 * (i % 2)), 0.02, 0.01, fur(white), 0.015)
+	var kit := clay.skin()
+	for side: float in [-1.0, 1.0]:
+		eye(kit, Vector3(side * 0.088, 0.8, 0.335), 0.062, side)
+	# A blue ribbon with a bow.
+	var blue := Color("#3f8fd2", MeshKit.CLOTH)
+	kit.tube(Vector3(0, 0.6, 0.232), 0.106, 0.096, 0.045, blue, Vector3(0.2, 0, 0), 14)
+	for side: float in [-1.0, 1.0]:
+		kit.ball(Vector3(side * 0.055, 0.6, 0.345), Vector3(0.1, 0.075, 0.045), blue, 8)
+		kit.leaf(Vector3(0, 0.59, 0.35), Vector3(side * 0.045, -0.1, 0.02), 0.045, blue.darkened(0.08))
+	kit.ball(Vector3(0, 0.6, 0.355), Vector3.ONE * 0.045, blue.lightened(0.15), 7)
+	save(kit, "duck_head")
+
+	clay = Sculpt.new()  # the wing on the +x side
+	clay.cell = 0.019
+	clay.ball(Vector3(0.21, 0.39, 0.03), Vector3(0.1, 0.22, 0.34), fur(white), 0.03)
+	for i in 4:
+		clay.limb(Vector3(0.225, 0.43 - i * 0.035, -0.04), Vector3(0.21, 0.44 - i * 0.055, -0.31 + i * 0.035), 0.034, 0.024, fur(white.darkened(0.06 + 0.03 * (i % 2))), 0.006)
+	for i in 3:
+		clay.limb(Vector3(0.235, 0.44 - i * 0.05, 0.08), Vector3(0.245, 0.42 - i * 0.055, -0.07), 0.034, 0.03, fur(white), 0.006)
+	save(clay.skin(), "duck_wing")
+
+	clay = Sculpt.new()
+	clay.cell = 0.015
+	clay.limb(Vector3(0, 0.22, 0), Vector3(0, 0.04, 0), 0.032, 0.026, BILL, 0.02)
+	for toe: float in [-0.5, 0.0, 0.5]:
+		clay.limb(Vector3(0, 0.028, -0.01), Vector3(sin(toe) * 0.14, 0.018, cos(toe) * 0.14), 0.024, 0.016, BILL, 0.02)
+	clay.ball(Vector3(0, 0.018, 0.065), Vector3(0.13, 0.024, 0.14), BILL.darkened(0.06), 0.015)  # webbed
+	save(clay.skin(), "duck_leg")
+
+
+func duckling() -> void:
+	var yellow := Color("#ffe062")
+	var brown := Color("#b98a3e")
+	var clay := Sculpt.new()
+	clay.cell = 0.016
+	clay.lump_size = 0.06
+	clay.lump_depth = 0.007
+	clay.ball(Vector3(0, 0.18, -0.02), Vector3(0.26, 0.23, 0.34), fur(yellow), 0.04, Vector3.ZERO, true)
+	clay.ball(Vector3(0, 0.36, 0.1), Vector3(0.22, 0.21, 0.22), fur(yellow), 0.06, Vector3.ZERO, true)
+	clay.limb(Vector3(0, 0.2, 0.08), Vector3(0, 0.32, 0.09), 0.09, 0.07, fur(yellow), 0.05, true)
+	clay.ball(Vector3(0, 0.23, -0.2), Vector3(0.09, 0.08, 0.13), fur(yellow), 0.04, Vector3(0.6, 0, 0), true)
+	clay.paint(Vector3(0, 0.45, 0.04), Vector3(0.14, 0.14, 0.2), fur(brown), 0.35)
+	clay.paint(Vector3(0, 0.3, -0.12), Vector3(0.18, 0.12, 0.26), fur(brown), 0.35)
+	clay.ball(Vector3(0, 0.335, 0.23), Vector3(0.095, 0.032, 0.13), BILL, 0.012)
+	for side: float in [-1.0, 1.0]:
+		clay.ball(Vector3(side * 0.125, 0.19, -0.03), Vector3(0.05, 0.11, 0.17), fur(yellow.darkened(0.08)), 0.012, Vector3(-0.3, 0, side * 0.2))
+		clay.paint(Vector3(side * 0.085, 0.33, 0.18), Vector3(0.06, 0.05, 0.06), fur(Color("#ffa477")), 0.4)
+		clay.limb(Vector3(side * 0.06, 0.08, 0.01), Vector3(side * 0.06, 0.02, 0.01), 0.016, 0.014, BILL, 0.01)
+		clay.ball(Vector3(side * 0.06, 0.013, 0.045), Vector3(0.075, 0.02, 0.1), BILL, 0.01)
+	var kit := clay.skin()
+	for side: float in [-1.0, 1.0]:
+		eye(kit, Vector3(side * 0.075, 0.385, 0.175), 0.05, side)
+	save(kit, "duckling")
+
+
+# ---------------------------------------------------------------- goat
+
+const TAN := Color("#c08a55")
+const MILKY := Color("#f5ecdd")
+
+
+func goat() -> void:
+	var clay := Sculpt.new()
+	clay.cell = 0.034
+	clay.lump_size = 0.1
+	clay.lump_depth = 0.01
+	clay.ball(Vector3(0, 0.72, -0.06), Vector3(0.56, 0.54, 1.0), fur(MILKY), 0.09, Vector3.ZERO, true)
+	clay.ball(Vector3(0, 0.75, 0.26), Vector3(0.48, 0.52, 0.42), fur(MILKY), 0.12, Vector3.ZERO, true)
+	clay.ball(Vector3(0, 0.76, -0.36), Vector3(0.52, 0.5, 0.42), fur(MILKY), 0.12, Vector3.ZERO, true)
+	clay.ball(Vector3(0, 0.47, -0.28), Vector3(0.24, 0.18, 0.26), fur(PINK), 0.05)
+	for side: float in [-1.0, 1.0]:
+		clay.ball(Vector3(side * 0.16, 0.56, 0.28), Vector3(0.2, 0.36, 0.26), fur(MILKY), 0.09, Vector3.ZERO, true)
+		clay.ball(Vector3(side * 0.17, 0.58, -0.34), Vector3(0.24, 0.4, 0.32), fur(MILKY), 0.09, Vector3.ZERO, true)
+	# A brown saddle and a brown patch in front.
+	clay.paint(Vector3(0, 0.98, -0.14), Vector3(0.66, 0.5, 0.66), fur(TAN), 0.08, 0.14)
+	clay.paint(Vector3(0.2, 0.66, 0.36), Vector3(0.3, 0.36, 0.26), fur(TAN), 0.08, 0.14)
+	clay.paint(Vector3(-0.24, 0.62, -0.44), Vector3(0.24, 0.32, 0.26), fur(TAN), 0.08, 0.14)
+	save(clay.skin(), "goat")
+	_goat_head(false)
+	_goat_head(true)
+
+	clay = Sculpt.new()
+	clay.cell = 0.024
+	clay.limb(Vector3(0, 0.86, -0.52), Vector3(0, 0.98, -0.66), 0.06, 0.05, fur(TAN), 0.03)
+	clay.limb(Vector3(0, 0.98, -0.66), Vector3(0, 1.06, -0.65), 0.05, 0.018, fur(MILKY), 0.03)
+	save(clay.skin(), "goat_tail")
+
+	leg("goat_leg", Vector3.ZERO, func(foot: Sculpt, _at: Vector3) -> void:
+		foot.cell = 0.024
+		foot.limb(Vector3(0, 0.5, 0), Vector3(0, 0.28, 0.01), 0.105, 0.07, fur(MILKY), 0.04)
+		foot.ball(Vector3(0, 0.27, 0.012), Vector3(0.135, 0.13, 0.135), fur(MILKY), 0.03)
+		foot.limb(Vector3(0, 0.27, 0.01), Vector3(0, 0.1, 0), 0.056, 0.054, fur(TAN.darkened(0.12)), 0.03)
+		foot.ball(Vector3(0, 0.045, 0.02), Vector3(0.14, 0.11, 0.17), fur(HOOF), 0.01)
+		foot.paint(Vector3(0, 0.04, 0.11), Vector3(0.018, 0.2, 0.1), fur(Color("#15100e")), 0.3))
+
+
+## Kids have no beard, and only buds for horns.
+func _goat_head(young: bool) -> void:
+	var clay := Sculpt.new()
+	clay.cell = 0.024
+	clay.limb(Vector3(0, 0.82, 0.3), Vector3(0, 1.12, 0.5), 0.185, 0.125, fur(MILKY), 0.05)
+	clay.ball(Vector3(0, 1.22, 0.55), Vector3(0.32, 0.32, 0.36), fur(TAN), 0.06)
+	clay.ball(Vector3(0, 1.16, 0.7), Vector3(0.23, 0.22, 0.3), fur(MILKY), 0.08)
+	clay.ball(Vector3(0, 1.12, 0.8), Vector3(0.21, 0.17, 0.17), fur(MILKY), 0.05)
+	clay.paint(Vector3(0, 1.3, 0.72), Vector3(0.12, 0.34, 0.4), fur(MILKY), 0.12)  # blaze
+	for side: float in [-1.0, 1.0]:
+		clay.limb(Vector3(side * 0.14, 1.25, 0.49), Vector3(side * 0.27, 1.21, 0.49), 0.042, 0.06, fur(TAN), 0.03)
+		clay.limb(Vector3(side * 0.27, 1.21, 0.49), Vector3(side * 0.36, 1.11, 0.53), 0.058, 0.026, fur(TAN), 0.03)
+		clay.paint(Vector3(side * 0.29, 1.19, 0.56), Vector3(0.2, 0.12, 0.08), fur(Color("#f0b2a2")), 0.25)
+		clay.paint(Vector3(side * 0.042, 1.155, 0.885), Vector3(0.05, 0.035, 0.08), fur(Color("#7a4a42")), 0.2)
+		clay.paint(Vector3(side * 0.115, 1.11, 0.74), Vector3(0.1, 0.08, 0.12), fur(Color("#f6bfae")), 0.4)
+		clay.paint(Vector3(side * 0.05, 1.085, 0.87), Vector3(0.09, 0.018, 0.16), fur(Color("#8a5a4e")), 0.4, 0.0, Vector3(0, 0, side * 0.35))
+		if young:
+			clay.ball(Vector3(side * 0.075, 1.38, 0.5), Vector3(0.06, 0.08, 0.06), Color("#a9967c"), 0.015)
+		else:
+			# Horns that sweep back, with ridges.
+			var last := Vector3(side * 0.07, 1.35, 0.52)
+			for i in 6:
+				var next := last + Vector3(side * 0.016, 0.062 - i * 0.014, -0.03 - i * 0.01)
+				clay.limb(last, next, 0.05 - i * 0.005, 0.042 - i * 0.005, Color("#b7a488").darkened(0.12 * (i % 2)), 0.004)
+				last = next
+	clay.paint(Vector3(0, 1.15, 0.89), Vector3(0.1, 0.06, 0.08), fur(Color("#e8a598")), 0.3)
+	if not young:
+		clay.limb(Vector3(0, 1.05, 0.79), Vector3(0, 0.93, 0.78), 0.05, 0.03, fur(MILKY), 0.02)
+		clay.limb(Vector3(0, 0.93, 0.78), Vector3(0, 0.86, 0.75), 0.03, 0.01, fur(MILKY), 0.02)
+	for i in 3:  # a tuft
+		clay.ball(Vector3((i - 1) * 0.04, 1.385, 0.57), Vector3(0.06, 0.08, 0.12), fur(TAN.lightened(0.06)), 0.02, Vector3(0.5, 0, (i - 1) * -0.3))
+	var kit := clay.skin()
+	for side: float in [-1.0, 1.0]:
+		eye(kit, Vector3(side * 0.128, 1.25, 0.665), 0.092, side)
+	var green := Color("#3f9a5c", MeshKit.CLOTH)
+	kit.tube(Vector3(0, 0.98, 0.4), 0.182, 0.17, 0.065, green, Vector3(0.6, 0, 0), 16)
+	kit.ring(Vector3(0, 0.985, 0.404), 0.18, 0.009, Color("#f0c14b"), Vector3(0.6, 0, 0), 16)
+	kit.tube(Vector3(0, 0.82, 0.56), 0.058, 0.03, 0.085, Color("#eab93c"), Vector3.ZERO, 10)
+	kit.ball(Vector3(0, 0.775, 0.56), Vector3.ONE * 0.038, Color("#8f6417"), 6)
+	save(kit, "kid_head" if young else "goat_head")
+
+
+# ---------------------------------------------------------------- pig
+
+func pig() -> void:
+	var pink := Color("#f4b6a9")
+	var rose := Color("#e98f86")
+	var spot := Color("#7d5a52")
+	var clay := Sculpt.new()
+	clay.cell = 0.036
+	clay.ball(Vector3(0, 0.56, -0.08), Vector3(0.78, 0.74, 1.14), fur(pink), 0.1)
+	clay.ball(Vector3(0, 0.6, 0.26), Vector3(0.66, 0.68, 0.5), fur(pink), 0.14)
+	clay.ball(Vector3(0, 0.6, -0.42), Vector3(0.68, 0.64, 0.5), fur(pink), 0.14)
+	clay.ball(Vector3(0, 0.36, -0.05), Vector3(0.56, 0.34, 0.8), fur(pink.lightened(0.12)), 0.08)
+	for side: float in [-1.0, 1.0]:
+		clay.ball(Vector3(side * 0.22, 0.4, 0.3), Vector3(0.26, 0.36, 0.3), fur(pink), 0.09)
+		clay.ball(Vector3(side * 0.23, 0.42, -0.4), Vector3(0.3, 0.42, 0.38), fur(pink), 0.09)
+	for patch: Array in [[Vector3(0.3, 0.78, -0.3), Vector3(0.4, 0.4, 0.42)], [Vector3(-0.34, 0.7, 0.08), Vector3(0.24, 0.32, 0.32)], [Vector3(-0.16, 0.86, -0.5), Vector3(0.22, 0.2, 0.2)]]:
+		clay.paint(patch[0], patch[1], fur(spot), 0.07, 0.14)
+	save(clay.skin(), "pig")
+
+	clay = Sculpt.new()
+	clay.cell = 0.026
+	clay.ball(Vector3(0, 0.68, 0.5), Vector3(0.56, 0.56, 0.5), fur(pink), 0.08)
+	clay.ball(Vector3(0, 0.6, 0.62), Vector3(0.48, 0.38, 0.38), fur(pink), 0.08)  # cheeks
+	clay.limb(Vector3(0, 0.63, 0.7), Vector3(0, 0.625, 0.86), 0.135, 0.128, fur(rose), 0.03, false, true)
+	for side: float in [-1.0, 1.0]:
+		clay.limb(Vector3(side * 0.17, 0.89, 0.46), Vector3(side * 0.25, 0.98, 0.54), 0.085, 0.07, fur(pink), 0.03)
+		clay.limb(Vector3(side * 0.25, 0.98, 0.54), Vector3(side * 0.27, 0.87, 0.67), 0.068, 0.022, fur(pink), 0.02)  # folded over
+		clay.paint(Vector3(side * 0.25, 0.95, 0.63), Vector3(0.13, 0.18, 0.12), fur(rose), 0.3)
+		clay.paint(Vector3(side * 0.045, 0.635, 0.87), Vector3(0.045, 0.075, 0.1), fur(Color("#8c4742")), 0.2)
+		clay.paint(Vector3(side * 0.2, 0.6, 0.72), Vector3(0.14, 0.11, 0.18), fur(rose), 0.45)
+		clay.paint(Vector3(side * 0.085, 0.49, 0.78), Vector3(0.13, 0.022, 0.22), fur(Color("#a85a54")), 0.35, 0.0, Vector3(0, 0, side * 0.4))
+	clay.paint(Vector3(0.2, 0.8, 0.62), Vector3(0.2, 0.2, 0.24), fur(spot), 0.1, 0.08)
+	for i in 3:
+		clay.limb(Vector3(0, 0.93, 0.5), Vector3((i - 1) * 0.045, 1.02, 0.54 + 0.02 * (i % 2)), 0.024, 0.01, fur(spot), 0.02)
+	var kit := clay.skin()
+	for side: float in [-1.0, 1.0]:
+		kit.ball(Vector3(side * 0.138, 0.755, 0.708), Vector3(0.095, 0.108, 0.05), Color("#f6ece2"), 9)
+		eye(kit, Vector3(side * 0.136, 0.75, 0.72), 0.095, side)
+	# A checkered neckerchief.
+	var red := Color("#c8362f", MeshKit.PLAID)
+	kit.leaf(Vector3(0, 0.42, 0.55), Vector3(0, -0.13, 0.03), 0.3, red)
+	save(kit, "pig_head")
+
+	clay = Sculpt.new()
+	clay.cell = 0.017
+	var last := Vector3(0, 0.7, -0.62)
+	for i in 14:  # a curl
+		var turn := i * 0.62
+		var next := Vector3(sin(turn) * 0.055, 0.72 + (1.0 - cos(turn)) * 0.05, -0.66 - i * 0.011)
+		clay.limb(last, next, 0.032 - i * 0.0012, 0.031 - i * 0.0012, fur(rose), 0.01)
+		last = next
+	save(clay.skin(), "pig_tail")
+
+	leg("pig_leg", Vector3.ZERO, func(foot: Sculpt, _at: Vector3) -> void:
+		foot.limb(Vector3(0, 0.36, 0), Vector3(0, 0.12, 0.01), 0.125, 0.09, fur(pink), 0.04)
+		foot.ball(Vector3(0, 0.05, 0.025), Vector3(0.19, 0.13, 0.22), fur(spot), 0.02)
+		foot.paint(Vector3(0, 0.04, 0.13), Vector3(0.024, 0.2, 0.12), fur(Color("#3a2622")), 0.3))
+
+
+# ---------------------------------------------------------------- ducks on the pond; y = 0 is the water
+
+func pond_duck() -> void:
+	_swimmer("pond_duck", Color("#f6f0e6"), Color("#f6f0e6"), Color("#e6ddcf"), Color("#f6f0e6"))
 
 
 func mallard() -> void:

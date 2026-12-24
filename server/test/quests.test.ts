@@ -80,13 +80,13 @@ test('daily quests stay the same all day, pay once, and change at midnight in th
   game.db.prepare('UPDATE players SET coins = 5000').run();
   // An animal bought today changes nothing before tomorrow.
   act('buy_animal', { kind: 'chicken' });
-  act('buy_animal', { kind: 'cow' });
+  for (const kind of ['cow', 'duck', 'goat', 'pig']) act('buy_animal', { kind });
   act('buy', { item: 'mango_sapling', qty: 1 });
   act('plant_tree', { x: 5, y: 15, kind: 'mango' });
   assert.deepEqual(game.state(id).quests.daily!.map((q) => q.id), first.map((q) => q.id));
 
   const seen = new Set<string>();
-  for (let day = 0; day < 40; day++) {
+  for (let day = 0; day < 60; day++) {
     for (const { id: questId } of game.state(id).quests.daily!) {
       seen.add(questId);
       const quest = catalog.quests.daily.find((q) => q.id === questId)!;

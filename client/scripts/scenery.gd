@@ -2,7 +2,7 @@ class_name Scenery
 extends Landscape
 ## Everything around the plantable field: ground, buildings, fence and plants. Decoration only.
 
-const YARD := Rect2i(-9, -7, 47, 33)
+const YARD := Rect2i(-9, -7, 59, 33)
 const FIRST_ROWS := 20  # of the field. Everything south of it moves when the land grows.
 const SALE := Vector2i(14, 23)
 ## Solid scenery, all outside the plantable field.
@@ -14,9 +14,13 @@ const SOLID := {
 	"sunflowers": Rect2i(34, 12, 3, 2), "lavender": Rect2i(34, 15, 3, 2), "tulips": Rect2i(34, 18, 3, 2),
 }
 ## Homes of penned animals. Players tend them from the gate on the west side.
-const PENS := {"chicken": Rect2i(23, 7, 8, 5), "cow": Rect2i(23, 13, 10, 7)}
-const TREES: Array[Vector2i] = [Vector2i(0, -5), Vector2i(12, -5), Vector2i(18, -5), Vector2i(2, 23), Vector2i(-6, 22), Vector2i(37, 8), Vector2i(37, 21), Vector2i(27, 22)]
-const BLOSSOMS: Array[Vector2i] = [Vector2i(9, -4), Vector2i(-3, 21), Vector2i(17, 23)]
+const PENS := {
+	"chicken": Rect2i(23, 7, 8, 5), "cow": Rect2i(23, 13, 10, 7),
+	"duck": Rect2i(41, -3, 8, 7), "goat": Rect2i(41, 5, 8, 7), "pig": Rect2i(41, 13, 8, 7),
+}
+const POOL := Vector3(45.3, 1.55, 1.3)  # the ducks' own water: middle in x and z, radius in y
+const TREES: Array[Vector2i] = [Vector2i(40, 23), Vector2i(48, 24), Vector2i(40, -6), Vector2i(0, -5), Vector2i(12, -5), Vector2i(18, -5), Vector2i(2, 23), Vector2i(-6, 22), Vector2i(37, 8), Vector2i(37, 21), Vector2i(27, 22)]
+const BLOSSOMS: Array[Vector2i] = [Vector2i(44, 23), Vector2i(9, -4), Vector2i(-3, 21), Vector2i(17, 23)]
 
 var _rotor: Node3D
 var _wheel: Node3D
@@ -88,6 +92,12 @@ static func gate(kind: String) -> Vector2i:
 	return Vector2i(pen.position.x - 1, pen.position.y + pen.size.y / 2)
 
 
+## Where penned animals wander, away from the fence and what stands at the back.
+static func roam(kind: String) -> Rect2:
+	var room := Rect2(PENS[kind]).grow(-1.0)
+	return room.grow_side(SIDE_TOP, -1.4) if PENS[kind].position.x > 40 else room
+
+
 func _process(delta: float) -> void:
 	_rotor.rotate_z(delta * wind_speed)
 	_wheel.rotate_x(delta * 0.6)
@@ -99,9 +109,10 @@ func _farm_ground(house: Rect2i) -> void:
 		[Vector2(10, 34 + _more), Vector2(10, 21.6 + _more)], [Vector2(-1.6, 21.4 + _more), Vector2(21.6, 21.4 + _more)],
 		[Vector2(-1.4, 21.4 + _more), Vector2(-1.4, 5.8)], [Vector2(21.6, 21.4 + _more), Vector2(21.6, 5.0)],
 		[Vector2(-1.4, 5.8), Vector2(21.6, 5.4)], [door, door + Vector2(0, 1)],
-		[Vector2(21.6, 5.0), Vector2(26, 4.8)], [Vector2(-40, 30 + _more), Vector2(60, 30 + _more)],
+		[Vector2(21.6, 5.0), Vector2(26, 4.8)], [Vector2(-40, 30 + _more), Vector2(80, 30 + _more)],
+		[Vector2(26, 4.8), Vector2(31, 6.3)], [Vector2(31, 6.3), Vector2(39.6, 6.3)], [Vector2(39.6, 0.2), Vector2(39.6, 16.6)],
 	]
-	_ground(Rect2(-40, -32, 108, 72 + _more), 0.5, paths)
+	_ground(Rect2(-40, -32, 120, 72 + _more), 0.5, paths)
 	var kit := MeshKit.new()
 	# Stepping stones from the door.
 	for i in 6:
@@ -472,7 +483,7 @@ func _pond() -> void:
 			kit.tube(root + Vector3(0, tall / 2.0, 0), 0.015, 0.015, tall, Color("#6b8f3c"), Vector3.ZERO, 5)
 			kit.capsule(root + Vector3(0, tall, 0), 0.05, 0.26, Color("#7a4a26"), Vector3.ZERO, 6)
 	# A pair of ducks.
-	for duck: Array in [["mallard", Vector3(-0.7, 0.05, 0.7)], ["duck", Vector3(-1.4, 0.05, 0.2)]]:
+	for duck: Array in [["mallard", Vector3(-0.7, 0.05, 0.7)], ["pond_duck", Vector3(-1.4, 0.05, 0.2)]]:
 		var model := MeshKit.sculpted(duck[0])
 		model.position = c + duck[1]
 		model.rotation.y = PI / 2.0
@@ -634,7 +645,7 @@ func _fence() -> void:
 	for run in runs:
 		_rail(kit, run[0], run[1], 0.8)
 	_arch(kit, Vector3(10, 0, b.y), "Town")
-	for at: Vector3 in [Vector3(-2.4, 0, 6.8), Vector3(20.6, 0, 6.8), Vector3(-2.4, 0, 20 + _more), Vector3(22.6, 0, 20 + _more)]:
+	for at: Vector3 in [Vector3(-2.4, 0, 6.8), Vector3(20.6, 0, 6.8), Vector3(-2.4, 0, 20 + _more), Vector3(22.6, 0, 20 + _more), Vector3(38.3, 0, 5.0), Vector3(40.3, 0, 12.5)]:
 		_lamp(kit, at)
 	if _more >= 10:
 		for x: float in [-2.4, 22.6]:
@@ -647,8 +658,8 @@ func _pens() -> void:
 	for kind: String in PENS:
 		var pen := Rect2(PENS[kind])
 		var entry := gate(kind).y + 0.5
-		if kind == "chicken":
-			kit.box(Vector3(pen.get_center().x, 0.012, pen.get_center().y), Vector3(pen.size.x, 0.03, pen.size.y), Color("#a87e4e", MeshKit.SCUFFED))
+		if kind in ["chicken", "pig"]:
+			kit.box(Vector3(pen.get_center().x, 0.012, pen.get_center().y), Vector3(pen.size.x, 0.03, pen.size.y), Color("#a87e4e" if kind == "chicken" else "#9a7048", MeshKit.SCUFFED))
 		var runs: Array[PackedVector2Array] = [
 			[pen.position, Vector2(pen.end.x, pen.position.y)], [Vector2(pen.end.x, pen.position.y), pen.end],
 			[Vector2(pen.position.x, pen.end.y), pen.end], [pen.position, Vector2(pen.position.x, entry - 0.8)],
@@ -677,7 +688,7 @@ func _pens() -> void:
 		for i in 26:
 			var at := Vector3(_random.randf_range(pen.position.x + 0.5, pen.end.x - 0.5), 0.03, _random.randf_range(pen.position.y + 0.5, pen.end.y - 0.5))
 			var turn := _random.randf() * TAU
-			kit.leaf(at, Vector3(cos(turn) * 0.24, 0.03, sin(turn) * 0.24), 0.06, Color("#e6c566") if kind == "chicken" else Color("#a5d05c"))
+			kit.leaf(at, Vector3(cos(turn) * 0.24, 0.03, sin(turn) * 0.24), 0.06, Color("#e6c566") if kind in ["chicken", "pig"] else Color("#a5d05c"))
 	# Coop, at the back of the chicken pen.
 	var coop := Vector3(PENS["chicken"].end.x - 1.5, 0, PENS["chicken"].position.y + 1.1)
 	kit.box(coop + Vector3(0, 0.85, 0), Vector3(1.9, 1.1, 1.3), WOOD.lightened(0.08))
@@ -695,7 +706,104 @@ func _pens() -> void:
 	kit.box(coop + Vector3(0, 0.75, 0.66), Vector3(0.5, 0.65, 0.04), DARK_WOOD)
 	kit.box(coop + Vector3(0, 0.22, 1.0), Vector3(0.42, 0.05, 0.85), WOOD, Vector3(0.5, 0, 0))
 	kit.roof(coop + Vector3(0, 1.4, 0), 2.1, 0.8, 1.7, ROOF, WOOD)
+	_duck_home(kit)
+	_goat_home(kit)
+	_pig_home(kit)
 	add_child(kit.node())
+
+
+## A little blue-roofed house by the ducks' own pool.
+func _duck_home(kit: MeshKit) -> void:
+	_pool(Vector3(POOL.x, 0.05, POOL.z), Vector2(POOL.y + 0.25, POOL.y + 0.25) * 2.0)
+	for i in 22:
+		var turn := TAU * i / 22.0
+		var at := Vector3(POOL.x + cos(turn) * (POOL.y + 0.32), 0.05, POOL.z + sin(turn) * (POOL.y + 0.32))
+		kit.ball(at, Vector3(0.46, 0.24, 0.36) * (0.85 + 0.3 * fposmod(i * 0.618, 1.0)), STONE.darkened(0.07 * (i % 3)), 8, Vector3(0, -turn, 0))
+		if i % 5 == 0:
+			for k in 4:
+				kit.leaf(at + Vector3(0.1 * k - 0.15, 0, 0.1), Vector3(0.06 * (k - 1.5), 0.42 + 0.08 * (k % 2), 0.05), 0.07, Color("#5c9a3c") if k % 2 else Color("#74b04a"))
+	for i in 3:
+		var pad := Vector3(POOL.x + [0.95, -1.0, 0.75][i], 0.08, POOL.z + [-0.7, 0.55, 0.9][i])
+		kit.tube(pad, 0.2, 0.2, 0.015, Color("#4f9a42"), Vector3.ZERO, 10)
+		if i < 2:
+			for k in 7:
+				kit.leaf(pad + Vector3(0, 0.01, 0), Vector3(cos(k * 0.9) * 0.12, 0.09, sin(k * 0.9) * 0.12), 0.08, Color("#f7a8c8") if i else Color("#fff4f7"))
+			kit.ball(pad + Vector3(0, 0.05, 0), Vector3.ONE * 0.07, Color("#ffd23c"), 6)
+	var home := Vector3(PENS["duck"].end.x - 1.4, 0, PENS["duck"].position.y + 0.95)
+	kit.box(home + Vector3(0, 0.62, 0), Vector3(1.6, 0.9, 1.15), Color("#f3ead8", MeshKit.WOODEN))
+	for i in 4:
+		kit.box(home + Vector3(0, 0.3 + i * 0.21, 0.58), Vector3(1.62, 0.18, 0.04), Color("#f3ead8", MeshKit.WOODEN).darkened(0.06 * (i % 2)))
+	for x: float in [-0.76, 0.76]:
+		kit.box(home + Vector3(x, 0.6, 0.6), Vector3(0.1, 0.94, 0.08), Color("#3f7fae", MeshKit.WOODEN))
+		kit.box(home + Vector3(x, 0.1, 0.4), Vector3(0.14, 0.24, 0.14), DARK_WOOD)
+	kit.tube(home + Vector3(0, 0.6, 0.6), 0.27, 0.27, 0.05, Color("#4a2f1c"), Vector3(PI / 2.0, 0, 0), 18)
+	kit.box(home + Vector3(0, 0.38, 0.6), Vector3(0.54, 0.44, 0.05), Color("#4a2f1c"))
+	kit.box(home + Vector3(0, 0.12, 0.95), Vector3(0.5, 0.05, 0.75), WOOD, Vector3(0.3, 0, 0))
+	for i in 4:
+		kit.box(home + Vector3(0, 0.07 + i * 0.055, 1.2 - i * 0.17), Vector3(0.5, 0.04, 0.05), WOOD.lightened(0.25), Vector3(0.3, 0, 0))
+	kit.roof(home + Vector3(0, 1.05, 0), 1.8, 0.72, 1.5, Color("#3f7fae"), Color("#f3ead8", MeshKit.WOODEN))
+	_flower_box(kit, home + Vector3(-0.52, 0.42, 0.72), 0.42)
+	_flower_box(kit, home + Vector3(0.52, 0.42, 0.72), 0.42)
+
+
+## An open shelter with a hay rack, and logs to climb.
+func _goat_home(kit: MeshKit) -> void:
+	var at := Vector3(PENS["goat"].end.x - 1.9, 0, PENS["goat"].position.y + 1.05)
+	for x: float in [-1.35, 1.35]:
+		for z: float in [-0.7, 0.75]:
+			kit.box(at + Vector3(x, 0.8, z), Vector3(0.16, 1.6 if z < 0.0 else 1.75, 0.16), DARK_WOOD)
+	for i in 7:
+		kit.box(at + Vector3(0, 0.18 + i * 0.2, -0.72), Vector3(2.7, 0.18, 0.07), WOOD.darkened(0.06 * (i % 3)))
+	for side: float in [-1.35, 1.35]:
+		for i in 3:
+			kit.box(at + Vector3(side, 0.25 + i * 0.24, 0), Vector3(0.07, 0.18, 1.45), WOOD.lightened(0.05 * (i % 2)))
+	kit.box(at + Vector3(0, 0.03, 0), Vector3(2.7, 0.06, 1.5), Color("#d8b45c", MeshKit.BARK))
+	kit.roof(at + Vector3(0, 1.62, 0), 1.75, 0.62, 3.1, Color("#4f8a4a"), WOOD, PI / 2.0)
+	for x in 7:  # hay rack
+		kit.box(at + Vector3(-0.75 + x * 0.25, 0.62, -0.42), Vector3(0.05, 0.6, 0.05), DARK_WOOD, Vector3(0.35, 0, 0))
+	kit.box(at + Vector3(0, 0.72, -0.52), Vector3(1.5, 0.4, 0.22), Color("#e0b647", MeshKit.BARK))
+	for i in 24:
+		kit.leaf(at + Vector3(-0.72 + i * 0.063, 0.86, -0.5 + 0.06 * (i % 3)), Vector3(0.08 * (i % 3 - 1), 0.15, 0.08 * (i % 2)), 0.05, Color("#f0cd66").darkened(0.08 * (i % 2)))
+	var logs := Vector3(PENS["goat"].position.x + 1.7, 0, PENS["goat"].position.y + 1.1)
+	for log: Array in [[-0.5, 0.42, 0.34], [0.12, 0.72, 0.36], [0.72, 0.28, 0.32]]:
+		var spot := logs + Vector3(log[0], 0, 0.12 * sin(log[0] * 9.0))
+		kit.tube(spot + Vector3(0, log[1] / 2.0, 0), log[2] + 0.03, log[2], log[1], Color(DARK_WOOD.lightened(0.08), MeshKit.BARK), Vector3.ZERO, 14)
+		kit.tube(spot + Vector3(0, log[1] + 0.005, 0), log[2] - 0.03, log[2] - 0.03, 0.02, Color("#dcb582"), Vector3.ZERO, 14)
+		for ring: float in [0.35, 0.65]:
+			kit.ring(spot + Vector3(0, log[1] + 0.012, 0), log[2] * ring, 0.008, Color("#b48650"), Vector3.ZERO, 12)
+
+
+## A stone sty with a round door, and a puddle of mud.
+func _pig_home(kit: MeshKit) -> void:
+	var at := Vector3(PENS["pig"].end.x - 1.6, 0, PENS["pig"].position.y + 1.0)
+	kit.box(at + Vector3(0, 0.5, 0), Vector3(2.2, 1.0, 1.3), STONE.darkened(0.1))
+	for row in 4:
+		for i in 6:
+			var x := -0.92 + i * 0.37 + (0.09 if row % 2 else -0.05)
+			if absf(x) > 0.42 or row == 3:
+				kit.box(at + Vector3(x, 0.13 + row * 0.25, 0.66), Vector3(0.34, 0.22, 0.1), STONE.darkened(0.13 * fposmod(row * 0.37 + i * 0.618, 1.0)))
+	kit.box(at + Vector3(0, 0.35, 0.67), Vector3(0.72, 0.7, 0.05), Color("#3d2a1e"))
+	for i in 7:
+		var turn := PI * i / 6.0
+		kit.box(at + Vector3(cos(turn) * 0.45, 0.62 + sin(turn) * 0.25, 0.7), Vector3(0.2, 0.17, 0.12), STONE.lightened(0.12), Vector3(0, 0, turn + PI / 2.0))
+	kit.roof(at + Vector3(0, 1.0, 0), 1.6, 0.6, 2.5, Color("#a5623c"), WOOD, PI / 2.0)
+	var mud := Vector3(PENS["pig"].position.x + 3.7, 0, PENS["pig"].end.y - 2.7)
+	for blob: Array in [[0.0, 0.0, 2.9, 1.9], [0.9, 0.35, 1.7, 1.3], [-0.95, -0.3, 1.6, 1.2]]:
+		kit.ball(mud + Vector3(blob[0], 0.02, blob[1]), Vector3(blob[2], 0.07, blob[3]), Color("#6b4529"), 20)
+	for blob: Array in [[0.1, 0.05, 1.7, 1.0], [0.95, 0.4, 0.8, 0.5]]:
+		kit.ball(mud + Vector3(blob[0], 0.05, blob[1]), Vector3(blob[2], 0.035, blob[3]), Color("#855a38"), 18)
+	for i in 9:
+		var turn := i * 0.7
+		kit.ball(mud + Vector3(cos(turn) * 1.55, 0.03, sin(turn) * 1.02), Vector3(0.3, 0.12, 0.22), Color("#5c3a22"), 7)
+	# A crate of apples and a rubbing post.
+	var crate := Vector3(PENS["pig"].position.x + 1.3, 0, PENS["pig"].position.y + 0.9)
+	kit.box(crate + Vector3(0, 0.22, 0), Vector3(0.9, 0.42, 0.62), DARK_WOOD)
+	for y: float in [0.12, 0.33]:
+		kit.box(crate + Vector3(0, y, 0.32), Vector3(0.94, 0.15, 0.05), WOOD.lightened(0.12))
+	for i in 10:
+		var apple := crate + Vector3(-0.33 + (i % 5) * 0.165, 0.45 + 0.05 * (i % 2), -0.13 + (i / 5) * 0.26)
+		kit.ball(apple, Vector3.ONE * 0.18, Color("#d8322a") if i % 3 else Color("#9cc63e"), 8)
+		kit.leaf(apple + Vector3(0, 0.08, 0), Vector3(0.05, 0.05, 0.02), 0.04, Color("#4d8f35"))
 
 
 func _plants(house: Rect2i) -> void:
@@ -708,8 +816,8 @@ func _plants(house: Rect2i) -> void:
 	for tile: Vector2i in planted[0]:
 		greens.append(Vector3(tile.x + 0.5, 0, tile.y + 0.5))
 	# Woods outside the fence, leaving the road clear.
-	for i in 1050 + _more * 18:
-		var at := Vector2(_random.randf_range(-22, 51), _random.randf_range(-20, 38 + _more))
+	for i in 1220 + _more * 21:
+		var at := Vector2(_random.randf_range(-22, 63), _random.randf_range(-20, 38 + _more))
 		if yard.grow(1.6).has_point(at) or (at.x > -19.0 and at.x < -10.5 and at.y < 22.0) or absf(at.y - 30.0 - _more) < 2.4 or (absf(at.x - 10.0) < 3.0 and at.y > 20.0):
 			continue
 		var spot := Vector3(at.x, 0, at.y)
@@ -720,7 +828,7 @@ func _plants(house: Rect2i) -> void:
 				break
 		if free:
 			(pines if _random.randf() < 0.25 else greens).append(spot)
-	for i in 32:
+	for i in 40:
 		bushes.append(Vector3(yard.position.x + 0.8 + i * 1.45, 0, yard.position.y + 0.7))
 	for i in 78 + _more * 2:
 		var side := i % 3
@@ -762,17 +870,17 @@ func _plants(house: Rect2i) -> void:
 	_stands_at(pines, 1.3)
 	_stands_at(bushes, 1.0)
 	var low: Array = [[], [], [], []]
-	var covered: Array = SOLID.values() + [PENS["chicken"], house]
-	for i in 1100 + _more * 30:
-		var spot := Vector3(_random.randf_range(-8.5, 37.5), 0, _random.randf_range(-6.5, 25.5 + _more))
-		var on_path := absf(spot.z - 5.6) < 1.2 or absf(spot.z - 21.4 - _more) < 1.2 or absf(spot.x + 1.4) < 1.2 or absf(spot.x - 21.6) < 1.2
+	var covered: Array = SOLID.values() + [PENS["chicken"], PENS["pig"], house, Rect2i(43, -1, 5, 5), Rect2i(41, -3, 8, 2), Rect2i(41, 5, 8, 2)]
+	for i in 1380 + _more * 38:
+		var spot := Vector3(_random.randf_range(-8.5, 49.5), 0, _random.randf_range(-6.5, 25.5 + _more))
+		var on_path := absf(spot.z - 5.6) < 1.2 or absf(spot.z - 21.4 - _more) < 1.2 or absf(spot.x + 1.4) < 1.2 or absf(spot.x - 21.6) < 1.2 or (absf(spot.x - 39.6) < 1.2 and spot.z < 17.5) or (absf(spot.z - 6.3) < 1.0 and spot.x > 26.0 and spot.x < 40.0)
 		var tile := Vector2i(floori(spot.x), floori(spot.z))
 		if on_path or covered.any(func(rect: Rect2i) -> bool: return rect.has_point(tile)):
 			continue
 		var in_field := Rect2(0, 0, 20, FIRST_ROWS + _more).has_point(Vector2(spot.x, spot.z))
 		low[3 if in_field and i % 18 in [1, 2] else mini(3, i % 18)].append(spot)
 	_low_plants(low)
-	var places: Array[Vector3] = [Vector3(1, 0, 6), Vector3(7, 0, 6), Vector3(-5, 0, 11), Vector3(-5, 0, 14), Vector3(-7, 0, 19), Vector3(11, 0, 0), Vector3(20, 0, 2), Vector3(28, 0, 16), Vector3(35, 0, 9)]
+	var places: Array[Vector3] = [Vector3(1, 0, 6), Vector3(7, 0, 6), Vector3(-5, 0, 11), Vector3(-5, 0, 14), Vector3(-7, 0, 19), Vector3(11, 0, 0), Vector3(20, 0, 2), Vector3(28, 0, 16), Vector3(35, 0, 9), Vector3(42, 0, 10), Vector3(44, 0, 21)]
 	for z in range(23, 25 + _more, 5):
 		places.append_array([Vector3(5, 0, z), Vector3(18, 0, z), Vector3(-5, 0, z), Vector3(28, 0, z)])
 	_flutter(places)

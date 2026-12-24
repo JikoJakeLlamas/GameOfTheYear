@@ -98,14 +98,14 @@ static func _shades(center: Vector3, color: Color, height: float) -> Array:
 
 
 ## `detail` is the number of sides. Keep it low for things drawn many times.
-func ball(center: Vector3, size: Vector3, color: Color, detail := 12) -> MeshKit:
+func ball(center: Vector3, size: Vector3, color: Color, detail := 12, rotation := Vector3.ZERO) -> MeshKit:
 	return _put(_shape(["ball", detail], func() -> PrimitiveMesh:
 		var mesh := SphereMesh.new()
 		mesh.radius = 0.5
 		mesh.height = 1.0
 		mesh.radial_segments = detail
 		mesh.rings = maxi(2, detail / 2)
-		return mesh), center, color, Vector3.ZERO, size)
+		return mesh), center, color, rotation, size)
 
 
 func tube(center: Vector3, bottom: float, top: float, height: float, color: Color, rotation := Vector3.ZERO, sides := 0) -> MeshKit:

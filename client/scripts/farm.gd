@@ -33,7 +33,7 @@ func build(catalog: Dictionary, first_land := 1) -> void:
 	house = _rect(catalog["farm"]["house"])
 	market = _rect(catalog["farm"]["market"])
 	title = "My Farm"
-	waters = [Vector3(-5, 0, 16)]
+	waters = [Vector3(-5, 0, 16), Vector3(Scenery.POOL.x, 0, Scenery.POOL.z)]
 	_land_tiers = catalog["land"]
 	set_land(first_land)
 	for kind: String in catalog["decor"]:
@@ -109,6 +109,7 @@ func map_patches() -> Array:
 	var patches := [
 		[Rect2(-1.8, 5, 23.8, 1.2), sand], [Rect2(-1.8, rows + 0.8, 23.8, 1.2), sand], [Rect2(-2, 5, 1.2, rows - 3), sand],
 		[Rect2(21, 5, 1.2, rows - 3), sand], [Rect2(9.4, rows + 2, 1.2, 12), sand],
+		[Rect2(22, 5.6, 18.2, 1.2), sand], [Rect2(39, 0, 1.2, 17), sand],
 		[Rect2(house), Scenery.ROOF], [Rect2(market), Color("#f1b13c")],
 	]
 	for name_of: String in Scenery.SOLID:
@@ -116,6 +117,7 @@ func map_patches() -> Array:
 		patches.append([Rect2(Scenery.SOLID[name_of]), color])
 	for kind: String in Scenery.PENS:
 		patches.append([Rect2(Scenery.PENS[kind]), Color("#b98d57")])
+	patches.append([Rect2(Scenery.POOL.x - 1.4, Scenery.POOL.z - 1.4, 2.8, 2.8), Color("#48acc6")])
 	for p: Dictionary in plantings:
 		patches.append([Rect2(p["x"], p["y"], 1, 1), Color("#7b4b2a")])
 	for tile: Vector2i in trees:

@@ -36,6 +36,8 @@ const GREEN := Color("#4f9a3c")
 const BLUE := Color("#3778b5")
 const BROWN := Color("#7a5a3c")
 const RED := Color("#a03a2e")
+const MARKET_ROOM := 376.0  # how tall a list in the market can be
+const HOTBAR_ROOM := 830.0  # between the joystick and the round buttons
 
 var clock := Callable()  # returns server time in ms
 var build_tool := ""  # what a tap builds, "remove", or empty when not building
@@ -597,9 +599,9 @@ func open_market(tab := "crops") -> void:
 		grid.columns = 2
 		grid.add_theme_constant_override("h_separation", 24)
 		grid.add_theme_constant_override("v_separation", 10)
-		box.add_child(grid)
 		for item: String in _catalog["craft"]["recipes"]:
 			_sell_row(grid, item, _catalog["items"][item]["name"])
+		_scrolled(box, grid, "Market_crafts", MARKET_ROOM)
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
@@ -622,8 +624,12 @@ func ask_dig_up(tile: Vector2i, kind: String) -> void:
 	box.add_child(_button("Back", "Leave it", close_modal, GREEN))
 
 
-func _animal_rows(box: VBoxContainer) -> void:
+func _animal_rows(panel: VBoxContainer) -> void:
+	var box := _list()
 	var coins := int(_state["coins"])
+	var price := int(_catalog["items"]["feed"]["buyPrice"])
+	var feed := _row(box, "feed", "Animal feed\nFor all animals")
+	_trade_buttons(feed, "Feed: %d coins\nYou have %d" % [price, owned("feed")], "buy", "feed", [["1", 1], ["10", 10]], coins / price)
 	for kind: String in _catalog["animals"]:
 		var animal: Dictionary = _catalog["animals"][kind]
 		var row := _row(box, kind, "%s\n%d of %d" % [animal["name"], _animals(kind).size(), animal["max"]])
@@ -638,15 +644,19 @@ func _animal_rows(box: VBoxContainer) -> void:
 			row.add_child(gift)
 		var produce: String = animal["produce"]
 		_sell_buttons(row, produce)
-	var price := int(_catalog["items"]["feed"]["buyPrice"])
-	var feed := _row(box, "feed", "Animal feed\nFor all animals")
-	_trade_buttons(feed, "Feed: %d coins\nYou have %d" % [price, owned("feed")], "buy", "feed", [["1", 1], ["10", 10]], coins / price)
+	_scrolled(panel, box, "Market_animals", MARKET_ROOM)
+
+
+func _list() -> VBoxContainer:
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 14)
+	return list
 
 
 func _sell_buttons(row: HBoxContainer, produce: String) -> void:
 	var stock := owned(produce)
 	var item: Dictionary = _catalog["items"][produce]
-	_trade_buttons(row, "%s: %d coins\nYou have %d" % [item["name"], item["sellPrice"], stock], "sell", produce, [["1", 1], ["all", clampi(stock, 1, 999)]], stock)
+	_trade_buttons(row, "%s: %d coins\nYou have %d" % [item["name"], item["sellPrice"], stock], "sell", produce, [["1", 1], ["all", clampi(stock, 1, 999)]], stock, 186)
 
 
 func _buy_animal_button(kind: String, width: int) -> Button:
@@ -709,9 +719,15 @@ func open_animals(kind: String) -> void:
 	if animal.has("buyPrice"):
 		buttons.add_child(_buy_animal_button(kind, 150))
 	box.add_child(buttons)
+	var heal := _button("Heal", "", func() -> void: action_requested.emit("heal", {"kind": kind}), BLUE)
+	box.add_child(heal)
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 	_update_modal = func() -> void:
 		var count := _count(kind)
+		var medicine := owned(_catalog["vet"]["medicine"])
+		heal.visible = count["sick"] > 0
+		heal.disabled = medicine == 0
+		heal.text = "Give medicine (you have %d)" % medicine if medicine > 0 else "No medicine. The Vet Clinic in town has some."
 		var produce: String = _catalog["items"][animal["produce"]]["name"].to_lower()
 		var lines := PackedStringArray()
 		if not pet.is_empty():
@@ -721,6 +737,8 @@ func open_animals(kind: String) -> void:
 			lines.append("No %s yet. Buy a baby for %d coins." % [animal["plural"].to_lower(), animal["buyPrice"]])
 		if count["growing"] > 0:
 			lines.append("%sGrown up in %s" % ["%d growing. " % count["growing"] if pet.is_empty() else "", duration(count["next_grown"])])
+		if count["sick"] > 0:
+			lines.append("%s ill. Better by itself in %s." % ["%d feels" % count["sick"] if count["sick"] == 1 else "%d feel" % count["sick"], duration(count["next_well"])])
 		if count["hungry"] > 0:
 			lines.append("%d hungry. You have %d feed." % [count["hungry"], owned("feed")])
 		if count["busy"] > 0:
@@ -737,9 +755,12 @@ func open_animals(kind: String) -> void:
 
 func _count(kind: String) -> Dictionary:
 	var now: float = clock.call()
-	var count := {"growing": 0, "hungry": 0, "busy": 0, "ready": 0, "next_grown": INF, "next_ready": INF}
+	var count := {"growing": 0, "hungry": 0, "busy": 0, "ready": 0, "sick": 0, "next_grown": INF, "next_ready": INF, "next_well": INF}
 	for a: Dictionary in _animals(kind):
-		if now < a["grownAt"]:
+		if is_sick(a):
+			count["sick"] += 1
+			count["next_well"] = minf(count["next_well"], a["sickUntil"] - now)
+		elif now < a["grownAt"]:
 			count["growing"] += 1
 			count["next_grown"] = minf(count["next_grown"], a["grownAt"] - now)
 		elif a["readyAt"] == null:
@@ -750,6 +771,10 @@ func _count(kind: String) -> Dictionary:
 		else:
 			count["ready"] += 1
 	return count
+
+
+func is_sick(a: Dictionary) -> bool:
+	return a.get("sickUntil") != null and clock.call() < a["sickUntil"]
 
 
 func _stage(a: Dictionary) -> String:
@@ -766,15 +791,17 @@ func duration(ms: float) -> String:
 	return "%d:%02d" % [seconds / 60, seconds % 60]
 
 
-func _crop_rows(box: VBoxContainer) -> void:
+func _crop_rows(panel: VBoxContainer) -> void:
+	var box := _list()
 	for crop: String in _catalog["crops"]:
 		var seed_item: String = _catalog["crops"][crop]["seed"]
 		var produce: String = _catalog["crops"][crop]["produce"]
 		var minutes := int(_catalog["crops"][crop]["growSeconds"]) / 60
-		var row := _row(box, crop, "%s\nGrows in %d min" % [_catalog["crops"][crop]["name"], minutes])
+		var row := _row(box, crop, "%s\nGrows in %s" % [_catalog["crops"][crop]["name"], "%d min" % minutes if minutes < 60 else "%d h" % (minutes / 60)])
 		var price := int(_catalog["items"][seed_item]["buyPrice"])
 		_trade_buttons(row, "Seed: %d coins\nYou have %d" % [price, owned(seed_item)], "buy", seed_item, [["1", 1], ["5", 5]], int(_state["coins"]) / price)
 		_sell_buttons(row, produce)
+	_scrolled(panel, box, "Market_crops", MARKET_ROOM)
 
 
 func is_building() -> bool:
@@ -1152,6 +1179,41 @@ func show_fishing(line_is_out: bool) -> void:
 		toast("Wait... Tap when the float dips!", 1.6)
 
 
+func open_vet() -> void:
+	var box := _open_panel("Vet Clinic")
+	_redraw_modal = open_vet
+	var each := int(_catalog["vet"]["visitPrice"])
+	var patients: Array = _state["animals"].filter(is_sick)
+	var hello := _card(box)
+	hello.add_child(_picture("sick" if patients.size() > 0 else "medicine", 84))
+	var words := _label("", 20)
+	words.custom_minimum_size.x = 560
+	words.text = "Dr. Ana: All your animals are healthy. Good job!" if patients.is_empty() else "Dr. Ana: Poor little ones! Shall I look after them?"
+	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hello.add_child(words)
+	if not patients.is_empty():
+		var beds := HFlowContainer.new()
+		beds.add_theme_constant_override("h_separation", 12)
+		beds.add_theme_constant_override("v_separation", 10)
+		beds.custom_minimum_size.x = 660
+		for kind: String in _catalog["animals"]:
+			var ill := patients.filter(func(a: Dictionary) -> bool: return a["kind"] == kind).size()
+			if ill == 0:
+				continue
+			var bed := _card(beds)
+			bed.add_child(_picture(kind, 56))
+			bed.add_child(_label("%s\n%d ill" % [_catalog["animals"][kind]["name" if ill == 1 else "plural"], ill], 18))
+		box.add_child(beds)
+	var visit := _button("VetVisit", "Heal all for %d coins" % (each * patients.size()) if patients.size() > 0 else "Nobody is ill", func() -> void: action_requested.emit("vet_visit", {}), GREEN)
+	visit.disabled = patients.is_empty() or int(_state["coins"]) < each * patients.size()
+	box.add_child(visit)
+	var medicine: String = _catalog["vet"]["medicine"]
+	var price := int(_catalog["items"][medicine]["buyPrice"])
+	_trade_buttons(_row(box, medicine, "Animal medicine\nHeals one animal at home", 230), "%d coins\nYou have %d" % [price, owned(medicine)], "buy", medicine, [["1", 1], ["5", 5]], int(_state["coins"]) / price, 120)
+	box.add_child(_label("An animal that feels ill gives nothing until it is well.\nIt also gets better by itself after %d hours." % _catalog["vet"]["restHours"], 18))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
 func open_fishing_shop() -> void:
 	var box := _open_panel("Fishing Shop")
 	_redraw_modal = open_fishing_shop
@@ -1370,6 +1432,7 @@ func _trade_buttons(row: HBoxContainer, text: String, action: String, item: Stri
 
 
 # --- Always-visible parts ---
+
 
 func _build_profile() -> void:
 	var row := HBoxContainer.new()
@@ -1686,6 +1749,14 @@ func _draw_hotbar() -> void:
 			_draw_hotbar.call_deferred())
 		_hotbar.add_child(tile)
 	_draw_saplings()
+	# Between the joystick and the buttons. A bag full of kinds gets smaller tiles.
+	var count := _hotbar.get_child_count()
+	var most := (HOTBAR_ROOM + 8.0) / count - 8.0
+	if most < 84.0:
+		for tile: Button in _hotbar.get_children():
+			tile.custom_minimum_size = Vector2(most, 84)
+			(tile.get_child(0) as Control).position.x = (most - 60.0) / 2.0
+			(tile.get_child(1) as Control).offset_right = -5
 
 
 ## Saplings join the seeds while the player has any.

@@ -54,6 +54,12 @@ export class Quests {
     return day * DAY - catalog.quests.dayOffsetHours * 3_600_000;
   }
 
+  /** Whether this player is past the lessons for newcomers. */
+  guideDone(playerId: number) {
+    const rows = this.rows(playerId, GUIDE);
+    return catalog.quests.guide.every((q) => rows.get(q.id)?.done);
+  }
+
   private rows(playerId: number, day: number) {
     const rows = this.db.prepare('SELECT quest, amount, done FROM quest_progress WHERE player_id = ? AND day = ?').all(playerId, day);
     return new Map(rows.map((r) => [String(r.quest), { amount: Number(r.amount), done: r.done === 1 }]));

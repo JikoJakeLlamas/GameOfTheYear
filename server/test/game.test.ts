@@ -388,6 +388,87 @@ test('more land gives room to the south, one step at a time', () => {
   }
 });
 
+test('every crop and animal earns something, and waiting longer earns more each time', () => {
+  const { items, crops, animals } = catalog;
+  const gains = Object.values(crops).map((c) => ({ seconds: c.growSeconds, gain: items[c.produce].sellPrice! * c.yield - items[c.seed].buyPrice! }));
+  const keep = Object.values(animals).filter((a) => a.buyPrice).map((a) => ({ seconds: a.produceSeconds, gain: items[a.produce].sellPrice! - items.feed.buyPrice! * a.feed }));
+  for (const list of [gains, keep]) {
+    list.sort((a, b) => a.seconds - b.seconds);
+    list.forEach((one, i) => assert.ok(one.gain > (list[i - 1]?.gain ?? 0), JSON.stringify(one)));
+  }
+});
+
+test('new crops and animals: rice, duck, goat and pig', () => {
+  const { act, game, id, clock } = setup();
+  game.db.exec('UPDATE players SET coins = 2000');
+  act('buy', { item: 'rice_seed', qty: 1 });
+  act('plant', { x: 3, y: 8, crop: 'rice' });
+  assert.throws(() => act('harvest', { x: 3, y: 8 }), code('not_ready'));
+  act('buy', { item: 'feed', qty: 10 });
+  for (const kind of ['duck', 'goat', 'pig']) act('buy_animal', { kind });
+  clock.t += 3_600_000;
+  assert.equal(act('harvest', { x: 3, y: 8 }).state.inventory.rice, 6);
+  for (const kind of ['duck', 'goat', 'pig']) act('feed', { kind });
+  assert.equal(game.state(id).inventory.feed, undefined);
+  clock.t += 3_600_000;
+  for (const [kind, item] of [['duck', 'duck_egg'], ['goat', 'goat_milk'], ['pig', 'truffle']]) assert.equal(act('collect', { kind }).state.inventory[item!], 1);
+  assert.equal(act('sell', { item: 'truffle', qty: 1 }).result.coins, 64);
+});
+
+test('sick animals: never for newcomers or the llama, one at a time, and three ways to get well', () => {
+  const { act, game, id, clock } = setup();
+  const HOUR = 3_600_000;
+  game.random = () => 0;
+  game.db.exec('UPDATE players SET coins = 5000');
+  act('buy', { item: 'feed', qty: 200 });
+  for (const kind of ['chicken', 'chicken', 'cow']) act('buy_animal', { kind });
+  const round = (kind: string) => {
+    clock.t += HOUR;
+    act('feed', { kind });
+    clock.t += HOUR;
+    return act('collect', { kind });
+  };
+  const sick = () => game.state(id).animals.filter((a) => a.sickUntil !== null).map((a) => a.kind);
+  round('chicken');
+  assert.deepEqual(sick(), [], 'newcomers are left in peace');
+  const done = game.db.prepare('INSERT INTO quest_progress (player_id, day, quest, amount, done) VALUES (?, 0, ?, 1, 1) ON CONFLICT DO UPDATE SET done = 1');
+  for (const quest of catalog.quests.guide) done.run(id, quest.id);
+  assert.throws(() => act('heal', { kind: 'chicken' }), code('nobody_sick'));
+  assert.throws(() => act('vet_visit', {}), code('nobody_sick'));
+
+  const first = round('chicken');
+  assert.deepEqual([first.result.qty, first.result.sick, sick()], [2, true, ['chicken']], 'what it gave is not lost, and only one falls ill');
+  act('feed', { kind: 'cow' });
+  assert.equal(act('feed', { kind: 'chicken' }).result.fed, 1, 'the healthy one still eats');
+  assert.throws(() => act('feed', { kind: 'chicken' }), code('too_sick_to_eat'));
+  clock.t += HOUR;
+  assert.equal(act('collect', { kind: 'cow' }).result.sick, false, 'not so soon after the last one');
+  assert.throws(() => act('heal', { kind: 'chicken' }), code('not_enough_items'));
+  act('buy', { item: 'medicine', qty: 1 });
+  assert.throws(() => act('heal', { kind: 'cow' }), code('nobody_sick'));
+  const healed = act('heal', { kind: 'chicken' });
+  assert.deepEqual([sick(), healed.state.inventory.medicine], [[], undefined]);
+
+  act('collect', { kind: 'chicken' });
+  assert.equal(round('cow').result.sick, true);
+  const before = game.state(id).coins;
+  assert.equal(act('vet_visit', {}).state.coins, before - catalog.vet.visitPrice);
+  assert.deepEqual(sick(), []);
+
+  assert.equal(round('cow').result.sick, true);
+  clock.t += catalog.vet.restHours * HOUR - 1;
+  assert.deepEqual(sick(), ['cow']);
+  clock.t += 1;
+  assert.deepEqual(sick(), [], 'it gets well by itself');
+  clock.t += 72 * HOUR;
+  act('feed', { kind: 'llama' });
+  clock.t += 4 * HOUR;
+  assert.equal(act('collect', { kind: 'llama' }).result.sick, false);
+  round('cow');
+  game.deletePlayer(id);
+  assert.equal(game.db.prepare('SELECT count(*) AS n FROM sick_animals').get()!.n, 0);
+});
+
 test('everything made is worth more than what goes in', () => {
   for (const [item, { needs }] of Object.entries(catalog.craft.recipes)) {
     const cost = Object.entries(needs).reduce((sum, [need, qty]) => sum + catalog.items[need].sellPrice! * qty!, 0);

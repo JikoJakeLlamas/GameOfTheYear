@@ -44,6 +44,8 @@ export type Catalog = {
   items: Record<string, Item>;
   crops: Record<string, Crop>;
   animals: Record<string, Animal>;
+  /** After giving something, an animal may feel ill: at most one every gapHours. It gets well with medicine, at the clinic, or by itself after restHours. */
+  vet: { medicine: string; visitPrice: number; chance: number; gapHours: number; restHours: number };
   /** How deep the field is, farm.size tiles wide, for each step of land a player buys. */
   land: { rows: number; price: number; trees: number }[];
   trees: Record<string, Tree>;
@@ -148,6 +150,13 @@ CREATE TABLE IF NOT EXISTS animals (
   ready_at INTEGER -- NULL while hungry
 ) STRICT;
 CREATE INDEX IF NOT EXISTS animals_by_player ON animals (player_id, kind);
+CREATE TABLE IF NOT EXISTS sick_animals (
+  animal_id INTEGER PRIMARY KEY, -- the last time each animal was ill
+  player_id INTEGER NOT NULL REFERENCES players(id),
+  since INTEGER NOT NULL,
+  until INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS sick_by_player ON sick_animals (player_id);
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   player_id INTEGER NOT NULL REFERENCES players(id),
@@ -331,7 +340,7 @@ export class Game {
   deletePlayer(id: number) {
     this.transaction(() => {
       for (const erase of this.beforeDelete) erase(id);
-      for (const table of ['trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'animals', 'inventory'])
+      for (const table of ['trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
       this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
@@ -378,8 +387,11 @@ export class Game {
       .all(playerId)
       .map((r) => ({ ...r }));
     const animals = this.db
-      .prepare('SELECT id, kind, name, born_at AS bornAt, grown_at AS grownAt, ready_at AS readyAt FROM animals WHERE player_id = ? ORDER BY id')
-      .all(playerId)
+      .prepare(
+        `SELECT id, kind, name, born_at AS bornAt, grown_at AS grownAt, ready_at AS readyAt, until AS sickUntil
+         FROM animals LEFT JOIN sick_animals ON animal_id = id AND until > ? WHERE animals.player_id = ? ORDER BY id`,
+      )
+      .all(this.now(), playerId)
       .map((r) => ({ ...r }));
     const account: Record<string, string> = {};
     for (const r of this.db.prepare('SELECT provider, label FROM identities WHERE player_id = ?').all(playerId))
@@ -505,10 +517,12 @@ export class Game {
     feed: (id, p) => {
       const { kind, animal } = this.animal(p);
       const now = this.now();
+      const sick = this.sickAnimals(id);
       const hungry = this.db
         .prepare('SELECT id FROM animals WHERE player_id = ? AND kind = ? AND ready_at IS NULL AND grown_at <= ? ORDER BY id')
-        .all(id, kind, now);
-      if (hungry.length === 0) throw new GameError(409, 'nobody_hungry');
+        .all(id, kind, now)
+        .filter((row) => !sick.some((s) => s.id === row.id));
+      if (hungry.length === 0) throw new GameError(409, sick.some((s) => s.kind === kind) ? 'too_sick_to_eat' : 'nobody_hungry');
       const stock = this.db.prepare('SELECT qty FROM inventory WHERE player_id = ? AND item = ?').get(id, FEED);
       const fed = Math.min(hungry.length, Math.floor(Number(stock?.qty ?? 0) / animal.feed));
       if (fed === 0) throw new GameError(409, 'not_enough_feed');
@@ -520,13 +534,36 @@ export class Game {
 
     collect: (id, p) => {
       const { kind, animal } = this.animal(p);
-      const { changes } = this.db
-        .prepare('UPDATE animals SET ready_at = NULL WHERE player_id = ? AND kind = ? AND ready_at <= ?')
-        .run(id, kind, this.now());
-      const qty = Number(changes);
+      const gave = this.db
+        .prepare('UPDATE animals SET ready_at = NULL WHERE player_id = ? AND kind = ? AND ready_at <= ? RETURNING id')
+        .all(id, kind, this.now())
+        .map((row) => Number(row.id));
+      const qty = gave.length;
       if (qty === 0) throw new GameError(409, 'nothing_to_collect');
       this.addItem(id, animal.produce, qty);
-      return { item: animal.produce, qty };
+      const sick = !animal.gift && this.maySicken(id) ? gave.find(() => this.random() < catalog.vet.chance) : undefined;
+      if (sick !== undefined) this.sicken(id, sick);
+      return { item: animal.produce, qty, sick: sick !== undefined };
+    },
+
+    /** One dose for one animal of this kind. */
+    heal: (id, p) => {
+      const { kind } = this.animal(p);
+      const patient = this.sickAnimals(id).find((s) => s.kind === kind);
+      if (!patient) throw new GameError(409, 'nobody_sick');
+      this.takeItem(id, catalog.vet.medicine, 1);
+      this.cure(patient.id);
+      return { kind, healed: 1 };
+    },
+
+    /** The vet looks after every sick animal at once. */
+    vet_visit: (id) => {
+      const patients = this.sickAnimals(id);
+      if (patients.length === 0) throw new GameError(409, 'nobody_sick');
+      const cost = patients.length * catalog.vet.visitPrice;
+      this.pay(id, cost);
+      for (const patient of patients) this.cure(patient.id);
+      return { healed: patients.length, coins: -cost };
     },
 
     rename: (id, p) => {
@@ -770,6 +807,29 @@ export class Game {
     const { kind } = p;
     if (typeof kind !== 'string' || !Object.hasOwn(catalog.animals, kind)) throw new GameError(400, 'unknown_animal');
     return { kind, animal: catalog.animals[kind] };
+  }
+
+  private sickAnimals(id: number) {
+    return this.db
+      .prepare('SELECT id, kind FROM animals JOIN sick_animals ON animal_id = id WHERE animals.player_id = ? AND until > ? ORDER BY id')
+      .all(id, this.now())
+      .map((row) => ({ id: Number(row.id), kind: String(row.kind) }));
+  }
+
+  /** Newcomers are left in peace, and so is anyone whose animal was ill not long ago. */
+  private maySicken(id: number) {
+    const { last } = this.db.prepare('SELECT max(since) AS last FROM sick_animals WHERE player_id = ?').get(id)!;
+    return (last === null || this.now() - Number(last) >= catalog.vet.gapHours * 3_600_000) && this.quests.guideDone(id);
+  }
+
+  sicken(playerId: number, animalId: number) {
+    this.db
+      .prepare('INSERT INTO sick_animals (animal_id, player_id, since, until) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET since = excluded.since, until = excluded.until')
+      .run(animalId, playerId, this.now(), this.now() + catalog.vet.restHours * 3_600_000);
+  }
+
+  private cure(animalId: number) {
+    this.db.prepare('UPDATE sick_animals SET until = ? WHERE animal_id = ?').run(this.now(), animalId);
   }
 
   private countAnimals(id: number, kind: string) {

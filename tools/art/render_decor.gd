@@ -1,10 +1,12 @@
 extends SceneTree
 ## Renders the decorations the things players make and the weather into client/art, so icons always match the game.
-## Run from the project root: godot --path client -s ../tools/art/render_decor.gd -- <project root>
+## Run from the project root: godot --path client -s ../tools/art/render_decor.gd -- <project root> [names, separated by commas]
 
 func _initialize() -> void:
 	var view := SubViewport.new()
 	view.size = Vector2i(128, 128)
+	view.msaa_3d = Viewport.MSAA_4X
+	RenderingServer.set_default_clear_color(Color.TRANSPARENT)
 	view.transparent_bg = true
 	view.own_world_3d = true
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -30,8 +32,13 @@ func _initialize() -> void:
 	var orchard: Array[String] = []
 	for kind: String in ["calamansi", "banana", "coconut", "mango"]:
 		orchard.append_array([kind + "_tree", kind + "_sapling"])
-	for kind: String in models.PARTS + crafts.PARTS + orchard + ["remove"]:
-		if kind == "rail":
+	var args := OS.get_cmdline_user_args()
+	var only := args[1].split(",") if args.size() > 1 else PackedStringArray()
+	for kind: String in models.PARTS + crafts.PARTS + orchard + ["remove"] + PORTRAITS.keys():
+		if kind == "rail" or not (only.is_empty() or kind in only):
+			continue
+		if PORTRAITS.has(kind):
+			await _portrait(view, lens, kind)
 			continue
 		var holder := Node3D.new()
 		view.add_child(holder)
@@ -60,9 +67,65 @@ func _initialize() -> void:
 				bounds = bounds.merge(model.mesh.get_aabb())
 		lens.size = bounds.size.length() * 0.86
 		lens.position = bounds.get_center() + lens.basis.z * 5.0
+		view.size = Vector2i(384, 384) if kind in crafts.FULL else Vector2i(128, 128)
 		for i in 3:
 			await process_frame
 		await RenderingServer.frame_post_draw
-		view.get_texture().get_image().save_png("%s/client/art/%s.png" % [OS.get_cmdline_user_args()[0], kind])
+		var picture := view.get_texture().get_image()
+		if kind in crafts.FULL:
+			picture = _fill(picture)
+		picture.save_png("%s/client/art/%s.png" % [OS.get_cmdline_user_args()[0], kind])
+		view.size = Vector2i(128, 128)
 		holder.free()
 	quit()
+
+
+## Cuts off the empty edges.
+func _fill(picture: Image) -> Image:
+	picture.convert(Image.FORMAT_RGBA8)
+	var used := picture.get_region(picture.get_used_rect())
+	var by := 120.0 / maxi(used.get_width(), used.get_height())
+	used.resize(roundi(used.get_width() * by), roundi(used.get_height() * by), Image.INTERPOLATE_LANCZOS)
+	var full := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	full.blit_rect(used, Rect2i(Vector2i.ZERO, used.get_size()), (Vector2i(128, 128) - used.get_size()) / 2)
+	return full
+
+
+## An animal's head and shoulders in a round frame, like the pictures of the llama, the hen and the cow.
+## animal: [middle of the face, how much to show, color behind it, turn]
+const PORTRAITS := {
+	"duck": [Vector3(0.0, 0.68, 0.24), 0.62, Color("#5b9fc4"), 0.55],
+	"goat": [Vector3(0.0, 1.2, 0.56), 0.92, Color("#6f8f4a"), 0.55],
+	"pig": [Vector3(0.0, 0.7, 0.55), 0.92, Color("#a8743f"), 0.5],
+}
+
+
+func _portrait(view: SubViewport, lens: Camera3D, kind: String) -> void:
+	var spec: Array = PORTRAITS[kind]
+	var holder := Node3D.new()
+	view.add_child(holder)
+	for part: String in ["", "_head"] + (["_wing"] if kind == "duck" else []):
+		var model := MeshInstance3D.new()
+		model.mesh = load("res://art/animals/%s%s.res" % [kind, part])
+		model.material_override = load("res://scripts/mesh_kit.gd").material()
+		holder.add_child(model)
+	holder.rotation.y = spec[3]
+	var before := lens.rotation.x
+	lens.rotation.x = -0.12
+	lens.size = spec[1]
+	lens.position = holder.basis * spec[0] + lens.basis.z * 5.0
+	for i in 3:
+		await process_frame
+	await RenderingServer.frame_post_draw
+	var picture := view.get_texture().get_image()
+	picture.convert(Image.FORMAT_RGBA8)
+	for y in 128:
+		for x in 128:
+			var from_middle := Vector2(x - 63.5, y - 63.5)
+			var behind := (spec[2] as Color).lightened(0.25 * (1.0 - y / 128.0)).darkened(0.35 * from_middle.length() / 64.0)
+			var color := behind.blend(picture.get_pixel(x, y))
+			color.a = clampf(63.5 - from_middle.length(), 0.0, 1.0)
+			picture.set_pixel(x, y, color)
+	picture.save_png("%s/client/art/%s.png" % [OS.get_cmdline_user_args()[0], kind])
+	lens.rotation.x = before
+	holder.free()

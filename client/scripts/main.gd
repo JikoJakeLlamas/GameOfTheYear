@@ -6,7 +6,7 @@ const PING_SECONDS := 60.0
 const DRAG_LIMIT := 18.0
 const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
-	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop",
+	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
 	"paint_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
@@ -18,6 +18,8 @@ const MESSAGES := {
 	"not_enough_coins": "Not enough coins.",
 	"not_enough_feed": "Not enough animal feed. Buy more at the market.",
 	"nobody_hungry": "Nobody is hungry right now.",
+	"too_sick_to_eat": "It feels too ill to eat. Give it medicine first.",
+	"nobody_sick": "Everyone is healthy!",
 	"not_hungry": "You are full of energy already!",
 	"early": "Too soon! Wait until the float dips.",
 	"late": "Too slow! It got away.",
@@ -533,6 +535,12 @@ func perform(action: String, params: Dictionary) -> bool:
 	match action:
 		"harvest", "collect", "pick":
 			news = ("+%d %s" % [result["qty"], catalog["items"][result["item"]]["name"]])
+			if result.get("sick", false):
+				news += "\nOh no, your %s does not feel well." % catalog["animals"][params["kind"]]["name"].to_lower()
+		"heal":
+			news = "All better! Thank you."
+		"vet_visit":
+			news = "The vet healed %d. All better!" % result["healed"]
 		"craft":
 			news = "Making %d %s." % [result["qty"], catalog["items"][result["item"]]["name"]]
 		"take_crafts":
@@ -763,6 +771,8 @@ func _enter_building(id: String) -> void:
 		hud.open_fishing_shop()
 	elif id == "fashion":
 		hud.open_look(true)
+	elif id == "vet":
+		hud.open_vet()
 	elif catalog["energy"]["menus"].has(id):
 		hud.open_menu(id)
 	else:
