@@ -26,6 +26,7 @@ signal visit_chosen(id: int)
 signal friend_chosen(id: int)
 signal social_pressed
 signal outside_pressed
+signal trick_pressed(id: int, trick: String)
 signal ride_pressed(kind: Variant)  # a kind of vehicle, or null to get off
 signal inside_pressed
 signal furniture_picked(kind: String)
@@ -1661,6 +1662,145 @@ func show_fishing(line_is_out: bool) -> void:
 	_fish_label.text = "Pull!" if line_is_out else "Fish"
 	if line_is_out:
 		toast("Wait... Tap when the float dips!", 1.6)
+
+
+const TRICKS := {"sit": "Sit", "spin": "Spin", "roll": "Roll over"}
+
+
+## Where to adopt a dog or a cat.
+func open_adoption() -> void:
+	var box := _open_panel("A home for everyone")
+	_redraw_modal = open_adoption
+	var rules: Dictionary = _catalog["pets"]
+	var full: bool = _state["pets"].size() >= int(rules["max"])
+	box.add_child(_centered_line("Lea: You have all the pets a house can hold. Thank you!" if full else "Lea: Who would you like to take home?"))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 10)
+	for kind: String in rules["kinds"]:
+		var about: Dictionary = rules["kinds"][kind]
+		var i := 0
+		for coat: String in about["coats"]:
+			var card := _card(grid)
+			card.add_child(_picture("%s_%s" % [kind, coat], 104))
+			var side := VBoxContainer.new()
+			side.custom_minimum_size.x = 164
+			side.alignment = BoxContainer.ALIGNMENT_CENTER
+			side.add_child(_label(about["baby"], 21))
+			side.add_child(_label(about["coats"][coat], 16))
+			var take := _button("Adopt_%s_%s" % [kind, coat], "%d coins" % about["price"], open_adopt.bind(kind, coat, about["names"][i]), BLUE)
+			take.disabled = full or int(_state["coins"]) < int(about["price"])
+			side.add_child(take)
+			card.add_child(side)
+			i += 1
+	box.add_child(grid)
+	_my_pets(box)
+	box.add_child(_centered_line("Pets need no food and never fall ill. One can walk with you, the others stay by your house."))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+## Choosing a name before it comes home.
+func open_adopt(kind: String, coat: String, idea: String) -> void:
+	var about: Dictionary = _catalog["pets"]["kinds"][kind]
+	var box := _open_panel("What is its name?")
+	_redraw_modal = open_adoption
+	var picture := _picture("%s_%s" % [kind, coat], 170)
+	picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(picture)
+	var edit := LineEdit.new()
+	edit.name = "NewPetName"
+	edit.text = idea
+	edit.max_length = 16
+	edit.custom_minimum_size.x = 420
+	box.add_child(edit)
+	box.add_child(_button("AdoptNow", "Take it home for %d coins" % about["price"], func() -> void:
+		var called := edit.text.strip_edges()
+		close_modal()
+		action_requested.emit("adopt_pet", {"kind": kind, "coat": coat, "name": called}), GREEN))
+	box.add_child(_button("Back", "Back", open_adoption, BROWN))
+
+
+## One button with a face for each pet.
+func _my_pets(box: Container, shown := -1) -> void:
+	if _state["pets"].size() < (1 if shown < 0 else 2):
+		return
+	var line := HBoxContainer.new()
+	line.alignment = BoxContainer.ALIGNMENT_CENTER
+	line.add_theme_constant_override("separation", 12)
+	for pet: Dictionary in _state["pets"]:
+		var face := _button("Pet_%d" % pet["id"], pet["name"], open_pet.bind(int(pet["id"])), GOLD if pet["along"] else BROWN)
+		face.icon = load("res://art/%s_%s.png" % [pet["kind"], pet["coat"]])
+		face.add_theme_constant_override("icon_max_width", 44)
+		face.disabled = int(pet["id"]) == shown
+		line.add_child(face)
+	box.add_child(line)
+
+
+func open_pet(id: int) -> void:
+	var found: Array = _state["pets"].filter(func(p: Dictionary) -> bool: return int(p["id"]) == id)
+	if found.is_empty():
+		return
+	var pet: Dictionary = found[0]
+	var rules: Dictionary = _catalog["pets"]
+	var about: Dictionary = rules["kinds"][pet["kind"]]
+	var box := _open_panel(pet["name"])
+	_redraw_modal = open_pet.bind(id)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 20)
+	top.add_child(_picture("%s_%s" % [pet["kind"], pet["coat"]], 130))
+	var side := VBoxContainer.new()
+	side.alignment = BoxContainer.ALIGNMENT_CENTER
+	side.custom_minimum_size.x = 470
+	var days := int((clock.call() - pet["bornAt"]) / 86400000.0)
+	side.add_child(_label("%s, with you %s" % [about["name"] if clock.call() >= pet["grownAt"] else about["baby"], "since today" if days == 0 else "for %d day%s" % [days, "" if days == 1 else "s"]], 20))
+	var most := 0
+	for trick: String in rules["tricks"]:
+		most = maxi(most, int(rules["tricks"][trick]))
+	var hearts := HBoxContainer.new()
+	hearts.name = "Bond"
+	for i in most:
+		var heart := _picture("heart", 34)
+		heart.modulate = Color.WHITE if i < int(pet["bond"]) else Color(0.12, 0.1, 0.09, 0.7)
+		hearts.add_child(heart)
+	side.add_child(hearts)
+	var ready: bool = clock.call() >= pet["cuddleAt"]
+	side.add_child(_label("It would love a cuddle!" if ready else "It had its cuddle today. It still likes more!", 17))
+	top.add_child(side)
+	box.add_child(top)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	# The first cuddle of the day counts. More are just for fun.
+	row.add_child(_button("Cuddle", "Cuddle", func() -> void:
+		close_modal()
+		if ready:
+			action_requested.emit("cuddle", {"pet": id})
+		else:
+			trick_pressed.emit(id, "rub" if pet["kind"] == "cat" else "wag"), GREEN))
+	for trick: String in rules["tricks"]:
+		var after := int(rules["tricks"][trick])
+		var known := int(pet["bond"]) >= after
+		var button := _button("Trick_" + trick, TRICKS[trick] if known else "%s: %d hearts" % [TRICKS[trick], after] if after > 1 else "%s: 1 heart" % TRICKS[trick], func() -> void:
+			close_modal()
+			trick_pressed.emit(id, trick), BLUE)
+		button.disabled = not known
+		row.add_child(button)
+	for button: Button in row.get_children():
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(row)
+	var naming := HBoxContainer.new()
+	naming.add_theme_constant_override("separation", 12)
+	var edit := LineEdit.new()
+	edit.name = "PetNewName"
+	edit.placeholder_text = "Another name"
+	edit.max_length = 16
+	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	naming.add_child(edit)
+	naming.add_child(_button("NamePet", "Save name", func() -> void: action_requested.emit("name_pet", {"pet": id, "name": edit.text.strip_edges()}), BLUE))
+	box.add_child(naming)
+	box.add_child(_button("WalkPet", "Stay at home" if pet["along"] else "Come with me", func() -> void: action_requested.emit("walk_pet", {"pet": null if pet["along"] else id}), BLUE))
+	_my_pets(box, id)
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
 func open_vet() -> void:

@@ -6,7 +6,7 @@ const PING_SECONDS := 60.0
 const DRAG_LIMIT := 18.0
 const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
-	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "buy_vehicle": "coin", "paint_vehicle": "craft", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
+	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "buy_vehicle": "coin", "paint_vehicle": "craft", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
 	"paint_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
@@ -60,6 +60,8 @@ const MESSAGES := {
 	"not_enough_saved": "There is not that much in the bank.",
 	"checked_today": "You had your check-up today. Come back tomorrow!",
 	"still_strong": "Your vitamins still work. One at a time!",
+	"too_many_pets": "Your house is full of pets already!",
+	"cuddled_today": "It had its cuddle today. Come back tomorrow!",
 	"already_owned": "You have one already.",
 	"not_owned": "You do not have this one yet.",
 	"already_fertilized": "This one got fertilizer already.",
@@ -168,6 +170,9 @@ func _ready() -> void:
 	hud.ranks_pressed.connect(_open_ranks)
 	hud.inside_pressed.connect(_go_inside)
 	hud.ride_pressed.connect(func(kind: Variant) -> void: perform("ride", {"kind": kind}))
+	hud.trick_pressed.connect(func(id: int, trick: String) -> void:
+		if herd.pet(id):
+			herd.pet(id).perform(trick))
 	hud.outside_pressed.connect(_go_outside)
 	hud.furniture_picked.connect(func(kind: String) -> void: _hold(room.spot_for(kind, room.tile_at(avatar.position))))
 	hud.arrange_pressed.connect(_arrange)
@@ -482,6 +487,7 @@ func _travel(their_farm := {}) -> void:
 		town.add_child(crowd)
 		town.add_child(angler)
 		add_child(town)
+		town.fill_pet_pen(avatar)
 	place = farm if place == town else town
 	_leave_room()
 	if visited:
@@ -673,6 +679,7 @@ func _build_visited(their_farm: Dictionary) -> Farm:
 	_visited_herd.setup(catalog, visited, avatar, true)
 	add_child(_visited_herd)
 	_visited_herd.set_animals(their_farm["animals"])
+	_visited_herd.set_pets(their_farm["pets"])
 	visited.refresh(now_ms())
 	_visited_herd.refresh(now_ms())
 	return visited
@@ -728,6 +735,7 @@ func _apply(new_state: Dictionary) -> void:
 		room.furnish(state["room"], state["trophies"])
 	farm.refresh(now_ms())
 	herd.set_animals(state["animals"])
+	herd.set_pets(state["pets"])
 	herd.refresh(now_ms())
 	hud.show_state(state, catalog)
 	_mount()
@@ -776,6 +784,16 @@ func perform(action: String, params: Dictionary) -> bool:
 		"sleep":
 			news = "Good morning! +%d energy" % result["energy"]
 			avatar.emote("jump")
+		"adopt_pet":
+			news = "Welcome to the family, %s!" % result["name"]
+			avatar.emote("jump")
+		"cuddle":
+			news = "%s loves you! It found something: +%d %s" % [result["name"], result["qty"], catalog["items"][result["item"]]["name"]]
+			if result["learned"] != null:
+				news += "\n%s learned a new trick: %s!" % [result["name"], hud.TRICKS[result["learned"]].to_lower()]
+			herd.pet(int(params["pet"])).perform("rub" if herd.pet(int(params["pet"])).kind == "cat" else "wag")
+		"name_pet":
+			news = "Hello, %s!" % result["name"]
 		"buy_spot":
 			news = "Now you can make %d things at once!" % result["spots"]
 		"buy_recipe":
@@ -982,12 +1000,15 @@ func tap(screen: Vector2) -> void:
 		if spot != null:
 			_build_on(farm.tile_at(spot))
 		return
-	if place == room:
+	var pet := herd.pet_at(from, direction)
+	if place == room and (pet == null or hud.arranging):
 		_tap_room(from, direction)
 		return
-	var pet := herd.pet_at(from, direction)
 	if pet:
-		hud.open_animals(pet.kind)
+		if pet.coat.is_empty():
+			hud.open_animals(pet.kind)
+		else:
+			hud.open_pet(int(pet.info["id"]))
 		return
 	if place == town:
 		_tap_town(from, direction)
@@ -1057,6 +1078,9 @@ func _tap_town(from: Vector3, direction: Vector3) -> void:
 	var person := town.person_at(from, direction)
 	if person:
 		hud.toast(town.greet(person, avatar.position))
+		return
+	if town.at_pet_pen(from, direction):
+		_go(Vector2i(31, 42), hud.open_adoption)
 		return
 	var building := town.building_at(from, direction)
 	if not building.is_empty():

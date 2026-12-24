@@ -4,6 +4,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import type { Friends } from './friends.ts';
 import { catalog, type Game, GameError } from './game.ts';
 import type { Vehicle } from './garage.ts';
+import type { SeenPet } from './pets.ts';
 
 /** Room for one copy of the town. When all are full, the next player opens a new copy. */
 export const CAPACITY = 16;
@@ -27,6 +28,7 @@ type Person = {
   name: string;
   avatar: Record<string, string>;
   ride: Vehicle | null;
+  pet: SeenPet | null;
   x: number;
   z: number;
   socket: WebSocket;
@@ -87,6 +89,11 @@ export class Town {
       person.ride = ride;
       for (const other of this.others(person)) this.send(other, { t: 'ride', id: person.id, ride });
     }
+    const pet = this.game.pets.along(playerId);
+    if (JSON.stringify(pet) !== JSON.stringify(person.pet)) {
+      person.pet = pet;
+      for (const other of this.others(person)) this.send(other, { t: 'pet', id: person.id, pet });
+    }
     if (name === person.name && JSON.stringify(avatar) === JSON.stringify(person.avatar)) return;
     person.name = name;
     person.avatar = avatar;
@@ -110,7 +117,7 @@ export class Town {
       }
       const { name, avatar, ride } = this.game.state(player);
       const person: Person = {
-        id: this.nextId++, player, token, name, avatar, ride, x: WIDTH / 2, z: DEPTH - 4,
+        id: this.nextId++, player, token, name, avatar, ride, pet: this.game.pets.along(player), x: WIDTH / 2, z: DEPTH - 4,
         socket: ws, room: new Set(), moved: false, alive: true, messages: 0, saidAt: 0, visitedAt: 0,
       };
       this.enter(person);
@@ -154,7 +161,7 @@ export class Town {
   }
 
   private card(p: Person) {
-    return { id: p.id, name: p.name, avatar: p.avatar, ride: p.ride, x: p.x, z: p.z };
+    return { id: p.id, name: p.name, avatar: p.avatar, ride: p.ride, pet: p.pet, x: p.x, z: p.z };
   }
 
   /** Everyone else in the same copy of the town, except where one of the two hid the other. */

@@ -52,6 +52,9 @@ const FOR_SALE := Vector2i(4, 27)
 const KEEPER := Vector2i(33, 17)
 ## The craftsman, by the door of the Craft Shop.
 const CRAFTSMAN := Vector2i(43, 17)
+## Puppies and kittens wait here for a home, next to who looks after them.
+const PET_PEN := Rect2i(30, 39, 4, 3)
+const PET_KEEPER := Vector2i(29, 39)
 const FOUNTAIN := Rect2i(25, 22, 4, 4)
 const LAKE := Rect2i(48, 20, 6, 10)
 const DOCK := Rect2i(47, 26, 5, 2)
@@ -72,10 +75,10 @@ const BLUE_ROOF := Color("#4a6d9c")
 
 ## Everything that blocks walking, besides trees.
 static func solid() -> Array:
-	var rects: Array = [FOUNTAIN] + BEDS + BENCHES + STALLS + CARS.keys()
+	var rects: Array = [FOUNTAIN, PET_PEN] + BEDS + BENCHES + STALLS + CARS.keys()
 	for id: String in BUILDINGS:
 		rects.append(BUILDINGS[id]["rect"])
-	for tile in TABLES + MODELS + [VET, VET_TABLE, POSTMAN, CART, MAYOR, PODIUM, TELLER, PIGGY, DOCTOR, SCALE, MECHANIC, FOR_SALE, KEEPER, CRAFTSMAN]:
+	for tile in TABLES + MODELS + [VET, VET_TABLE, POSTMAN, CART, MAYOR, PODIUM, TELLER, PIGGY, DOCTOR, SCALE, MECHANIC, FOR_SALE, KEEPER, CRAFTSMAN, PET_KEEPER]:
 		rects.append(Rect2i(tile, Vector2i.ONE))
 	# The dock leads over the water, so the lake is cut around it.
 	rects.append(Rect2i(LAKE.position, Vector2i(LAKE.size.x, DOCK.position.y - LAKE.position.y)))
@@ -119,6 +122,7 @@ func build() -> void:
 	_plaza()
 	_lake()
 	_details()
+	_pet_corner()
 	_old_town()
 	_plants()
 	_light_pools()
@@ -850,6 +854,58 @@ func _details() -> void:
 			_rail(kit, Vector2(x, 11.2), Vector2(x, 30.8), 0.8)
 	_rail(kit, Vector2(edge.end.x, 11.2), Vector2(edge.end.x, 19.5), 0.8)
 	_castle_gate(kit, Vector3(27, 0, edge.end.y), "My Farm")
+	add_child(kit.node())
+
+
+## A low white fence with a kennel, a cushion, bowls and toys. The animals in it are added by Town.
+func _pet_corner() -> void:
+	var kit := MeshKit.new()
+	var room := Rect2(PET_PEN).grow(-0.12)
+	var white := Color("#fbf6ea", MeshKit.WOODEN)
+	var corners: Array[Vector2] = [room.position, Vector2(room.end.x, room.position.y), room.end, Vector2(room.position.x, room.end.y)]
+	for side in 4:
+		var a := corners[side]
+		var b := corners[(side + 1) % 4]
+		var turn := Vector3(0, 0.0 if side % 2 == 0 else PI / 2.0, 0)
+		for y: float in [0.16, 0.36]:
+			kit.box(Vector3((a.x + b.x) / 2.0, y, (a.y + b.y) / 2.0), Vector3(a.distance_to(b), 0.05, 0.035), white.darkened(0.06), turn)
+		var pales := roundi(a.distance_to(b) / 0.2)
+		for i in pales:
+			var at := a.lerp(b, float(i) / pales)
+			var post := i == 0
+			kit.box(Vector3(at.x, 0.31 if post else 0.25, at.y), Vector3(0.1 if post else 0.075, 0.62 if post else 0.48, 0.1 if post else 0.045), white, turn)
+			if post:
+				kit.ball(Vector3(at.x, 0.67, at.y), Vector3.ONE * 0.13, Color("#f0c14b"), 10)
+			else:
+				kit.prism(Vector3(at.x, 0.525, at.y), Vector3(0.075, 0.07, 0.045), white, turn)
+	# The kennel.
+	var home := Vector3(33.05, 0, 39.75)
+	var plank := Color("#c98a4e", MeshKit.WOODEN)
+	for i in 5:
+		kit.box(home + Vector3(0, 0.09 + i * 0.13, 0), Vector3(0.92, 0.125, 0.8), plank.darkened(0.05 * (i % 2)))
+	kit.roof(home + Vector3(0, 0.68, 0), 0.84, 0.36, 1.1, Color("#c4483a"), plank, PI / 2.0)
+	kit.box(home + Vector3(0, 0.22, 0.39), Vector3(0.36, 0.38, 0.05), Color("#33231a"))
+	kit.tube(home + Vector3(0, 0.4, 0.39), 0.18, 0.18, 0.05, Color("#33231a"), Vector3(PI / 2.0, 0, 0), 20)
+	kit.ball(home + Vector3(0, 0.62, 0.42), Vector3(0.24, 0.1, 0.04), Color("#fff6e4"), 10)  # a bone over the door
+	for side: float in [-1.0, 1.0]:
+		for up: float in [-0.035, 0.035]:
+			kit.ball(home + Vector3(side * 0.12, 0.62 + up, 0.42), Vector3(0.09, 0.09, 0.045), Color("#fff6e4"), 10)
+	# A cushion in a basket for the kittens.
+	var nest := Vector3(30.85, 0, 39.70)
+	kit.tube(nest + Vector3(0, 0.07, 0), 0.46, 0.4, 0.14, Color("#b98148", MeshKit.WOODEN), Vector3.ZERO, 26)
+	kit.ring(nest + Vector3(0, 0.15, 0), 0.43, 0.06, Color("#d9a764", MeshKit.WOODEN), Vector3.ZERO, 26)
+	kit.ball(nest + Vector3(0, 0.13, 0), Vector3(0.78, 0.14, 0.78), Color("#8f7bd0", MeshKit.CLOTH), 22)
+	# Water, food, a ball and some yarn.
+	for bowl: Array in [[Vector3(31.65, 0, 39.50), Color("#3f8fd2"), Color("#a9dcec")], [Vector3(32.05, 0, 39.50), Color("#d8432f"), Color("#8a5a34")]]:
+		kit.tube(bowl[0] + Vector3(0, 0.05, 0), 0.17, 0.13, 0.1, bowl[1], Vector3.ZERO, 20)
+		kit.tube(bowl[0] + Vector3(0, 0.098, 0), 0.14, 0.14, 0.012, bowl[2], Vector3.ZERO, 20)
+	kit.ball(Vector3(33.4, 0.11, 41.40), Vector3.ONE * 0.22, Color("#e2574c"), 16)
+	kit.ring(Vector3(33.4, 0.11, 41.40), 0.108, 0.012, Color("#fff6e4"), Vector3(0.4, 0, 0.5), 18)
+	kit.ball(Vector3(30.5, 0.09, 41.40), Vector3.ONE * 0.18, Color("#d97fa6"), 14)
+	for i in 4:
+		kit.ring(Vector3(30.5, 0.09, 41.40), 0.09, 0.009, Color("#f0a6c4"), Vector3(i * 0.7, 0, i * 0.9), 16)
+	_paw(kit, Vector3(31.9, 1.32, 39.10), 0.34, Color("#e58a3c"))
+	kit.tube(Vector3(31.9, 0.55, 39.08), 0.04, 0.04, 1.1, WOOD, Vector3.ZERO, 10)
 	add_child(kit.node())
 
 

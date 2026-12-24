@@ -182,7 +182,7 @@ export function createApp(game: Game, services: Services = {}) {
     if (req.method === 'POST' && action) {
       const player = game.authenticate(token);
       const reply = game.act(player, action, await readJson(req));
-      if (['dress', 'ride', 'buy_vehicle', 'paint_vehicle'].includes(action)) town.refresh(player);
+      if (['dress', 'ride', 'buy_vehicle', 'paint_vehicle', 'adopt_pet', 'walk_pet'].includes(action)) town.refresh(player);
       return reply;
     }
     throw new GameError(404, 'not_found');

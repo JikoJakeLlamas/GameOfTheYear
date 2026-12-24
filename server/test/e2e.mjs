@@ -13,7 +13,7 @@ const only = process.argv[3]?.split(',');
 const batches = [
   { farming: 8799, animals: 8801, crowd: 8804 },
   { account: 8802, build: 8805, friends: 8806 },
-  { trees: 8807, ranks: 8809 },
+  { trees: 8807, ranks: 8809, pets: 8811 },
   { pasture: 8808, house: 8810 },
   { camera: 8800, town: 8803 },
 ]

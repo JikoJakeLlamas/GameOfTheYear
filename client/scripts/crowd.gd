@@ -24,6 +24,7 @@ var _url := ""
 var _token := ""
 var _socket: WebSocketPeer
 var _people := {}  # id for this visit -> Avatar
+var _pets := {}  # the same id -> Critter, for those who brought one
 var _me := 0
 var _wanted := false
 var _retry_in := 0.0
@@ -172,6 +173,10 @@ func _receive(message: Dictionary) -> void:
 			if _people.has(int(message["id"])):
 				_mount(_people[int(message["id"])], message["ride"])
 			return
+		"pet":
+			if _people.has(int(message["id"])):
+				_bring(int(message["id"]), message["pet"])
+			return
 		"friend":
 			friend_answered.emit(message["status"])
 			return
@@ -211,6 +216,28 @@ func _add(info: Dictionary) -> void:
 	_mount(person, info["ride"])
 	add_child(person)
 	_people[id] = person
+	_bring(id, info["pet"])
+
+
+## The dog or cat that walks with someone, or null.
+func _bring(id: int, info: Variant) -> void:
+	if _pets.has(id):
+		_pets[id].queue_free()
+		_pets.erase(id)
+	if info == null:
+		return
+	var pet := Critter.new()
+	pet.kind = info["kind"]
+	pet.coat = info["coat"]
+	pet.info = info
+	pet.quiet = true
+	pet.player = player
+	pet.follow = _people[id]
+	pet.heel = Herd.HEEL
+	pet.position = _people[id].position + Herd.HEEL
+	add_child(pet)
+	pet.refresh(Time.get_unix_time_from_system() * 1000.0, "")
+	_pets[id] = pet
 
 
 func _mount(person: Avatar, vehicle: Variant) -> void:
@@ -222,6 +249,7 @@ func _mount(person: Avatar, vehicle: Variant) -> void:
 
 func _remove(id: int) -> void:
 	if _people.has(id):
+		_bring(id, null)
 		_people[id].queue_free()
 		_people.erase(id)
 

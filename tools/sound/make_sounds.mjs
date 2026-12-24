@@ -250,6 +250,31 @@ const oink_2 = make(0.7, () => 0);
 for (const [at, long, gain] of [[0, 0.12, 0.7], [0.19, 0.12, 0.8], [0.38, 0.28, 1]]) add(oink_2, grunt(long, 112), at, gain);
 save('oink_2', oink_2, 0.5);
 
+const woof = (long, from) =>
+  voice(long, {
+    pitch: curve([[0, from * 0.8], [long * 0.25, from * 1.25], [long, from * 0.6]]),
+    first: curve([[0, 450], [long * 0.35, 880], [long, 480]]),
+    second: () => 1450,
+    loud: curve([[0, 0], [0.012, 1], [long * 0.45, 0.8], [long, 0]]),
+    breath: 0.22,
+    rough: 0.12,
+  });
+const bark_1 = make(0.62, () => 0);
+for (const [at, long, gain] of [[0, 0.17, 1], [0.32, 0.2, 0.95]]) add(bark_1, woof(long, 330), at, gain);
+save('bark_1', bark_1, 0.45);
+save('bark_2', woof(0.22, 300), 0.45);
+
+const mew = (long, from) =>
+  voice(long, {
+    pitch: curve([[0, from * 0.82], [long * 0.3, from * 1.12], [long * 0.65, from], [long, from * 0.7]]),
+    first: curve([[0, 420], [long * 0.4, 980], [long, 520]]),
+    second: curve([[0, 2300], [long * 0.4, 1750], [long, 1150]]),
+    loud: curve([[0, 0], [0.06, 0.7], [long * 0.4, 1], [long, 0]]),
+    breath: 0.05,
+  });
+save('meow_1', mew(0.75, 610), 0.38);
+save('meow_2', mew(0.45, 690), 0.36);
+
 seed = seedBefore; // so the sounds below stay the same
 
 // --- Weather and water ---

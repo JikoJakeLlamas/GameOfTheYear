@@ -2,7 +2,10 @@ class_name Herd
 extends Node3D
 ## Keeps one Critter per animal the server says the player owns.
 
+const HEEL := Vector3(0.95, 0, -0.35)
+
 var _critters := {}  # animal id -> Critter
+var _pets := {}  # pet id -> Critter: dogs and cats
 var _catalog: Dictionary
 var _farm: Farm
 var _avatar: Avatar
@@ -26,7 +29,7 @@ func _process(delta: float) -> void:
 	if _next_call > 0.0:
 		return
 	_next_call = randf_range(3.5, 9.0)
-	var near := _critters.values().filter(func(c: Critter) -> bool: return c.visible and c.position.distance_to(_avatar.position) < Sounds.HEARING)
+	var near := (_critters.values() + _pets.values()).filter(func(c: Critter) -> bool: return c.visible and c.position.distance_to(_avatar.position) < Sounds.HEARING)
 	if not near.is_empty():
 		(near.pick_random() as Critter).call_out()
 
@@ -54,6 +57,47 @@ func set_animals(animals: Array) -> void:
 		_critters[id].info = info
 
 
+## Dogs and cats. One may walk with the player, the others stay around the house.
+func set_pets(pets: Array) -> void:
+	for i in pets.size():
+		var info: Dictionary = pets[i]
+		var id := int(info.get("id", i))
+		var fresh := not _pets.has(id)
+		if fresh:
+			var pet := Critter.new()
+			pet.kind = info["kind"]
+			pet.coat = info["coat"]
+			pet.player = _avatar
+			pet.quiet = _visiting
+			pet.heel = HEEL
+			pet.pen = Rect2(2.5, 5.5, 12.0, 1.2)
+			add_child(pet)
+			_pets[id] = pet
+		var one: Critter = _pets[id]
+		one.info = info
+		var with: Node3D = _avatar if info.get("along", false) else null
+		if fresh or one.follow != with:
+			one.follow = with
+			_settle(one)
+			_show(one)
+
+
+## Puts a pet where it belongs: beside the player, or by the house.
+func _settle(pet: Critter) -> void:
+	if pet.follow:
+		pet.can_stand = _place.can_stand
+		var spot := _avatar.position + _avatar.basis * HEEL
+		pet.position = spot if _place.can_stand(spot) else _avatar.position
+	else:
+		pet.can_stand = Callable()
+		pet.position = Vector3(randf_range(pet.pen.position.x, pet.pen.end.x), 0, randf_range(pet.pen.position.y, pet.pen.end.y))
+	pet._goal = pet.position
+
+
+func pet(id: int) -> Critter:
+	return _pets.get(id)
+
+
 ## Pets come along with the player. Penned animals stay home.
 func move_to(place: Place) -> void:
 	_place = place
@@ -62,10 +106,14 @@ func move_to(place: Place) -> void:
 			critter.can_stand = place.can_stand
 			critter.position = _avatar.position + Vector3(-1.5, 0, 0.3)
 		_show(critter)
+	for one: Critter in _pets.values():
+		if one.follow:
+			_settle(one)
+		_show(one)
 
 
 func _show(critter: Critter) -> void:
-	var here := (critter.follow != null and not _place is HouseRoom) or _place == _farm  # hooves stay off the floor
+	var here := (critter.follow != null and (not _place is HouseRoom or not critter.coat.is_empty())) or _place == _farm  # hooves stay off the floor
 	critter.visible = here
 	critter.process_mode = PROCESS_MODE_INHERIT if here else PROCESS_MODE_DISABLED
 
@@ -73,10 +121,16 @@ func _show(critter: Critter) -> void:
 func refresh(now_ms: float) -> void:
 	for critter: Critter in _critters.values():
 		critter.refresh(now_ms, _catalog["animals"][critter.kind]["produce"])
+	for one: Critter in _pets.values():
+		one.refresh(now_ms, "")
 
 
 ## The free-roaming animal under a tap, or null.
 func pet_at(from: Vector3, direction: Vector3) -> Critter:
+	for one: Critter in _pets.values():
+		var chest := one.position + Vector3(0, 0.45, 0)
+		if one.visible and Geometry3D.get_closest_point_to_segment(chest, from, from + direction * 80.0).distance_to(chest) < 0.5:
+			return one
 	for critter: Critter in _critters.values():
 		if critter.follow:
 			var middle := critter.position + Vector3(0, 0.7, 0)

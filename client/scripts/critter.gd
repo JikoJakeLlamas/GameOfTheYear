@@ -15,6 +15,8 @@ const HABITS := {
 	"duckling": {"idle": ["wiggle", "hops", "peck"], "greet": "wiggle", "near": ["hops", "wiggle", "spin"], "hurry": 2.2},
 	"goat": {"idle": ["graze", "look", "shake", "rear"], "greet": "rear", "near": ["nuzzle", "nod", "look", "rear"], "hurry": 1.8},
 	"kid": {"idle": ["frolic", "look", "graze"], "greet": "frolic", "near": ["frolic", "spin", "nuzzle"], "hurry": 2.6},
+	"dog": {"idle": ["look", "sit", "wag", "bow"], "greet": "wag", "near": ["wag", "bow", "sit", "chase", "nuzzle"], "hurry": 2.6},
+	"cat": {"idle": ["sit", "groom", "look", "stretch"], "greet": "rub", "near": ["rub", "groom", "sit", "stretch", "pounce"], "hurry": 1.8},
 	"pig": {"idle": ["root", "root", "look", "roll"], "greet": "trot", "near": ["root", "look", "roll", "trot"], "hurry": 1.5},
 	"piglet": {"idle": ["root", "trot", "look"], "greet": "trot", "near": ["trot", "spin", "root"], "hurry": 2.4},
 }
@@ -22,6 +24,7 @@ const LENGTHS := {
 	"look": 2.4, "graze": 3.6, "shake": 0.8, "pronk": 1.9, "nuzzle": 1.8, "swish": 2.0, "nod": 1.7,
 	"frolic": 1.5, "peck": 1.6, "flutter": 1.3, "hops": 1.4, "spin": 0.9,
 	"dabble": 2.4, "wiggle": 1.2, "flap": 1.5, "rear": 1.8, "root": 3.0, "roll": 3.2, "trot": 1.6,
+	"sit": 3.4, "wag": 1.8, "bow": 1.8, "chase": 1.7, "groom": 3.0, "stretch": 2.4, "rub": 2.0, "pounce": 1.4,
 }
 
 ## What an animal is called until it is half grown.
@@ -29,7 +32,8 @@ const YOUNG := {"cow": "calf", "chicken": "chick", "duck": "duckling", "goat": "
 ## The young that look like small adults. The others have a shape of their own.
 const LIKE := {"calf": "cow", "kid": "goat", "piglet": "pig"}
 ## How far above the ground hearts appear.
-const HEIGHTS := {"chicken": 0.95, "chick": 0.6, "duck": 1.1, "duckling": 0.6, "cow": 2.0, "goat": 1.75, "pig": 1.2}
+const HEIGHTS := {"chicken": 0.95, "chick": 0.6, "duck": 1.1, "duckling": 0.6, "cow": 2.0, "goat": 1.75, "pig": 1.2, "dog": 1.15, "cat": 0.95}
+const ROLL := {"pig": 0.75, "dog": 0.56, "cat": 0.45}  # how high it lies on its back
 const WATERLINE := 0.2  # how deep a swimming duck lies
 
 ## Where the parts of each animal turn.
@@ -41,14 +45,19 @@ const JOINTS := {
 	"duck": {"head": Vector3(0, 0.46, 0.2), "wing": Vector3(0.19, 0.46, 0.05), "legs": [Vector3(-0.1, 0.2, 0.0), Vector3(0.1, 0.2, 0.0)]},
 	"duckling": {},
 	"goat": {"head": Vector3(0, 0.86, 0.32), "tail": Vector3(0, 0.86, -0.52), "legs": [Vector3(-0.16, 0.5, 0.28), Vector3(0.16, 0.5, 0.28), Vector3(-0.17, 0.5, -0.34), Vector3(0.17, 0.5, -0.34)]},
+	"dog": {"head": Vector3(0, 0.68, 0.29), "tail": Vector3(0, 0.6, -0.4), "legs": [Vector3(-0.11, 0.38, 0.2), Vector3(0.11, 0.38, 0.2), Vector3(-0.12, 0.38, -0.28), Vector3(0.12, 0.38, -0.28)]},
+	"cat": {"head": Vector3(0, 0.5, 0.23), "tail": Vector3(0, 0.44, -0.32), "legs": [Vector3(-0.08, 0.28, 0.14), Vector3(0.08, 0.28, 0.14), Vector3(-0.09, 0.28, -0.22), Vector3(0.09, 0.28, -0.22)]},
 	"pig": {"head": Vector3(0, 0.64, 0.4), "tail": Vector3(0, 0.7, -0.6), "legs": [Vector3(-0.21, 0.36, 0.3), Vector3(0.21, 0.36, 0.3), Vector3(-0.22, 0.36, -0.4), Vector3(0.22, 0.36, -0.4)]},
 }
 
 var kind := ""
+var coat := ""  # dogs and cats come in several, each with models of its own
 var info: Dictionary
 var pen: Rect2
 var player: Node3D
 var follow: Node3D
+var heel := Vector3.ZERO  # its own place beside whom it follows
+var _trailing := false
 var pool := Vector3.ZERO  # water in its pen: middle in x and z, radius in y
 var can_stand := Callable()
 var action := ""  # what it is doing right now, or empty
@@ -105,9 +114,13 @@ func refresh(now_ms: float, produce: String) -> void:
 	if look != _look:
 		_look = look
 		_build()
-	_body.scale = Vector3.ONE * (lerpf(0.8, 1.0, grown) if look in ["chick", "duckling"] else lerpf(0.5, 1.0, grown))
+	_body.scale = Vector3.ONE * (lerpf(0.8, 1.0, grown) if look in ["chick", "duckling"] else lerpf(0.5 if coat.is_empty() else 0.62, 1.0, grown))
+	if not coat.is_empty():
+		_head.scale = Vector3.ONE * lerpf(1.28, 1.0, grown)  # puppies and kittens are all head
 	var icon := ""
-	if grown >= 1.0 and not quiet:
+	if not coat.is_empty():
+		icon = "" if quiet or now_ms < info["cuddleAt"] else "heart"
+	elif grown >= 1.0 and not quiet:
 		if info["readyAt"] == null:
 			icon = "feed"
 		elif now_ms >= info["readyAt"]:
@@ -124,7 +137,8 @@ func refresh(now_ms: float, produce: String) -> void:
 	_bubble.visible = not icon.is_empty()
 	if _bubble.visible:
 		_bubble.texture = load("res://art/%s.png" % icon)
-		_bubble.position.y = HEIGHTS.get(kind, 2.3) + 0.8
+		_bubble.position.y = HEIGHTS.get(kind, 2.3) + (0.8 if coat.is_empty() else 0.3)
+		_bubble.pixel_size = 0.0055 if coat.is_empty() else 0.0032
 
 
 func _process(delta: float) -> void:
@@ -159,6 +173,13 @@ func _notice_player() -> void:
 		_show_heart()
 
 
+## Does something at once, because the player asked.
+func perform(what: String) -> void:
+	_start(what)
+	call_out()
+	_show_heart()
+
+
 ## Makes its own kind of sound.
 func call_out() -> void:
 	Sounds.animal(_look, growth(_seen_at), position.distance_to(player.position))
@@ -183,6 +204,16 @@ func _start(what: String) -> void:
 
 ## Sets where to go and returns how fast.
 func _choose_goal(delta: float) -> float:
+	if follow and heel != Vector3.ZERO:
+		var spot := follow.position + follow.basis * heel
+		if can_stand.is_valid() and not can_stand.call(spot):
+			spot = follow.position
+		if position.distance_to(spot) > 14.0:
+			position = spot
+		var away := position.distance_to(spot)
+		_trailing = away > (0.3 if _trailing else 1.3)
+		_goal = spot if _trailing else position
+		return maxf(4.6, follow.speed if follow is Avatar else 0.0) if away > 1.8 else 2.6
 	if follow:
 		var gap := position.distance_to(follow.position)
 		if gap > 14.0:
@@ -234,6 +265,11 @@ func _pose(delta: float, moved: bool) -> void:
 	var tail := sin(_clock * 1.9) * 0.15
 	var wings := 0.0
 	var stride := 0.0
+	var front := 0.0  # more bend for the front legs, and for the back legs
+	var back := 0.0
+	var paw := 0.0
+	if kind == "dog":
+		tail += sin(_clock * 13.0) * (0.4 if _near or moved else 0.12)
 	var swims := pool.y > 0.0 and Vector2(position.x - pool.x, position.z - pool.z).length() < pool.y
 	if moved and swims:
 		stride = sin(_phase) * 0.8
@@ -282,6 +318,43 @@ func _pose(delta: float, moved: bool) -> void:
 				tilt.z = sin(p * PI * 6.0) * 0.16
 			"spin":
 				tilt.y = smoothstep(0.0, 1.0, p) * TAU
+				if not coat.is_empty():
+					lift = absf(sin(p * PI * 2.0)) * 0.14
+			"sit", "groom":
+				tilt.x = -0.62 * ease_in_out
+				lift = -0.045 * ease_in_out * _body.scale.y
+				front = 0.62 * ease_in_out
+				back = -0.95 * ease_in_out
+				head.x += 0.52 * ease_in_out
+				if action == "groom":  # washes a paw
+					paw = -1.25 * ease_in_out
+					head += Vector3(0.3 + sin(t * 9.0) * 0.14, -0.35, 0) * ease_in_out
+			"wag":
+				tail += sin(t * 24.0) * 0.9 * ease_in_out
+				tilt.y = sin(t * 12.0) * 0.12 * ease_in_out
+				lift = absf(sin(t * 9.0)) * 0.05 * ease_in_out
+			"bow", "stretch":  # front down, tail up
+				tilt.x = 0.36 * ease_in_out
+				lift = -0.06 * ease_in_out * _body.scale.y
+				front = -1.05 * ease_in_out
+				back = -0.36 * ease_in_out
+				head.x -= 0.4 * ease_in_out
+				if action == "bow":
+					tail += sin(t * 24.0) * 0.8 * ease_in_out
+			"chase":  # its own tail
+				tilt.y = smoothstep(0.0, 1.0, p) * TAU * 2.0
+				head.y += 0.7 * ease_in_out
+				stride = sin(t * 20.0) * 0.5
+			"rub":  # leans on whoever is there
+				tilt.y = sin(p * TAU) * 0.5
+				tilt.z = sin(p * TAU) * 0.2
+				head.z += sin(p * TAU) * 0.35
+				tail += sin(t * 5.0) * 0.4
+			"pounce":
+				var leap := clampf((p - 0.45) / 0.4, 0.0, 1.0)
+				lift = sin(leap * PI) * 0.3 - 0.05 * (1.0 - smoothstep(0.4, 0.5, p)) * _body.scale.y
+				tilt.x = 0.12 - sin(leap * PI) * 0.25
+				tail += sin(t * 16.0) * 0.5
 			"dabble":  # tail up, head under
 				tilt.x = ease_in_out * (0.75 if swims else 0.35)
 				head.x += ease_in_out * (0.9 + sin(t * 11.0) * 0.15)
@@ -301,7 +374,7 @@ func _pose(delta: float, moved: bool) -> void:
 				tail += sin(t * 12.0) * 0.5 * ease_in_out
 			"roll":  # on its back in the mud
 				tilt.z = ease_in_out * 2.5 + sin(t * 6.0) * 0.2 * ease_in_out
-				lift = 0.75 * ease_in_out
+				lift = ROLL.get(kind, 0.75) * ease_in_out * _body.scale.y
 				stride = sin(t * 10.0) * 0.5 * ease_in_out
 			"trot":
 				lift = absf(sin(p * PI * 5.0)) * 0.16
@@ -326,7 +399,7 @@ func _pose(delta: float, moved: bool) -> void:
 	for i in _wings.size():
 		_wings[i].rotation.z = wings * (1.0 if i == 0 else -1.0) * -1.0
 	for i in _legs.size():
-		_legs[i].rotation.x = lerpf(_legs[i].rotation.x, stride * (1.0 if sick or i in [0, 3] else -1.0), minf(1.0, 14.0 * delta))
+		_legs[i].rotation.x = lerpf(_legs[i].rotation.x, stride * (1.0 if sick or i in [0, 3] else -1.0) + (front if i < 2 else back) + (paw if i == 0 else 0.0), minf(1.0, 14.0 * delta))
 
 
 func _show_heart() -> void:
@@ -350,9 +423,11 @@ func _build() -> void:
 	_head = null
 	_tail = null
 	var shape: String = LIKE.get(_look, _look)
+	var joints: Dictionary = JOINTS[shape]
+	if not coat.is_empty():
+		shape += "_" + coat
 	_body = _part(shape, Vector3.ZERO)
 	add_child(_body)
-	var joints: Dictionary = JOINTS[shape]
 	if joints.has("head"):
 		_head = _part("kid_head" if _look == "kid" else shape + "_head", joints["head"], _body)
 	if joints.has("tail"):

@@ -277,6 +277,16 @@
     "sprinkler": { "decor": "sprinkler", "growth": 1.25 },
     "basket": { "item": "basket" }
   },
+  "pets": {
+    "max": 4,
+    "growSeconds": 172800,
+    "tricks": { "sit": 1, "spin": 3, "roll": 6 },
+    "finds": { "bait": 2, "feed": 2, "tomato_seed": 2, "carrot_seed": 2, "corn_seed": 1 },
+    "kinds": {
+      "dog": { "name": "Dog", "baby": "Puppy", "price": 150, "coats": { "tan": "Golden brown", "patch": "Spotted", "choco": "Dark brown" }, "names": ["Bantay", "Tagpi", "Brownie"] },
+      "cat": { "name": "Cat", "baby": "Kitten", "price": 150, "coats": { "orange": "Orange tabby", "gray": "Gray tabby", "calico": "Three colors" }, "names": ["Mingming", "Muning", "Kiting"] }
+    }
+  },
   "vehicles": {
     "paintPrice": 20,
     "colors": ["#d63f31", "#2f6fc0", "#f0b63a", "#3c9a52", "#e36fa0"],

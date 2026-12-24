@@ -37,6 +37,7 @@ const DOCTOR_LOOK := {"body": "man", "skin": "#d9a37a", "hair": "#8d8d96", "styl
 const MECHANIC_LOOK := {"body": "woman", "skin": "#d9a37a", "hair": "#6b3f22", "style": "ponytail", "outfit": "overalls", "shirt": "#d63f31", "pants": "#3c5488", "shoes": "boots", "hat": "bandana", "accent": "#f0b63a"}
 const KEEPER_LOOK := {"body": "woman", "skin": "#b57a50", "hair": "#2b1d17", "style": "bun", "outfit": "skirt", "shirt": "#3c9a52", "pants": "#7a5a3c", "shoes": "sandals", "shoe_color": "#8a5630", "print": "checks", "accent": "#f0c14b", "extra": "earrings"}
 const CRAFTSMAN_LOOK := {"body": "man", "skin": "#b57a50", "hair": "#8d8d96", "style": "short", "outfit": "overalls", "shirt": "#e58a3c", "pants": "#7a5a3c", "shoes": "boots", "hat": "bandana", "accent": "#c4402c", "extra": "beard"}
+const PET_KEEPER_LOOK := {"body": "woman", "skin": "#d9a37a", "hair": "#6b3f22", "style": "bob", "outfit": "overalls", "shirt": "#e88ab0", "pants": "#3c5488", "shoes": "sneakers", "shoe_color": "#f3ead8", "lips": "#e0795a", "accent": "#f0c14b"}
 const GREET_SECONDS := 4.0
 
 var sky_talk := ""  # a key of SKY_TALK, or empty
@@ -67,7 +68,7 @@ func build(catalog: Dictionary) -> void:
 		model.set_process(false)  # they stand still
 		add_child(model)
 		_models.append(model)
-	for keeper: Array in [["DrAna", TownScenery.VET, 0.35, VET_LOOK], ["Pedring", TownScenery.POSTMAN, 0.2, POSTMAN_LOOK], ["MayorRosa", TownScenery.MAYOR, 0.2, MAYOR_LOOK], ["Ramon", TownScenery.TELLER, 0.2, TELLER_LOOK], ["DocBen", TownScenery.DOCTOR, 0.2, DOCTOR_LOOK], ["Joy", TownScenery.MECHANIC, 0.2, MECHANIC_LOOK], ["Nita", TownScenery.KEEPER, 0.2, KEEPER_LOOK], ["Tonyo", TownScenery.CRAFTSMAN, 0.2, CRAFTSMAN_LOOK]]:
+	for keeper: Array in [["DrAna", TownScenery.VET, 0.35, VET_LOOK], ["Pedring", TownScenery.POSTMAN, 0.2, POSTMAN_LOOK], ["MayorRosa", TownScenery.MAYOR, 0.2, MAYOR_LOOK], ["Ramon", TownScenery.TELLER, 0.2, TELLER_LOOK], ["DocBen", TownScenery.DOCTOR, 0.2, DOCTOR_LOOK], ["Joy", TownScenery.MECHANIC, 0.2, MECHANIC_LOOK], ["Nita", TownScenery.KEEPER, 0.2, KEEPER_LOOK], ["Tonyo", TownScenery.CRAFTSMAN, 0.2, CRAFTSMAN_LOOK], ["Lea", TownScenery.PET_KEEPER, 0.2, PET_KEEPER_LOOK]]:
 		var worker := Avatar.new()
 		worker.name = keeper[0]
 		worker.position = center(keeper[1])
@@ -94,6 +95,28 @@ func _process(delta: float) -> void:
 		if _pause[person] <= 0.0:
 			_pause[person] = randf_range(2.0, 7.0)
 			person.walk(path(person.position, _spots.pick_random()))
+
+
+## The young dogs and cats that wait for a home notice whoever comes by.
+func fill_pet_pen(visitor: Node3D) -> void:
+	for look: Array in [["dog", "tan"], ["cat", "orange"], ["dog", "patch"], ["cat", "calico"]]:
+		var one := Critter.new()
+		one.kind = look[0]
+		one.coat = look[1]
+		one.player = visitor
+		one.quiet = true
+		one.info = {"bornAt": 0.0, "grownAt": 4.0}
+		one.pen = Rect2(TownScenery.PET_PEN).grow_individual(-0.5, -1.35, -0.5, -0.5)
+		one.position = Vector3(randf_range(one.pen.position.x, one.pen.end.x), 0, randf_range(one.pen.position.y, one.pen.end.y))
+		add_child(one)
+		one.refresh(1.0, "")
+
+
+## True for a tap on the pen or on who looks after it.
+func at_pet_pen(from: Vector3, direction: Vector3) -> bool:
+	var pen := Rect2(TownScenery.PET_PEN)
+	return AABB(Vector3(pen.position.x, 0, pen.position.y), Vector3(pen.size.x, 0.7, pen.size.y)).intersects_ray(from, direction) != null \
+			or AABB(Vector3(TownScenery.PET_KEEPER.x + 0.15, 0, TownScenery.PET_KEEPER.y + 0.15), Vector3(0.7, 1.7, 0.7)).intersects_ray(from, direction) != null
 
 
 ## The models at the Clothing Shop wear what is cheaper today.

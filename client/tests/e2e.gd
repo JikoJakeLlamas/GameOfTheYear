@@ -42,6 +42,8 @@ func _ready() -> void:
 	elif scenario == "animals":
 		await run_animals()
 		await run_food()
+	elif scenario == "pets":
+		await run_pets()
 	elif scenario == "ranks":
 		await run_ranks()
 		await run_hospital()
@@ -275,6 +277,8 @@ func run_animals() -> void:
 	await wait(0.6)
 	check(is_equal_approx(llama._body.scale.x, 1.0), "the llama is an adult after three days")
 	await shot("13-adult-llama")
+	Sounds.it._animal_wait = 0.0
+	llama.call_out()
 	var heard := game.sounds.played
 	check(heard.get("cluck_1", 0) + heard.get("cluck_2", 0) + heard.get("peep", 0) > 0 and heard.get("hum_1", 0) + heard.get("hum_2", 0) > 0, "the hen and the llama can be heard")
 	check(["tap", "plant", "harvest", "coin", "munch", "pop", "fanfare"].all(func(s: String) -> bool: return heard.get(s, 0) > 0), "work makes its sounds")
@@ -1474,6 +1478,121 @@ func run_store() -> void:
 	await tap_tile(Vector2i(12, 14))
 	await until(func() -> bool: return game.hud.owned("carrot") == had + 12)
 	check(game.farm.planting_at(Vector2i(12, 13)).is_empty() and not game.farm.planting_at(Vector2i(16, 14)).is_empty(), "the big basket harvests the tiles around")
+
+
+func run_pets() -> void:
+	await call_test("visitor")
+	await call_test("coins?to=1000")
+	await visitor_acts({"action": "adopt_pet", "kind": "cat", "coat": "gray", "name": "Luna"})
+	await call_test("coins?to=1000")
+	await game._connect_again()
+	await press(find("Town"))
+	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
+	await until(func() -> bool: return game.crowd._pets.size() == 1)
+	check(game.crowd._pets.values()[0].coat == "gray", "others are seen with their pets")
+	game.avatar.position = game.town.center(Vector2i(31, 42))
+	game.camera.zoom = 1.9
+	game.camera.snap()
+	await wait(1.2)
+	await shot("160-pet-pen")
+	game.camera.zoom = 1.0
+	game.camera.snap()
+	await wait(0.2)
+	await click(game.camera.unproject_position(game.town.center(TownScenery.PET_KEEPER) + Vector3(0, 1.0, 0)))
+	await until(func() -> bool: return find("Adopt_dog_tan") != null)
+	check(panel_fits(), "the adoption panel fits the screen")
+	await shot("161-adoption")
+	await press(find("Adopt_dog_tan"))
+	await until(func() -> bool: return find("NewPetName") != null)
+	check((find("NewPetName") as LineEdit).text == "Bantay" and panel_fits(), "a name is ready")
+	await shot("162-name")
+	await press(find("AdoptNow"))
+	await until(func() -> bool: return game.state["pets"].size() == 1)
+	check(coins() == 850 and game.state["pets"][0]["along"], "a puppy costs 150 coins and comes along")
+	var dog: Critter = game.herd.pet(int(game.state["pets"][0]["id"]))
+	game.avatar.position = game.town.center(Vector2i(27, 37))
+	await until(func() -> bool: return dog.position.distance_to(game.avatar.position) < 2.0)
+	check(dog._bubble.visible, "it asks for a cuddle")
+	await wait(0.4)
+	await click(game.camera.unproject_position(dog.position + Vector3(0, 0.45, 0)))
+	await until(func() -> bool: return find("Cuddle") != null)
+	check(panel_fits() and (find("Trick_sit") as Button).disabled, "tricks must be learned")
+	await press(find("Cuddle"))
+	await until(func() -> bool: return int(game.state["pets"][0]["bond"]) == 1)
+	check(game.hud._toast.text.contains("learned a new trick: sit"), "a cuddle brings a find and a trick")
+	await wait(0.3)
+	check(not dog._bubble.visible, "one cuddle a day counts")
+	game.hud.open_pet(int(game.state["pets"][0]["id"]))
+	await wait(0.2)
+	await shot("163-dog")
+	await press(find("Trick_sit"))
+	check(game.sounds.played.has("bark_1") or game.sounds.played.has("bark_2"), "the dog barks")
+	check(dog.action == "sit", "it sits when asked")
+	game.camera.zoom = 2.6
+	game.camera.snap()
+	await wait(1.4)
+	await shot("164-sit")
+	await game.perform("adopt_pet", {"kind": "cat", "coat": "calico", "name": "Muning"})
+	await game.perform("adopt_pet", {"kind": "dog", "coat": "choco", "name": "Brownie"})
+	check(not dog.visible, "only one pet walks along")
+	for each: Dictionary in game.state["pets"]:
+		await skip(1)
+	game.hud.open_pet(int(game.state["pets"][1]["id"]))
+	await wait(0.2)
+	check(panel_fits() and find("Pet_%d" % game.state["pets"][0]["id"]) != null, "the pet panel fits the screen")
+	await shot("165-more-pets")
+	await press(find("WalkPet"))
+	await until(func() -> bool: return game.state["pets"][1]["along"])
+	await press(find("Close"))
+	game.camera.zoom = 1.0
+	game.avatar.position = game.town.center(Vector2i(27, 40))
+	await press(find("Farm"))
+	await until(func() -> bool: return game.place == game.farm and not game.hud._cover.visible)
+	game.avatar.position = game.farm.center(Vector2i(8, 7))
+	game.camera.zoom = 2.0
+	game.camera.snap()
+	await wait(1.0)
+	check(dog.visible and dog.follow == null, "the others stay by the house")
+	await shot("166-home")
+	await game._go_inside()
+	await until(func() -> bool: return game.place == game.room and not game.hud._cover.visible)
+	check(_pets_shown(), "a pet may come inside")
+	await wait(0.6)
+	await shot("167-inside")
+	await game._go_outside()
+	await until(func() -> bool: return game.place == game.farm and not game.hud._cover.visible)
+	await press(find("Town"))
+	await until(func() -> bool: return game.place == game.town and game.crowd._people.size() == 1 and not game.hud._cover.visible)
+	await visit_kiko()
+	await until(func() -> bool: return game.place == game.visited and not game.hud._cover.visible)
+	check(game._visited_herd._pets.size() == 1, "visitors see the pets of a farm")
+	# Every movement of a grown dog and cat, for looking at.
+	var row := Node3D.new()
+	game.visited.add_child(row)
+	var moves := [["dog", "patch", "bow"], ["dog", "tan", "chase"], ["dog", "choco", "roll"], ["dog", "tan", "sit"], ["cat", "gray", "sit"], ["cat", "orange", "groom"], ["cat", "calico", "stretch"], ["cat", "orange", "roll"]]
+	for i in moves.size():
+		var one := Critter.new()
+		one.kind = moves[i][0]
+		one.coat = moves[i][1]
+		one.quiet = true
+		one.player = game.avatar
+		one.info = {"bornAt": 0.0, "grownAt": 1.0}
+		one.position = Vector3(7.7 + (i % 4) * 1.2, 0, 12.7 + (i / 4) * 1.9)
+		one.rotation.y = 0.5
+		row.add_child(one)
+		one.refresh(9.0, "")
+		one.set_process(false)
+		one.action = moves[i][2]
+		for step in 30:
+			one._action_time = Critter.LENGTHS[one.action] * 0.45
+			one._pose(0.05, false)
+	game.avatar.position = game.visited.center(Vector2i(9, 13))
+	game.camera.zoom = 3.0
+	game.camera.snap()
+	await wait(0.4)
+	await shot("168-moves")
+	row.queue_free()
+	game.camera.zoom = 1.0
 
 
 func run_vehicles() -> void:

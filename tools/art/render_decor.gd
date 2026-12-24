@@ -117,6 +117,12 @@ const PORTRAITS := {
 	"duck": [Vector3(0.0, 0.68, 0.24), 0.62, Color("#5b9fc4"), 0.55],
 	"goat": [Vector3(0.0, 1.2, 0.56), 0.92, Color("#6f8f4a"), 0.55],
 	"pig": [Vector3(0.0, 0.7, 0.55), 0.92, Color("#a8743f"), 0.5],
+	"dog_tan": [Vector3(0.0, 0.85, 0.42), 0.68, Color("#5b9fc4"), 0.5],
+	"dog_patch": [Vector3(0.0, 0.85, 0.42), 0.68, Color("#d98a4a"), 0.5],
+	"dog_choco": [Vector3(0.0, 0.85, 0.42), 0.68, Color("#7fae55"), -0.5],
+	"cat_orange": [Vector3(0.0, 0.67, 0.34), 0.54, Color("#4f9a8f"), 0.45],
+	"cat_gray": [Vector3(0.0, 0.67, 0.34), 0.54, Color("#d9807a"), 0.45],
+	"cat_calico": [Vector3(0.0, 0.67, 0.34), 0.54, Color("#8a78c4"), -0.45],
 }
 
 
