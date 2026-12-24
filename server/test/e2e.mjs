@@ -18,7 +18,7 @@ const batches = [
   { festival: 8813, helping: 8814, bazaar: 8815 },
   { photo: 8816, barangay: 8817, horses: 8818 },
   { deliveries: 8819, homes: 8820 },
-  { album: 8821, ranch: 8822 },
+  { album: 8821, ranch: 8822, babies: 8823 },
   { camera: 8800, town: 8803 },
 ]
   .map((batch) => Object.fromEntries(Object.entries(batch).filter(([scenario]) => !only || only.includes(scenario))))

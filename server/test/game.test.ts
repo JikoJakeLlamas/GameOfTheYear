@@ -520,7 +520,7 @@ test('players from before the llama gift get exactly one at start-up', () => {
     game.register(TOKEN, PROFILE);
     game.close();
     const db = new DatabaseSync(file);
-    db.exec('DROP TABLE animals');
+    db.exec('DELETE FROM animals');
     db.close();
     for (let i = 0; i < 2; i++) {
       game = new Game(file, () => 5000 + i);

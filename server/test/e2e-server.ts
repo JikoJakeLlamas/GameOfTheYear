@@ -1,7 +1,7 @@
 // Throwaway in-memory servers for the client end-to-end test, one per scenario so their clocks are independent.
 // POST /test/skip?ms=N moves a server's clock forward.
 // GET /test/suspend suspends everyone. GET /test/code answers with the last emailed code. /test/fb plays the part of Facebook.
-// GET /test/rich gives everyone 500 coins, /test/coins?to=30 that many, /test/give?item=corn&qty=5 those, /test/pantry 10 of everything recipes need, /test/tired 20 energy. /test/graduate finishes everyone's first quests. /test/sick makes everyone's bought animals ill, /test/bugs puts a snail on every growing crop, /test/album fills everyone's fish page and counts 150 caught fish. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
+// GET /test/rich gives everyone 500 coins, /test/coins?to=30 that many, /test/give?item=corn&qty=5 those, /test/pantry 10 of everything recipes need, /test/tired 20 energy. /test/graduate finishes everyone's first quests. /test/sick makes everyone's bought animals ill, /test/bugs puts a snail on every growing crop, /test/fur?kind=cow&fur=brown+black colors everyone's first animal of a kind, /test/album fills everyone's fish page and counts 150 caught fish. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
 // GET /test/visitor?at=barangay brings them to the barangay farm instead, and /test/harvested?total=499 sets what was brought in this week.
 // No festival is held until /test/festival?id= starts one.
 // The weather stays sunny until /test/weather?kind= changes it.
@@ -114,6 +114,11 @@ for (const port of ports) {
     }
     if (url.pathname === '/test/bugs') {
       game.db.prepare("UPDATE plantings SET pest = 'snail', pest_at = ? WHERE ready_at > ?").run(game.now(), game.now());
+      game.db.exec('UPDATE players SET rev = rev + 1');
+      return res.end('{}');
+    }
+    if (url.pathname === '/test/fur') {
+      game.db.prepare('UPDATE animals SET fur = ? WHERE id IN (SELECT min(id) FROM animals WHERE kind = ? GROUP BY player_id)').run(url.searchParams.get('fur'), url.searchParams.get('kind'));
       game.db.exec('UPDATE players SET rev = rev + 1');
       return res.end('{}');
     }

@@ -129,7 +129,7 @@ func refresh(now_ms: float, produce: String) -> void:
 	var grown := growth(now_ms)
 	var look: String = YOUNG.get(kind, kind) if grown < 0.5 else kind
 	_habits = HABITS[look]
-	var dress := "%s %d" % [info.get("coat", "chestnut"), int(info.get("cloth", 1))] if kind == "horse" else ""
+	var dress: String = "%s %d" % [info.get("coat", "chestnut"), int(info.get("cloth", 1))] if kind == "horse" else info.get("fur", "")
 	if look != _look or dress != _dress:
 		_look = look
 		_dress = dress
@@ -518,6 +518,8 @@ func _build() -> void:
 ## A sculpted part that turns around `joint`.
 func _part(called: String, joint: Vector3, parent: Node3D = null) -> Node3D:
 	var model := MeshKit.sculpted(called)
+	if kind != "horse" and not _dress.is_empty():
+		model.mesh = Fur.dyed(model.mesh, called, _dress)
 	model.position = -joint
 	var turning := Node3D.new()
 	turning.position = joint

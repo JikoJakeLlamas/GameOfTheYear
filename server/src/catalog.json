@@ -308,6 +308,22 @@
     "ghost": { "solid": true },
     "cauldron": { "solid": true }
   },
+  "nursery": {
+    "feedTimes": 4,
+    "restTimes": 4,
+    "surprise": 0.12,
+    "shopColor": 0.35,
+    "rehome": 0.1,
+    "colors": [
+      { "id": "plain", "name": "Plain" },
+      { "id": "cream", "name": "Cream", "color": "#f2d7a0" },
+      { "id": "brown", "name": "Brown", "color": "#9c6239" },
+      { "id": "black", "name": "Black", "color": "#4b4341" },
+      { "id": "gray", "name": "Gray", "color": "#9ba1a8" },
+      { "id": "golden", "name": "Golden", "color": "#eeb142", "rare": true },
+      { "id": "rose", "name": "Rose", "color": "#f0a6b4", "rare": true }
+    ]
+  },
   "ranch": {
     "barn": [
       { "name": "Old barn", "price": 0, "wood": 0, "more": 0 },
@@ -337,7 +353,8 @@
       { "event": "craft", "text": "Make things", "levels": [{"qty":30,"coins":50,"title":"Maker"},{"qty":250,"coins":200,"title":"Skilled Maker"},{"qty":1000,"coins":600,"title":"Master Maker"}] },
       { "event": "gather", "text": "Gather in the forest", "levels": [{"qty":60,"coins":50,"title":"Explorer"},{"qty":500,"coins":200,"title":"Forest Guide"},{"qty":2500,"coins":600,"title":"Guardian of the Forest"}] },
       { "event": "deliver", "text": "Deliver goods", "levels": [{"qty":100,"coins":50,"title":"Helper of the Town"},{"qty":800,"coins":200,"title":"Courier"},{"qty":3000,"coins":600,"title":"Star Courier"}] },
-      { "event": "help", "text": "Help friends", "levels": [{"qty":30,"coins":50,"title":"Good Neighbor"},{"qty":200,"coins":200,"title":"True Friend"},{"qty":800,"coins":600,"title":"Heart of Gold"}] }
+      { "event": "help", "text": "Help friends", "levels": [{"qty":30,"coins":50,"title":"Good Neighbor"},{"qty":200,"coins":200,"title":"True Friend"},{"qty":800,"coins":600,"title":"Heart of Gold"}] },
+      { "event": "breed", "text": "Raise babies of your own", "levels": [{"qty":5,"coins":50,"title":"Baby Sitter"},{"qty":40,"coins":200,"title":"Nursery Keeper"},{"qty":150,"coins":600,"title":"Master of the Herd"}] }
     ],
     "full": { "title": "Llama Town Legend", "coins": 1000 }
   },

@@ -16,6 +16,7 @@ import { HELP_SCHEMA, type HelpCatalog, Helpers } from './helpers.ts';
 import { Deliveries, DELIVERY_SCHEMA, type DeliveryCatalog } from './deliveries.ts';
 import { Album, ALBUM_SCHEMA, type AlbumCatalog } from './album.ts';
 import { Ranch, RANCH_SCHEMA, type RanchCatalog } from './ranch.ts';
+import { Nursery, type NurseryCatalog } from './nursery.ts';
 import { HOME_SCHEMA, Homes, type HomeTier } from './homes.ts';
 import { type PestCatalog, Pests } from './pests.ts';
 import { Forest, FOREST_SCHEMA, type ForestCatalog } from './forest.ts';
@@ -86,6 +87,7 @@ export type Catalog = {
   decor: Record<string, { price?: number; solid: boolean }>;
   album: AlbumCatalog;
   ranch: RanchCatalog;
+  nursery: NurseryCatalog;
   house: { paintPrice: number; roof: string[]; walls: string[]; tiers: HomeTier[] }; // the first colors are free
   quests: QuestCatalog;
   greetings: Record<string, { text: string; move: string }>;
@@ -334,6 +336,7 @@ export class Game {
   private room: Room;
   readonly homes: Homes;
   readonly ranch: Ranch;
+  readonly nursery: Nursery;
   readonly album: Album;
   private bank: Bank;
   private health: Health;
@@ -363,6 +366,7 @@ export class Game {
     this.ranks = new Ranks(this);
     this.homes = new Homes(this);
     this.ranch = new Ranch(this);
+    this.nursery = new Nursery(this);
     this.album = new Album(this);
     this.room = new Room(this);
     this.bank = new Bank(this);
@@ -417,6 +421,10 @@ export class Game {
       this.db.exec(`ALTER TABLE plantings ADD COLUMN pest TEXT; -- NULL for most crops
         ALTER TABLE plantings ADD COLUMN pest_at INTEGER; -- when it comes, or came
         PRAGMA user_version = 9;`);
+    if (Number(user_version) < 10)
+      this.db.exec(`ALTER TABLE animals ADD COLUMN fur TEXT NOT NULL DEFAULT 'plain plain'; -- the colors of coat and markings
+        ALTER TABLE animals ADD COLUMN rest_until INTEGER NOT NULL DEFAULT 0; -- after having a baby
+        PRAGMA user_version = 10;`);
   }
 
   /** The client makes the secret token, so repeating a lost registration returns the same player. */
@@ -503,7 +511,7 @@ export class Game {
       .map((r) => Object.assign({ ...r }, { fertilized: Boolean(r.fertilized), watered: Boolean(r.watered) }));
     const animals = this.db
       .prepare(
-        `SELECT id, kind, name, born_at AS bornAt, grown_at AS grownAt, ready_at AS readyAt, until AS sickUntil
+        `SELECT id, kind, name, born_at AS bornAt, grown_at AS grownAt, ready_at AS readyAt, until AS sickUntil, fur, rest_until AS restUntil
          FROM animals LEFT JOIN sick_animals ON animal_id = id AND until > ? WHERE animals.player_id = ? ORDER BY id`,
       )
       .all(this.now(), playerId)
@@ -690,7 +698,7 @@ export class Game {
       if (animal.buyPrice === undefined) throw new GameError(400, 'not_traded');
       if (this.countAnimals(id, kind) >= this.ranch.places(id, kind)) throw new GameError(409, 'pen_full');
       this.pay(id, animal.buyPrice);
-      this.addAnimal(id, kind);
+      this.nursery.born(id, kind, kind === 'horse' ? undefined : this.nursery.shopFur());
       return { kind, coins: -animal.buyPrice };
     },
 
@@ -1019,19 +1027,11 @@ export class Game {
     return Number(this.db.prepare('SELECT count(*) AS n FROM animals WHERE player_id = ? AND kind = ?').get(id, kind)!.n);
   }
 
-  private addAnimal(id: number, kind: string) {
-    const { name, growSeconds } = catalog.animals[kind];
-    const at = this.now();
-    this.db
-      .prepare('INSERT INTO animals (player_id, kind, name, born_at, grown_at) VALUES (?, ?, ?, ?, ?)')
-      .run(id, kind, name, at, at + growSeconds * 1000);
-  }
-
   /** Safe to repeat. Runs for new players, and at start-up for players from before a gift existed. */
   private giveGifts(id: number) {
     this.room.moveIn(id);
     for (const [kind, animal] of Object.entries(catalog.animals))
-      if (animal.gift && this.countAnimals(id, kind) === 0) this.addAnimal(id, kind);
+      if (animal.gift && this.countAnimals(id, kind) === 0) this.nursery.born(id, kind);
   }
 
   /** Feed and animals can swallow the last coins, so a player with no way to earn gets a few seeds. */

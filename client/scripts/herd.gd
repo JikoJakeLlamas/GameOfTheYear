@@ -40,6 +40,7 @@ func _process(delta: float) -> void:
 
 
 func set_animals(animals: Array) -> void:
+	var here := {}
 	for info: Dictionary in animals:
 		var id := int(info["id"])
 		if not _critters.has(id):
@@ -61,6 +62,11 @@ func set_animals(animals: Array) -> void:
 			_critters[id] = critter
 			_show(critter)
 		_critters[id].info = info
+		here[id] = true
+	for id: int in _critters.keys():
+		if not here.has(id):  # it lives with another family now
+			_critters[id].queue_free()
+			_critters.erase(id)
 
 
 ## Dogs and cats. One may walk with the player, the others stay around the house.

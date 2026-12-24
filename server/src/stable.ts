@@ -80,6 +80,11 @@ export class Stable {
     return horse;
   }
 
+  /** A newborn with the coat it got from its parents. */
+  foal(playerId: number, id: number, coat: string) {
+    this.save(playerId, { id, coat, cloth: BLUE });
+  }
+
   private save(playerId: number, { id, coat, cloth }: Horse) {
     this.game.db
       .prepare('INSERT INTO horses (animal_id, player_id, coat, cloth) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET coat = excluded.coat, cloth = excluded.cloth')

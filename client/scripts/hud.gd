@@ -109,6 +109,7 @@ var _fps: Label  # test builds on a phone only
 var _toast: Label
 var _toast_tween: Tween
 var _redraw_modal := Callable()
+var _pair: Array[int] = []  # the animals picked to have a baby
 var _found: PanelContainer  # says what is new in the album
 var _update_modal := Callable()  # runs every second while a panel shows a countdown
 var _state: Dictionary
@@ -797,6 +798,10 @@ func open_animals(kind: String) -> void:
 		box.add_child(_button("Stable", "Ride and groom", func() -> void:
 			_groom_pick.clear()
 			open_stable(), BLUE))
+	if pet.is_empty() and not _animals(kind).is_empty():
+		box.add_child(_button("Family", "Babies and colors", func() -> void:
+			_pair.clear()
+			open_family.call_deferred(kind), BLUE))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 	_update_modal = func() -> void:
 		var count := _count(kind)
@@ -827,6 +832,172 @@ func open_animals(kind: String) -> void:
 		feed.text = "Feed (%d feed)" % (count["hungry"] * int(animal["feed"])) if count["hungry"] > 0 else "Feed"
 		feed.disabled = count["hungry"] == 0
 	_update_modal.call()
+
+
+## Every animal of a kind with its colors. Two picked ones can have a baby, one can get a name or a new family.
+func open_family(kind: String) -> void:
+	var animal: Dictionary = _catalog["animals"][kind]
+	var rules: Dictionary = _catalog["nursery"]
+	var all := _animals(kind)
+	var box := _open_panel("%s: %d of %d" % [animal["plural"], all.size(), places(kind)])
+	box.add_theme_constant_override("separation", 12)
+	_redraw_modal = open_family.bind(kind)
+	_pair = _pair.filter(func(id: int) -> bool: return all.any(func(a: Dictionary) -> bool: return int(a["id"]) == id))
+	var grid := GridContainer.new()
+	grid.columns = clampi(all.size(), 1, 6)
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER | Control.SIZE_EXPAND
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	var portraits := {}
+	var notes := {}
+	var cards := {}
+	var refresh := []
+	for a: Dictionary in all:
+		var id := int(a["id"])
+		var card := Button.new()
+		card.name = "Animal_%d" % id
+		card.focus_mode = Control.FOCUS_NONE
+		card.custom_minimum_size = Vector2(132, 164)
+		card.pressed.connect(func() -> void:
+			if id in _pair:
+				_pair.erase(id)
+			else:
+				_pair.append(id)
+				if _pair.size() > 2:
+					_pair.pop_front()
+			refresh[0].call())
+		var stack := VBoxContainer.new()
+		stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 5)
+		stack.add_theme_constant_override("separation", 0)
+		stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var picture := TextureRect.new()
+		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		picture.texture = _portrait_of(a, card, portraits)
+		stack.add_child(picture)
+		var lines := [a["name"], fur_name(a), ""]
+		for i in 3:
+			var text := _label(lines[i], 15 if i == 0 else 13)
+			text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			text.clip_text = true
+			text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			stack.add_child(text)
+			if i == 2:
+				notes[id] = text
+		card.add_child(stack)
+		cards[id] = card
+		grid.add_child(card)
+	_scrolled(box, grid, "Family_" + kind, 340.0)
+	var hint := _centered_line("")
+	box.add_child(hint)
+	var row := HBoxContainer.new()
+	row.custom_minimum_size.x = 620
+	row.add_theme_constant_override("separation", 12)
+	var edit := LineEdit.new()
+	edit.name = "AnimalName"
+	edit.max_length = 16
+	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(edit)
+	var save := _button("NameAnimal", "Save name", func() -> void:
+		action_requested.emit("rename", {"animalId": _pair[0], "name": edit.text.strip_edges()}), BLUE)
+	var home := _button("Rehome", "Find it a new family", func() -> void: _ask_rehome.call_deferred(kind, _pair[0]), BROWN)
+	row.add_child(save)
+	row.add_child(home)
+	box.add_child(row)
+	var meals := int(animal["feed"]) * int(rules["feedTimes"])
+	var breed := _button("Breed", "Have a baby (%d feed)" % meals, func() -> void:
+		var pair := {"one": _pair[0], "other": _pair[1]}
+		_pair.clear()
+		close_modal()
+		action_requested.emit("breed", pair), GREEN)
+	box.add_child(breed)
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	refresh.append(func() -> void:
+		for id: int in cards:
+			var style := _box(Color(0.3, 0.36, 0.17) if id in _pair else Color(0.24, 0.18, 0.12), 14, 4, GREEN if id in _pair else GOLD.darkened(0.3), 3 if id in _pair else 2)
+			for state: String in ["normal", "hover", "pressed"]:
+				cards[id].add_theme_stylebox_override(state, style)
+		var one: Array = all.filter(func(a: Dictionary) -> bool: return _pair.size() == 1 and int(a["id"]) == _pair[0])
+		row.visible = not one.is_empty()
+		if row.visible:
+			edit.text = one[0]["name"]
+		_update_modal.call())
+	_update_modal = func() -> void:
+		for a: Dictionary in all:
+			notes[int(a["id"])].text = _family_note(a)
+		var picked := all.filter(func(a: Dictionary) -> bool: return int(a["id"]) in _pair)
+		var problem := ""
+		if all.size() >= places(kind):
+			problem = "The pen is full. A bigger barn has more room." if int(_state["ranch"]["barn"]) < _catalog["ranch"]["barn"].size() else "The pen is full."
+		elif picked.size() < 2:
+			problem = "Pick two grown animals for a baby." if picked.is_empty() else "Pick one more for a baby."
+		elif picked.any(func(a: Dictionary) -> bool: return not _family_note(a).is_empty()):
+			problem = "Both must be grown, well and rested."
+		elif owned("feed") < meals:
+			problem = "You need %d feed. You have %d." % [meals, owned("feed")]
+		breed.disabled = not problem.is_empty()
+		hint.text = problem if problem else "The coat comes from one parent, the markings from the other." if kind != "horse" else "The foal gets the coat of one parent."
+	refresh[0].call()
+
+
+## Why an animal cannot have a baby now, or empty.
+func _family_note(a: Dictionary) -> String:
+	var now: float = clock.call()
+	if now < a["grownAt"]:
+		return "Grows: " + duration(a["grownAt"] - now)
+	if is_sick(a):
+		return "Feels ill"
+	if now < a["restUntil"]:
+		return "Rests: " + duration(a["restUntil"] - now)
+	return ""
+
+
+## The colors of an animal in words.
+func fur_name(a: Dictionary) -> String:
+	if a["kind"] == "horse":
+		return _catalog["horses"]["coats"].filter(func(c: Dictionary) -> bool: return c["id"] == a["coat"])[0]["name"]
+	var names: Array = Array(a["fur"].split(" ")).map(func(id: String) -> String:
+		return _catalog["nursery"]["colors"].filter(func(c: Dictionary) -> bool: return c["id"] == id)[0]["name"])
+	return names[0] if names[0] == names[1] else "%s and %s" % [names[0], names[1].to_lower()]
+
+
+## A picture of one animal as it looks now. Animals that look the same share it.
+func _portrait_of(a: Dictionary, holder: Node, made: Dictionary) -> Texture2D:
+	var grown := clampf((clock.call() - a["bornAt"]) / (a["grownAt"] - a["bornAt"]), 0.0, 1.0)
+	var key := "%s %s %.1f" % [a.get("fur"), a.get("coat"), grown]
+	if not made.has(key):
+		var scene := SubViewport.new()
+		scene.size = Vector2i(122, 96)
+		scene.own_world_3d = true
+		_light_up(scene, Color("#86bb45"))
+		var model := Critter.new()
+		model.kind = a["kind"]
+		model.info = a
+		model.quiet = true
+		model.process_mode = Node.PROCESS_MODE_DISABLED
+		scene.add_child(model)
+		var tall: float = Critter.HEIGHTS[a["kind"]] * lerpf(0.62, 1.0, grown)
+		var lens := Camera3D.new()
+		lens.fov = 26.0
+		lens.position = Vector3(1.9, 1.5, 2.5) * tall * 0.72
+		scene.add_child(lens)
+		lens.look_at_from_position(lens.position, Vector3(0, tall * 0.5, 0))
+		lens.make_current()
+		model.ready.connect(func() -> void: model.refresh(clock.call(), ""))
+		holder.add_child(scene)
+		scene.render_target_update_mode = SubViewport.UPDATE_ONCE
+		made[key] = scene.get_texture()
+	return made[key]
+
+
+func _ask_rehome(kind: String, id: int) -> void:
+	var animal: Dictionary = _catalog["animals"][kind]
+	var one: Dictionary = _animals(kind).filter(func(a: Dictionary) -> bool: return int(a["id"]) == id)[0]
+	var box := _open_panel("Say goodbye to %s?" % one["name"])
+	box.add_child(_centered_line("A kind family in town will take care of it and gives you %d coins.\nIt cannot come back." % floori(int(animal["buyPrice"]) * float(_catalog["nursery"]["rehome"]))))
+	box.add_child(_button("KeepIt", "Keep it", func() -> void: open_family.call_deferred(kind), GREEN))
+	box.add_child(_button("GiveIt", "Let it go", func() -> void:
+		close_modal()
+		action_requested.emit("rehome", {"animalId": id}), RED))
 
 
 func _count(kind: String) -> Dictionary:

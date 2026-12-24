@@ -76,6 +76,8 @@ func _ready() -> void:
 		await run_album()
 	elif scenario == "ranch":
 		await run_ranch()
+	elif scenario == "babies":
+		await run_babies()
 	elif scenario == "homes":
 		await run_homes()
 	elif scenario == "house":
@@ -1475,6 +1477,99 @@ func run_ranch() -> void:
 	await visit_kiko()
 	await until(func() -> bool: return game.place == game.visited and not game.hud._cover.visible)
 	check(game.visited._ranch == str({"barn": 1.0, "fence": 2.0}), "visitors see the owner's fences")
+
+
+func run_babies() -> void:
+	await call_test("graduate")
+	await call_test("coins?to=20000")
+	await call_test("give?item=feed&qty=200")
+	await game._connect_again()
+	for i in 2:
+		await game.perform("buy_animal", {"kind": "cow"})
+		await game.perform("buy_animal", {"kind": "horse"})
+	await call_test("fur?kind=cow&fur=golden+brown")
+	await game._connect_again()
+	game.hud.open_animals("cow")
+	await wait(0.2)
+	check(panel_fits(), "the pen panel still fits the screen")
+	await press(find("Family"))
+	await until(func() -> bool: return find("Breed") != null)
+	var cows: Array = game.hud._animals("cow").map(func(a: Dictionary) -> int: return int(a["id"]))
+	for id: int in cows:
+		await press(find("Animal_%d" % id))
+	check((find("Breed") as Button).disabled, "calves are too young")
+	await press(find("Close"))
+	game.hud._pair.clear()
+	await skip(7_200_000)
+	await game._connect_again()
+	game.hud.open_family("cow")
+	await wait(0.4)
+	check(panel_fits() and game.hud.fur_name(game.hud._animals("cow")[0]) == "Golden and brown", "every cow shows its colors")
+	await press(find("Animal_%d" % cows[0]))
+	check(find("NameAnimal").is_visible_in_tree(), "one picked cow can get a name")
+	(find("AnimalName") as LineEdit).text = "Ginto"
+	await press(find("NameAnimal"))
+	await until(func() -> bool: return game.hud._animals("cow")[0]["name"] == "Ginto")
+	await wait(0.2)
+	await press(find("Animal_%d" % cows[1]))
+	check(not (find("Breed") as Button).disabled and not find("NameAnimal").is_visible_in_tree(), "two can have a baby")
+	await wait(0.3)
+	check(panel_fits(), "with two picked it fits")
+	await shot("290-family")
+	await press(find("Breed"))
+	await until(func() -> bool: return game.hud._animals("cow").size() == 3)
+	check(game.hud._toast.text.contains("A baby cow is born!"), "a calf is born")
+	check(game.hud.owned("feed") == 188, "it costs four meals")
+	game.avatar.position = game.farm.center(Scenery.gate("cow")) - Vector3(1, 0, 0)
+	game.camera.snap()
+	await wait(1.0)
+	await shot("291-calf")
+	game.hud.open_family("cow")
+	await wait(0.4)
+	for id: int in cows:
+		await press(find("Animal_%d" % id))
+	check((find("Breed") as Button).disabled, "the parents rest")
+	await shot("292-resting")
+	await press(find("Animal_%d" % cows[0]))
+	await press(find("Rehome"))
+	await until(func() -> bool: return find("GiveIt") != null)
+	check(panel_fits(), "the goodbye panel fits")
+	await shot("293-goodbye")
+	await press(find("KeepIt"))
+	await until(func() -> bool: return find("Breed") != null)
+	await press(find("Rehome"))
+	await until(func() -> bool: return find("GiveIt") != null)
+	var before := coins()
+	await press(find("GiveIt"))
+	await until(func() -> bool: return game.hud._animals("cow").size() == 2)
+	check(coins() == before + 20 and not game.herd._critters.has(cows[1]), "it moves out, for a few coins")
+
+	game.hud.open_animals("horse")
+	await wait(0.2)
+	check(panel_fits(), "the horse panel fits too")
+	await press(find("Family"))
+	await until(func() -> bool: return find("Breed") != null)
+	for horse: Dictionary in game.hud._animals("horse"):
+		await press(find("Animal_%d" % int(horse["id"])))
+	await wait(0.3)
+	await shot("294-horses")
+	await press(find("Breed"))
+	await until(func() -> bool: return game.hud._animals("horse").size() == 3)
+	check(game.hud._toast.text.contains("A baby horse is born!"), "a foal is born")
+
+	# A full pen of every color.
+	for i in 8:
+		await game.perform("buy_animal", {"kind": "chicken"})
+	for step in [2, 3]:
+		await call_test("give?item=wood&qty=100")
+		await game.perform("improve", {"what": "barn", "step": step})
+	for i in 4:
+		await game.perform("buy_animal", {"kind": "chicken"})
+	game.hud.open_family("chicken")
+	await wait(0.4)
+	check(game.hud._animals("chicken").size() == 12 and panel_fits(), "twelve chickens fit the screen")
+	await shot("295-chickens")
+	await press(find("Close"))
 
 
 func run_homes() -> void:

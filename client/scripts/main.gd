@@ -8,7 +8,7 @@ const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
 	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "shoo": "pop", "spray": "splash", "deliver": "coin", "skip_order": "pop", "buy_vehicle": "coin", "paint_vehicle": "craft", "groom": "chime", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "offer": "pop", "buy_offer": "coin", "take_back": "pop", "take_earnings": "coin", "barangay_reward": "fanfare", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
-	"wear_title": "pop", "improve": "craft", "paint_house": "craft", "grow_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
+	"wear_title": "pop", "improve": "craft", "breed": "chime", "rehome": "coin", "paint_house": "craft", "grow_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
 const MESSAGES := {
 	"offline": "No connection. Please try again.",
@@ -85,6 +85,11 @@ const MESSAGES := {
 	"already_ripe": "This one is ripe. Harvest it!",
 	"blocks_door": "Leave the door free, please.",
 	"not_sleepy": "You are not sleepy yet.",
+	"parents_too_young": "They are still too young.",
+	"parents_ill": "They must be well first.",
+	"parents_resting": "The parents are still resting.",
+	"bad_pair": "Pick two animals of the same kind.",
+	"stays_with_you": "This one stays with you.",
 	"best_already": "It is already the best there is!",
 	"still_building": "The builders are still working on your house.",
 	"biggest_house": "Your house is already the biggest in town!",
@@ -273,6 +278,7 @@ func _connect() -> void:
 		hud.show_offline(api.base_url)
 		return
 	catalog = reply["data"]
+	Fur.colors = catalog["nursery"]["colors"]
 	reply = await api.fetch_auth_config()
 	if not reply["ok"]:
 		hud.show_offline(api.base_url)
@@ -1073,6 +1079,11 @@ func perform(action: String, params: Dictionary) -> bool:
 				news += "\nIt is all in your wardrobe now."
 				Sounds.play("coin", -4.0)
 			avatar.emote("wave")
+		"breed":
+			news = "A baby %s is born! %s." % [catalog["animals"][result["kind"]]["name"].to_lower(), hud.fur_name(result)]
+			avatar.emote("cheer")
+		"rehome":
+			news = "It has a new family in town now. +%d coins" % result["coins"]
 		"improve":
 			news = "Your new %s! %s" % [catalog["ranch"][result["what"]][int(result["step"]) - 1]["name"].to_lower() if result["what"] == "barn" else "fences are up", "There is room for more animals." if result["what"] == "barn" else "Your animals will feel ill less often."]
 			avatar.emote("cheer")
