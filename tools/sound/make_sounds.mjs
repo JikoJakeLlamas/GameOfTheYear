@@ -392,3 +392,23 @@ song('town', 112, [
     add(all, shake, at + i * half, i % 2 ? 0.04 : 0.08);
   }
 });
+
+// Jingle Bells (James Pierpont, 1857, free for everyone), for the town in December.
+const bells = highpass(make(0.16, (t) => [4300, 5230, 6070, 7310].reduce((sum, f) => sum + Math.sin(TAU * f * t), 0) * Math.exp(-t * 26)), 3000);
+const CHORUS = [
+  ['C', 'E5 . E5 . E5 . . .'], ['C', 'E5 . E5 . E5 . . .'], ['C', 'E5 . G5 . C5 . . D5'], ['C', 'E5 . . . . . . .'],
+  ['F', 'F5 . F5 . F5 . . F5'], ['C', 'F5 . E5 . E5 . E5 E5'],
+];
+song('christmas', 172, [
+  ['C', 'G4 . E5 . D5 . C5 .'], ['C', 'G4 . . . . . G4 G4'], ['C', 'G4 . E5 . D5 . C5 .'], ['F', 'A4 . . . . . . .'],
+  ['Dm', 'A4 . F5 . E5 . D5 .'], ['G', 'B4 . . . . . . .'], ['G', 'G5 . G5 . F5 . D5 .'], ['C', 'E5 . . . . . . .'],
+  ['C', 'G4 . E5 . D5 . C5 .'], ['C', 'G4 . . . . . . .'], ['C', 'G4 . E5 . D5 . C5 .'], ['F', 'A4 . . . . . A4 .'],
+  ['Dm', 'A4 . F5 . E5 . D5 .'], ['G', 'G5 . G5 . G5 . G5 .'], ['G', 'A5 . G5 . F5 . D5 .'], ['C', 'C5 . . . G5 . . .'],
+  ...CHORUS, ['G', 'E5 . D5 . D5 . E5 .'], ['G', 'D5 . . . G5 . . .'],
+  ...CHORUS, ['G', 'G5 . G5 . F5 . D5 .'], ['C', 'C5 . . . . . . .'],
+], (all, [name], at, half) => {
+  const [bass, ...notes] = CHORDS[name];
+  for (const i of [0, 4]) add(all, string(hz(bass) * (i ? 1.5 : 1), 1), at + i * half, 0.5);
+  for (const i of [2, 6]) notes.forEach((n, k) => add(all, string(hz(n), 0.5), at + i * half + k * 0.012, 0.22));
+  for (const i of [0, 2, 4, 6]) add(all, bells, at + i * half, i % 4 ? 0.035 : 0.05);
+});

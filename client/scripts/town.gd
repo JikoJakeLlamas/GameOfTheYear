@@ -41,6 +41,9 @@ const PET_KEEPER_LOOK := {"body": "woman", "skin": "#d9a37a", "hair": "#6b3f22",
 const GREET_SECONDS := 4.0
 
 var to_forest: Rect2i  # the end of the road that leads there
+var festival := ""  # which one is held now, or empty
+var _festival_look: FestivalScenery
+var _festival_talk := ""
 var sky_talk := ""  # a key of SKY_TALK, or empty
 var _models: Array[Avatar] = []
 var _deals := {}
@@ -133,6 +136,27 @@ func show_deals(deals: Dictionary) -> void:
 		_models[i].dress(look)
 
 
+## Decorates the plaza, or clears it when id is empty.
+func show_festival(id: String, hello: String) -> void:
+	if id == festival:
+		return
+	festival = id
+	_festival_talk = hello
+	if _festival_look:
+		_festival_look.queue_free()
+		_festival_look = null
+	_grid.fill_solid_region(FestivalScenery.CENTER, not id.is_empty())
+	if not id.is_empty():
+		_festival_look = FestivalScenery.new()
+		_festival_look.build(id)
+		add_child(_festival_look)
+
+
+func at_festival(from: Vector3, direction: Vector3) -> bool:
+	var middle := Vector3(FestivalScenery.CENTER.get_center().x, 0, FestivalScenery.CENTER.get_center().y)
+	return not festival.is_empty() and AABB(middle - Vector3(1.1, 0, 1.1), Vector3(2.2, 3.6, 2.2)).intersects_ray(from, direction) != null
+
+
 ## The tile in front of a building's door.
 func door(id: String) -> Vector2i:
 	var rect: Rect2i = TownScenery.BUILDINGS[id]["rect"]
@@ -167,6 +191,8 @@ func greet(person: Avatar, visitor: Vector3) -> String:
 	var to := visitor - person.position
 	person.rotation.y = atan2(to.x, to.z)
 	_pause[person] = GREET_SECONDS
+	if not festival.is_empty() and _folk.find(person) % 2 == 1:
+		return "%s: %s" % [person.name, _festival_talk]
 	var about_sky: bool = SKY_TALK.has(sky_talk) and _folk.find(person) % 2 == 0
 	return "%s: %s" % [person.name, SKY_TALK[sky_talk] if about_sky else FOLK[str(person.name)]]
 

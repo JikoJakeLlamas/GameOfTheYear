@@ -9,7 +9,7 @@ export type Quest = {
   event: string;
   of?: string; // only this item, crop or animal counts
   qty: number;
-  reward: { coins?: number; items?: Record<string, number | undefined> };
+  reward: { coins?: number; stars?: number; items?: Record<string, number | undefined> };
   needs?: string; // offered only to players who have this animal, a 'tree' or a 'friend'
 };
 export type QuestCatalog = {

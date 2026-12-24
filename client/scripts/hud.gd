@@ -64,6 +64,7 @@ var _play: Control
 var _name: Label
 var _coins: Label
 var _clock: Label
+var _festival: Button  # only there while one is held
 var _place: Label
 var _weather: Button
 var _fish_label: Label
@@ -224,6 +225,7 @@ func show_state(state: Dictionary, catalog: Dictionary) -> void:
 	_draw_energy()
 	show_gifts(int(state["gifts"]))
 	_draw_ride()
+	_draw_festival()
 	if _redraw_modal.is_valid():
 		_redraw_modal.call()
 
@@ -1004,6 +1006,8 @@ func reward_text(reward: Dictionary) -> String:
 	var parts := PackedStringArray()
 	if reward.get("coins", 0) > 0:
 		parts.append("+%d coins" % reward["coins"])
+	if reward.get("stars", 0) > 0:
+		parts.append("+%d stars" % reward["stars"])
 	var items: Dictionary = reward.get("items", {})
 	for item: String in items:
 		parts.append("+%d %s" % [items[item], _catalog["items"][item]["name"].to_lower()])
@@ -1037,6 +1041,9 @@ func open_quests() -> void:
 			var left: float = quests["nextDayAt"] - clock.call()
 			heading.text = "Today's quests. New ones in %s" % duration(left) if left > 0.0 else "New quests are ready. Play a little to see them."
 		_update_modal.call()
+	var next: Variant = _state["festival"]["next"]
+	if _state["festival"]["now"] == null and next != null:
+		box.add_child(_centered_line("Next festival in town: %s, in %s." % [festival(next["id"])["name"], duration(next["startsAt"] - clock.call())]))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
@@ -1070,6 +1077,101 @@ func _quest_row(box: VBoxContainer, quest: Dictionary, amount: int, done: bool) 
 	bar.add_child(count)
 	column.add_child(bar)
 	box.add_child(card)
+
+
+func festival(id: String) -> Dictionary:
+	for each: Dictionary in _catalog["festivals"]["list"]:
+		if each["id"] == id:
+			return each
+	return {}
+
+
+func _draw_festival() -> void:
+	var now: Variant = _state["festival"]["now"]
+	_festival.visible = now != null
+	if now != null:
+		var about := festival(now["id"])
+		var opened := _gift_opened()
+		_festival.text = about["name"] if opened else "Open gift"
+		_festival.icon = load("res://art/%s.png" % (about["icon"] if opened else "gift"))
+
+
+## A new gift waits after midnight, also while the game stays open.
+func _gift_opened() -> bool:
+	return _state["festival"]["now"]["giftOpened"] and clock.call() < _state["quests"]["nextDayAt"]
+
+
+## Today's gift and tasks on the left, what stars can buy on the right.
+func open_festival() -> void:
+	var now: Variant = _state["festival"]["now"]
+	if now == null:
+		close_modal()
+		return
+	stop_building()
+	var about := festival(now["id"])
+	var stars := int(_state["festival"]["stars"])
+	var box := _open_panel(about["name"])
+	_redraw_modal = open_festival
+	var purse := HBoxContainer.new()
+	purse.alignment = BoxContainer.ALIGNMENT_CENTER
+	purse.add_theme_constant_override("separation", 8)
+	purse.add_child(_picture("star", 34))
+	purse.add_child(_label("You have %d stars" % stars, 20))
+	var ends := _label("", 18)
+	purse.add_child(ends)
+	_update_modal = func() -> void: ends.text = "   Ends in %s" % duration(maxf(now["endsAt"] - clock.call(), 0.0))
+	_update_modal.call()
+	box.add_child(purse)
+	var halves := HBoxContainer.new()
+	halves.add_theme_constant_override("separation", 14)
+	box.add_child(halves)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 10)
+	halves.add_child(left)
+	var gift := _card(left)
+	gift.add_child(_picture("gift", 56))
+	var rules: Dictionary = _catalog["festivals"]
+	if _gift_opened():
+		var line := _label("You opened today's gift. There is a new one tomorrow.", 18)
+		line.custom_minimum_size = Vector2(480, 56)
+		line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		gift.add_child(line)
+	else:
+		var text := _label("Today's gift\n%s" % reward_text({"stars": rules["giftStars"], "coins": rules["giftCoins"]}), 18)
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		gift.add_child(text)
+		var here := _where == "town"
+		var open := _button("OpenGift", "Open it" if here else "It is on the plaza. Go!", func() -> void:
+			if here:
+				action_requested.emit("festival_gift", {})
+			else:
+				close_modal()
+				map_chosen.emit("town"), GREEN)
+		open.disabled = not here and _where not in ["farm", "forest", "visit"]
+		gift.add_child(open)
+	for entry: Dictionary in now["tasks"]:
+		for task: Dictionary in about["tasks"]:
+			if task["id"] == entry["id"]:
+				var quest := task.duplicate()
+				quest["reward"] = {"stars": rules["taskStars"]}
+				_quest_row(left, quest, int(entry["amount"]), entry["done"])
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 10)
+	halves.add_child(right)
+	for prize: String in about["prizes"]:
+		var card := _card(right)
+		card.add_child(_picture(prize, 92))
+		var side := VBoxContainer.new()
+		side.custom_minimum_size.x = 170
+		side.alignment = BoxContainer.ALIGNMENT_CENTER
+		side.add_child(_label(_catalog["items"][prize]["name"] + (" (%d)" % owned(prize) if owned(prize) else ""), 19))
+		var cost := int(about["prizes"][prize])
+		var get_it := _button("Swap_" + prize, "%d stars" % cost, func() -> void: action_requested.emit("swap_stars", {"prize": prize}), BLUE)
+		get_it.disabled = stars < cost
+		side.add_child(get_it)
+		card.add_child(side)
+	box.add_child(_centered_line("These decorations are for your farm. Stars are kept for the next festival."))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
 ## Small reminder of the next step for new players. Gone once the guide is finished.
@@ -2485,6 +2587,17 @@ func _build_top_right() -> void:
 		_weather.add_theme_stylebox_override(style, _box(DARK, 12, 3, GOLD.darkened(0.25), 2))
 	_weather.pressed.connect(open_weather)
 	column.add_child(_weather)
+	_festival = Button.new()
+	_festival.name = "Festival"
+	_festival.focus_mode = Control.FOCUS_NONE
+	_festival.visible = false
+	_festival.add_theme_font_size_override("font_size", 17)
+	_festival.add_theme_constant_override("icon_max_width", 34)
+	_festival.custom_minimum_size.y = 46
+	for style: String in ["normal", "hover", "pressed"]:
+		_festival.add_theme_stylebox_override(style, _box(Color("#8a2f3a"), 12, 3, GOLD, 2))
+	_festival.pressed.connect(open_festival)
+	column.add_child(_festival)
 	_play.add_child(column)
 	var ticker := Timer.new()
 	ticker.wait_time = 1.0
@@ -2522,6 +2635,7 @@ func _tick() -> void:
 	_show_badge("craft", _finished_crafts())
 	_draw_sky()
 	_draw_energy()
+	_draw_festival()
 
 
 func _draw_sky() -> void:

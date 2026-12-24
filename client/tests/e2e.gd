@@ -42,6 +42,8 @@ func _ready() -> void:
 	elif scenario == "animals":
 		await run_animals()
 		await run_food()
+	elif scenario == "festival":
+		await run_festival()
 	elif scenario == "forest":
 		await run_forest()
 	elif scenario == "pets":
@@ -1480,6 +1482,88 @@ func run_store() -> void:
 	await tap_tile(Vector2i(12, 14))
 	await until(func() -> bool: return game.hud.owned("carrot") == had + 12)
 	check(game.farm.planting_at(Vector2i(12, 13)).is_empty() and not game.farm.planting_at(Vector2i(16, 14)).is_empty(), "the big basket harvests the tiles around")
+
+
+func run_festival() -> void:
+	check(find("Festival") == null or not (find("Festival") as Button).is_visible_in_tree(), "no festival, no button")
+	game.hud.open_quests()
+	await wait(0.2)
+	check(panel_fits(), "quests fit the screen")
+	await press(find("Close"))
+	await call_test("festival?id=christmas")
+	await call_test("graduate")
+	await game._connect_again()
+	check((find("Festival") as Button).is_visible_in_tree() and (find("Festival") as Button).text == "Open gift", "a gift waits")
+	await shot("179-button")
+	await press(find("Festival"))
+	await until(func() -> bool: return find("OpenGift") != null)
+	check(panel_fits() and (find("Swap_parol") as Button).disabled, "the festival panel fits the screen")
+	await shot("180-festival-farm")
+	await press(find("OpenGift"))
+	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
+	check(game.town.festival == "christmas" and not game.town.is_open(FestivalScenery.CENTER.position), "the plaza has a tree")
+	check(game.sounds._song == "christmas", "and its own song")
+	await wait(1.0)
+	await shot("181-arrival")
+	game.avatar.position = game.town.center(Vector2i(24, 22))
+	game.camera.snap()
+	await wait(0.6)
+	await shot("182-plaza")
+	await click(game.camera.unproject_position(Vector3(27, 1.4, 20.6)))
+	await until(func() -> bool: return find("OpenGift") != null)
+	await press(find("OpenGift"))
+	await until(func() -> bool: return int(game.state["festival"]["stars"]) == 3)
+	check(find("OpenGift") == null and (find("Festival") as Button).text == "Christmas", "one gift a day")
+	check(game.hud._toast.text.contains("+3 stars"), "it says what was inside")
+	# Tasks count while playing. Which three come up depends on the day.
+	var before := int(game.state["festival"]["stars"])
+	for i in game.catalog["forest"]["spots"].size():
+		await game.perform("gather", {"spot": i})
+	for each: Dictionary in game.state["festival"]["now"]["tasks"]:
+		if each["id"] in ["wood", "berries"]:
+			check(each["done"], "gathering counts")
+			before += 2
+	check(int(game.state["festival"]["stars"]) == before, "tasks give stars")
+	for i in 3:
+		await skip(86_400_000)
+		await game.perform("festival_gift", {})
+	await game._connect_again()
+	game.hud.open_festival()
+	await wait(0.3)
+	check(panel_fits(), "the panel still fits")
+	await shot("183-stars")
+	await press(find("Swap_parol"))
+	await until(func() -> bool: return game.hud.owned("parol") == 1)
+	await press(find("Close"))
+	var person: Avatar = game.town._folk[1]
+	check(game.town.greet(person, game.avatar.position).contains("Merry Christmas"), "townsfolk talk about it")
+	game._go_to("farm")
+	await until(func() -> bool: return game.place == game.farm and not game.hud._cover.visible)
+	check(game.sounds._song == "farm", "the farm keeps its song")
+	await game.perform("place_decor", {"kind": "parol", "x": 6, "y": 10})
+	game.avatar.position = game.farm.center(Vector2i(7, 11))
+	game.camera.zoom = 2.0
+	game.camera.snap()
+	await wait(1.0)
+	await shot("184-parol")
+	game.camera.zoom = 1.0
+	# The others, and a plain plaza afterwards.
+	game._go_to("town")
+	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
+	for id: String in ["hearts", "fiesta", "halloween"]:
+		await call_test("festival?id=" + id)
+		await game._connect_again()
+		check(game.town.festival == id, id + " decorates the plaza")
+		game.avatar.position = game.town.center(Vector2i(24, 22))
+		game.camera.snap()
+		game.hud.open_festival()
+		await wait(0.3)
+		check(panel_fits(), id + " panel fits")
+		await shot("185-" + id)
+		await press(find("Close"))
+	await call_test("festival?id=none")
+	await game._connect_again()
+	check(game.town.festival.is_empty() and game.town.is_open(FestivalScenery.CENTER.position) and not (find("Festival") as Button).is_visible_in_tree(), "all is put away again")
 
 
 func run_forest() -> void:

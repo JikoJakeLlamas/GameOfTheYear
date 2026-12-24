@@ -52,6 +52,18 @@
     "fruit_cake": { "name": "Strawberry cake", "sellPrice": 100 },
     "truffle_pasta": { "name": "Truffle pasta", "sellPrice": 165 },
     "blanket": { "name": "Wool blanket", "sellPrice": 200 },
+    "parol": { "name": "Parol" },
+    "snowman": { "name": "Snowman" },
+    "christmas_tree": { "name": "Christmas tree" },
+    "balloons": { "name": "Heart balloons" },
+    "heart_bush": { "name": "Heart bush" },
+    "love_bench": { "name": "Love bench" },
+    "bunting": { "name": "Bunting" },
+    "clay_pots": { "name": "Clay pots" },
+    "kubo": { "name": "Small nipa hut" },
+    "pumpkin": { "name": "Carved pumpkins" },
+    "ghost": { "name": "Friendly ghost" },
+    "cauldron": { "name": "Cauldron" },
     "wood": { "name": "Wood", "sellPrice": 2 },
     "mushroom": { "name": "Mushroom", "sellPrice": 5 },
     "wildflower": { "name": "Wildflower", "sellPrice": 3 },
@@ -245,7 +257,19 @@
     "sprinkler": { "price": 75, "solid": true },
     "birdhouse": { "solid": true },
     "campfire": { "solid": true },
-    "flower_arch": { "solid": false }
+    "flower_arch": { "solid": false },
+    "parol": { "solid": true },
+    "snowman": { "solid": true },
+    "christmas_tree": { "solid": true },
+    "balloons": { "solid": true },
+    "heart_bush": { "solid": true },
+    "love_bench": { "solid": true },
+    "bunting": { "solid": false },
+    "clay_pots": { "solid": true },
+    "kubo": { "solid": true },
+    "pumpkin": { "solid": true },
+    "ghost": { "solid": true },
+    "cauldron": { "solid": true }
   },
   "house": {
     "paintPrice": 30,
@@ -298,6 +322,62 @@
     "fertilizer": { "item": "fertilizer", "left": 0.5 },
     "sprinkler": { "decor": "sprinkler", "growth": 1.25 },
     "basket": { "item": "basket" }
+  },
+  "festivals": {
+    "giftStars": 3,
+    "giftCoins": 10,
+    "taskStars": 2,
+    "tasksPerDay": 3,
+    "list": [
+      {
+        "id": "christmas", "name": "Christmas", "icon": "parol", "from": "12-16", "to": "01-06",
+        "hello": "Merry Christmas! Did you open your gift under the big tree?",
+        "tasks": [
+          {"id":"wood","text":"Gather 8 wood for the Christmas fire","event":"gather","of":"wood","qty":8},
+          {"id":"feast","text":"Harvest 12 crops for Noche Buena","event":"harvest","qty":12},
+          {"id":"cook","text":"Make 2 things for the table","event":"craft","qty":2},
+          {"id":"carol","text":"Greet 3 times in town, like a caroler","event":"greet","qty":3},
+          {"id":"berries","text":"Gather 6 berries for the wreaths","event":"gather","of":"berries","qty":6}
+        ],
+        "prizes": {"parol":8,"snowman":12,"christmas_tree":18}
+      },
+      {
+        "id": "hearts", "name": "Hearts Day", "icon": "balloons", "from": "02-08", "to": "02-16",
+        "hello": "Happy Hearts Day! Look at all the flowers on the plaza.",
+        "tasks": [
+          {"id":"bouquet","text":"Gather 6 wildflowers for a bouquet","event":"gather","of":"wildflower","qty":6},
+          {"id":"sweets","text":"Make 2 things for someone you love","event":"craft","qty":2},
+          {"id":"hello","text":"Greet 3 times in town","event":"greet","qty":3},
+          {"id":"care","text":"Feed 3 animals with love","event":"feed","qty":3},
+          {"id":"dinner","text":"Harvest 12 crops for a dinner","event":"harvest","qty":12}
+        ],
+        "prizes": {"balloons":8,"heart_bush":12,"love_bench":18}
+      },
+      {
+        "id": "fiesta", "name": "Fiesta", "icon": "bunting", "from": "05-15", "to": "05-31",
+        "hello": "Happy fiesta! Come and see the pole with ribbons.",
+        "tasks": [
+          {"id":"harvest","text":"Harvest 15 crops for the fiesta","event":"harvest","qty":15},
+          {"id":"fish","text":"Catch 2 fish for the grill","event":"reel","qty":2},
+          {"id":"cook","text":"Make 3 things for the guests","event":"craft","qty":3},
+          {"id":"flowers","text":"Gather 6 wildflowers for the parade","event":"gather","of":"wildflower","qty":6},
+          {"id":"stall","text":"Sell 15 things for the fiesta","event":"sell","qty":15}
+        ],
+        "prizes": {"bunting":6,"clay_pots":12,"kubo":20}
+      },
+      {
+        "id": "halloween", "name": "Halloween", "icon": "pumpkin", "from": "10-25", "to": "11-02",
+        "hello": "Boo! Did the big pumpkin scare you?",
+        "tasks": [
+          {"id":"mushrooms","text":"Gather 3 mushrooms for the brew","event":"gather","of":"mushroom","qty":3},
+          {"id":"treats","text":"Make 2 things for the visitors","event":"craft","qty":2},
+          {"id":"boo","text":"Say hello 3 times in town","event":"greet","qty":3},
+          {"id":"fire","text":"Gather 8 wood for the cauldron","event":"gather","of":"wood","qty":8},
+          {"id":"harvest","text":"Harvest 12 crops before dark","event":"harvest","qty":12}
+        ],
+        "prizes": {"pumpkin":8,"ghost":12,"cauldron":18}
+      }
+    ]
   },
   "forest": {
     "regrowSeconds": 14400,

@@ -8,6 +8,7 @@ import { Garage, GARAGE_SCHEMA, type VehicleCatalog } from './garage.ts';
 import { Health, HEALTH_SCHEMA, type HealthCatalog } from './health.ts';
 import { Supplies, type SuppliesCatalog } from './supplies.ts';
 import { type PetCatalog, Pets, PETS_SCHEMA } from './pets.ts';
+import { FESTIVAL_SCHEMA, type FestivalCatalog, Festivals } from './festivals.ts';
 import { Forest, FOREST_SCHEMA, type ForestCatalog } from './forest.ts';
 import { Workshop, WORKSHOP_SCHEMA } from './workshop.ts';
 import { Room, ROOM_SCHEMA, type RoomCatalog } from './room.ts';
@@ -64,10 +65,11 @@ export type Catalog = {
   weather: WeatherCatalog;
   pets: PetCatalog;
   forest: ForestCatalog;
+  festivals: FestivalCatalog;
   energy: Energy;
   fishing: Fishing;
   farm: { size: number; house: Rect; market: Rect };
-  /** Farm decorations. Those without a price are made with Craft. The key is also the item kept in the bag. Solid ones cannot be walked through. */
+  /** Farm decorations. Those without a price are made with Craft or come from a festival. The key is also the item kept in the bag. Solid ones cannot be walked through. */
   decor: Record<string, { price?: number; solid: boolean }>;
   house: { paintPrice: number; roof: string[]; walls: string[] }; // the first colors are free
   quests: QuestCatalog;
@@ -317,6 +319,7 @@ export class Game {
   private supplies: Supplies;
   private workshop: Workshop;
   private forest: Forest;
+  festivals: Festivals;
   pets: Pets;
 
   constructor(dbPath: string, now: () => number = Date.now) {
@@ -324,7 +327,7 @@ export class Game {
     this.now = now;
     this.weather = new Weather(now);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA + FOREST_SCHEMA);
+    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA + FOREST_SCHEMA + FESTIVAL_SCHEMA);
     this.quests = new Quests(this.db, now, (id, { coins, items }) => {
       if (coins) this.db.prepare('UPDATE players SET coins = coins + ? WHERE id = ?').run(coins, id);
       for (const [item, qty] of Object.entries(items ?? {})) if (qty) this.addItem(id, item, qty);
@@ -337,6 +340,7 @@ export class Game {
     this.supplies = new Supplies(this);
     this.workshop = new Workshop(this);
     this.forest = new Forest(this);
+    this.festivals = new Festivals(this, this.quests);
     this.pets = new Pets(this);
     this.beforeDelete.push((id) => this.ranks.forget(id));
     this.moreActions.give_heart = (id) => this.ranks.giveHeart(id);
@@ -408,7 +412,7 @@ export class Game {
   deletePlayer(id: number) {
     this.transaction(() => {
       for (const erase of this.beforeDelete) erase(id);
-      for (const table of ['forest_spots', 'pets', 'workshops', 'recipes', 'vehicles', 'health', 'savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'animals', 'inventory'])
+      for (const table of ['festival_days', 'festival_stars', 'forest_spots', 'pets', 'workshops', 'recipes', 'vehicles', 'health', 'savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
       this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
@@ -494,6 +498,7 @@ export class Game {
       ride: this.garage.riding(playerId),
       pets: this.pets.view(playerId),
       forest: this.forest.view(playerId),
+      festival: this.festivals.view(playerId),
       workshop: { spots: this.workshop.spots(playerId), recipes: this.workshop.recipes(playerId) },
       visits: VISITS[Number(p.visits_open)]!,
       land: Number(p.land),
@@ -536,7 +541,7 @@ export class Game {
       if (HARVESTS.has(action)) this.ranks.earn(playerId, outcome.items ?? { [outcome.item!]: outcome.qty! });
       const effort = catalog.energy.costs[action];
       if (effort && !this.health.boosted(playerId)) this.addEnergy(playerId, -effort);
-      const { finished } = this.quests.record(playerId, action, outcome.item ?? outcome.kind ?? outcome.planted, outcome.qty ?? outcome.fed ?? 1);
+      const { finished } = this.track(playerId, action, outcome.item ?? outcome.kind ?? outcome.planted, outcome.qty ?? outcome.fed ?? 1);
       const result = { ...outcome, help: this.helpIfBroke(playerId), quests: finished };
       this.db
         .prepare('INSERT INTO requests (player_id, request_id, fingerprint, result, at) VALUES (?, ?, ?, ?, ?)')
@@ -546,10 +551,16 @@ export class Game {
     });
   }
 
+  /** Counts towards the quests and the festival. */
+  private track(playerId: number, event: string, of: string | undefined, qty: number) {
+    const [quests, festival] = [this.quests, this.festivals].map((each) => each.record(playerId, event, of, qty)) as [ReturnType<Quests['record']>, ReturnType<Quests['record']>];
+    return { finished: [...quests.finished, ...festival.finished], changed: quests.changed || festival.changed };
+  }
+
   /** For things done outside act(), such as visiting the town. Returns the finished quests, or null if nothing changed. */
   recordQuest(playerId: number, event: string) {
     return this.transaction(() => {
-      const { finished, changed } = this.quests.record(playerId, event, undefined, 1);
+      const { finished, changed } = this.track(playerId, event, undefined, 1);
       if (changed) this.db.prepare('UPDATE players SET rev = rev + 1 WHERE id = ?').run(playerId);
       return changed ? finished : null;
     });

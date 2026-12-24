@@ -2,7 +2,7 @@ class_name Sounds
 extends Node
 ## Plays every sound and song. The files come from tools/sound/make_sounds.mjs.
 
-const SONGS := {"farm": -17.0, "town": -18.0}
+const SONGS := {"farm": -17.0, "town": -18.0, "christmas": -18.0}
 const LOOPS := {"rain": -13.0, "wind": -17.0, "water": -19.0, "crickets": -27.0}
 const VOICES := 10
 const QUIET := -60.0

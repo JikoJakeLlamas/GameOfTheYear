@@ -45,7 +45,7 @@ test('spots stand apart from each other and hold known things', () => {
 
 test('decorations without a price must be made first', () => {
   const { act, state, game, id, clock } = setup();
-  const made = Object.keys(catalog.decor).filter((kind) => catalog.decor[kind]!.price === undefined);
+  const made = Object.keys(catalog.decor).filter((kind) => catalog.decor[kind]!.price === undefined && catalog.craft.recipes[kind]);
   assert.ok(made.length >= 3);
   for (const [i, kind] of made.entries()) {
     assert.throws(() => act('place_decor', { kind, x: 5, y: 9 + i }), code('make_it_first'));

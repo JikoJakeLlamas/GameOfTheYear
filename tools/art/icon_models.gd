@@ -7,7 +7,7 @@ const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "l
 		"calamansi", "banana", "coconut", "mango", "calamansi_juice", "banana_cue", "buko_pie", "mango_shake"] + FULL
 ## These fill their picture from edge to edge.
 const FULL: Array[String] = ["eggplant", "strawberry", "chili", "rice", "watermelon", "duck_egg", "goat_milk", "truffle",
-		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy", "vitamins", "stethoscope", "fertilizer", "basket", "wood", "mushroom", "wildflower", "berries", "mushroom_soup", "berry_pie", "flower_crown", "wooden_llama", "forest", "cooking_pot", "lumpia", "bibingka", "paella", "fruit_cake", "truffle_pasta", "blanket",
+		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy", "vitamins", "stethoscope", "fertilizer", "basket", "wood", "mushroom", "wildflower", "berries", "mushroom_soup", "berry_pie", "flower_crown", "wooden_llama", "forest", "star", "cooking_pot", "lumpia", "bibingka", "paella", "fruit_cake", "truffle_pasta", "blanket",
 		"trophy_farming_1", "trophy_farming_2", "trophy_farming_3", "trophy_pretty_1", "trophy_pretty_2", "trophy_pretty_3"]
 const Sculpt := preload("sculpt.gd")
 const LEAF := Color("#4c9a35")
@@ -293,6 +293,16 @@ static func mesh(part: String) -> ArrayMesh:
 			for i in 3:
 				kit.leaf(Vector3(0.08, 0.7, 0.24), Vector3(cos(i * 2.1) * 0.1, 0.06, sin(i * 2.1) * 0.1), 0.06, Color("#4f9a3c"))
 				kit.leaf(Vector3(-0.24, 0.7, 0.14), Vector3(cos(i * 2.1) * 0.1, 0.06, sin(i * 2.1) * 0.1), 0.06, Color("#4f9a3c"))
+		"star":
+			for i in 5:
+				var turn := TAU * i / 5.0
+				var out := Vector3(-sin(turn), cos(turn), 0)
+				kit.prism(Vector3(0, 0.6, 0) + out * 0.36, Vector3(0.46, 0.44, 0.24), Color("#ffc531"), Vector3(0, 0, turn))
+				kit.prism(Vector3(0, 0.6, 0.06) + out * 0.33, Vector3(0.3, 0.34, 0.2), Color("#ffdc6a"), Vector3(0, 0, turn))
+			kit.ball(Vector3(0, 0.6, 0), Vector3(0.62, 0.62, 0.4), Color("#ffd04a"), 22)
+			for side: float in [-1.0, 1.0]:
+				kit.ball(Vector3(side * 0.09, 0.64, 0.19), Vector3(0.055, 0.085, 0.04), Color("#3a2412"), 10)
+			kit.ball(Vector3(0, 0.54, 0.2), Vector3(0.11, 0.04, 0.03), Color("#b5651d"), 9)
 		"wood", "mushroom", "wildflower", "berries":
 			return load("res://scripts/forest_models.gd").mesh(part)
 		"mushroom_soup":

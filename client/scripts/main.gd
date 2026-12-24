@@ -6,7 +6,7 @@ const PING_SECONDS := 60.0
 const DRAG_LIMIT := 18.0
 const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
-	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "buy_vehicle": "coin", "paint_vehicle": "craft", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
+	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "buy_vehicle": "coin", "paint_vehicle": "craft", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
 	"paint_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
@@ -61,7 +61,10 @@ const MESSAGES := {
 	"checked_today": "You had your check-up today. Come back tomorrow!",
 	"still_strong": "Your vitamins still work. One at a time!",
 	"not_grown_back": "Nothing here yet. It grows back.",
-	"make_it_first": "You have none. Make one with Craft first.",
+	"make_it_first": "You have none left in your bag.",
+	"no_festival": "The festival is over. See you at the next one!",
+	"gift_opened": "You opened today's gift already. Come back tomorrow!",
+	"not_enough_stars": "You need more stars. Do the festival tasks.",
 	"too_many_pets": "Your house is full of pets already!",
 	"cuddled_today": "It had its cuddle today. Come back tomorrow!",
 	"already_owned": "You have one already.",
@@ -490,6 +493,7 @@ func _travel(their_farm := {}, wanted := "") -> void:
 		town = Town.new()
 		town.build(catalog)
 		town.show_deals(state["deals"])
+		_hold_festival()
 		crowd.player = avatar
 		crowd.greetings = catalog["greetings"]
 		town.add_child(crowd)
@@ -525,7 +529,7 @@ func _travel(their_farm := {}, wanted := "") -> void:
 	herd.move_to(place)
 	camera.snap()
 	hud.minimap.place = place
-	sounds.set_song("town" if place == town else "farm")
+	_pick_song()
 	hud.show_place(place.title, "farm" if place == farm else "town" if place == town else "forest" if place == forest else "visit")
 	if place == town:
 		crowd.enter(api.base_url, api.token)
@@ -533,6 +537,17 @@ func _travel(their_farm := {}, wanted := "") -> void:
 		crowd.leave()
 	_travelling = false
 	hud.uncover()
+
+
+## The plaza looks like the festival that is held now.
+func _hold_festival() -> void:
+	var now: Variant = state["festival"]["now"]
+	town.show_festival("" if now == null else now["id"], "" if now == null else hud.festival(now["id"])["hello"])
+
+
+func _pick_song() -> void:
+	var now: Variant = state["festival"]["now"]
+	sounds.set_song("farm" if place != town else "christmas" if now != null and now["id"] == "christmas" else "town")
 
 
 func _show_only_here() -> void:
@@ -768,6 +783,8 @@ func _apply(new_state: Dictionary) -> void:
 	_mount()
 	if town:
 		town.show_deals(state["deals"])
+		_hold_festival()
+		_pick_song()
 
 
 ## Sends one action, after any action still in flight. Returns true if the server accepted it.
@@ -804,6 +821,12 @@ func perform(action: String, params: Dictionary) -> bool:
 	_last_result = result
 	var news := ""
 	match action:
+		"festival_gift":
+			news = "Your gift: +%d stars and +%d coins!" % [result["stars"], result["coins"]]
+			avatar.emote("jump")
+		"swap_stars":
+			news = "%s is in your bag. Place it with Build." % catalog["items"][result["prize"]]["name"]
+			avatar.emote("jump")
 		"harvest", "collect", "pick", "gather":
 			news = ("+%d %s" % [result["qty"], catalog["items"][result["item"]]["name"]])
 			if result.get("sick", false):
@@ -1117,6 +1140,9 @@ func _tap_town(from: Vector3, direction: Vector3) -> void:
 	var person := town.person_at(from, direction)
 	if person:
 		hud.toast(town.greet(person, avatar.position))
+		return
+	if town.at_festival(from, direction):
+		_go(FestivalScenery.CENTER.position + Vector2i(1, 2), hud.open_festival)
 		return
 	if town.at_pet_pen(from, direction):
 		_go(Vector2i(31, 42), hud.open_adoption)

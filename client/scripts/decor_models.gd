@@ -1,7 +1,7 @@
 class_name DecorModels
 ## Meshes for the things players place on their farm. Each fits on one tile, centred on its origin.
 
-const PARTS: Array[String] = ["path", "fence", "rail", "flowers", "bush", "bench", "lamp", "scarecrow", "birdbath", "sprinkler", "birdhouse", "campfire", "flower_arch"]
+const PARTS: Array[String] = ["path", "fence", "rail", "flowers", "bush", "bench", "lamp", "scarecrow", "birdbath", "sprinkler", "birdhouse", "campfire", "flower_arch"] + FestivalModels.PARTS
 const WOOD := Color("#9a6637", MeshKit.WOODEN)
 const STONE := Color("#c2b9a8", MeshKit.STONY)
 const IRON := Color("#3c3a3d")
@@ -9,6 +9,9 @@ const IRON := Color("#3c3a3d")
 
 static func mesh(part: String) -> ArrayMesh:
 	var kit := MeshKit.new()
+	if part in FestivalModels.PARTS:
+		FestivalModels.add(kit, part)
+		return kit.build()
 	match part:
 		"path":
 			for spot: Array in [[-0.24, -0.22, 0.46], [0.24, -0.26, 0.4], [0.02, 0.06, 0.44], [-0.28, 0.3, 0.36], [0.28, 0.27, 0.44]]:
