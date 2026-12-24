@@ -8,7 +8,7 @@ const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
 	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "shoo": "pop", "spray": "splash", "deliver": "coin", "skip_order": "pop", "buy_vehicle": "coin", "paint_vehicle": "craft", "groom": "chime", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "offer": "pop", "buy_offer": "coin", "take_back": "pop", "take_earnings": "coin", "barangay_reward": "fanfare", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
-	"wear_title": "pop", "improve": "craft", "breed": "chime", "rehome": "coin", "enter_show": "fanfare", "vote_show": "chime", "paint_house": "craft", "grow_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
+	"wear_title": "pop", "improve": "craft", "breed": "chime", "rehome": "coin", "grow_greenhouse": "craft", "fill_pots": "plant", "cut_pots": "harvest", "enter_show": "fanfare", "vote_show": "chime", "paint_house": "craft", "grow_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
 const MESSAGES := {
 	"offline": "No connection. Please try again.",
@@ -95,6 +95,8 @@ const MESSAGES := {
 	"own_animal": "You cannot vote for your own animal.",
 	"already_voted": "You voted for it already.",
 	"no_votes_left": "No votes left today. Come back tomorrow!",
+	"pot_taken": "Something grows there already.",
+	"repair_greenhouse": "Repair the greenhouse first.",
 	"bad_pair": "Pick two animals of the same kind.",
 	"stays_with_you": "This one stays with you.",
 	"best_already": "It is already the best there is!",
@@ -124,6 +126,7 @@ var _barangay_field := {}  # what the server said last, for the panel
 var angler := Angler.new()  # the fishing line, inside the town
 var crowd := Crowd.new()  # other players, inside the town or the barangay farm
 var place: Place = farm
+const GLASS_DOOR := Vector2i(34, 6)  # in front of the greenhouse
 var room: HouseRoom  # the inside of a house, while the player is there
 var _room_of: Farm  # the farm it stands on
 var _outside_zoom := 1.0
@@ -213,7 +216,7 @@ func _ready() -> void:
 	hud.bazaar_pressed.connect(_open_bazaar)
 	hud.ranks_pressed.connect(_open_ranks)
 	hud.show_pressed.connect(_open_show)
-	hud.inside_pressed.connect(_go_inside)
+	hud.inside_pressed.connect(func() -> void: _go_inside())
 	hud.ride_pressed.connect(func(on: Dictionary) -> void: perform("ride", on))
 	hud.deliver_pressed.connect(_start_delivery)
 	hud.carry_on_pressed.connect(_carry_on)
@@ -690,8 +693,8 @@ func _go_to(where: String) -> void:
 		_travel({}, where)
 
 
-## Into the house of the farm where the player is.
-func _go_inside() -> void:
+## Into the house of the farm where the player is, or into the own greenhouse.
+func _go_inside(glass := false) -> void:
 	if _travelling or not place is Farm:
 		return
 	var mine := place == farm
@@ -701,16 +704,17 @@ func _go_inside() -> void:
 	place.unmark()
 	await hud.cover("Going inside...")
 	_room_of = place as Farm
-	room = HouseRoom.new()
-	room.title = "My house" if mine else _room_of.title.replace("farm", "house")
-	room.build(catalog, int((state["house"] if mine else _visited_house)["tier"]))
+	room = GlassRoom.new() if glass else HouseRoom.new()
+	room.title = "Greenhouse" if glass else "My house" if mine else _room_of.title.replace("farm", "house")
+	room.build(catalog, int(state["greenhouse"]["step"]) if glass else int((state["house"] if mine else _visited_house)["tier"]))
 	room.furnish(state["room"] if mine else _visited_room, _room_of.trophies)
 	add_child(room)
+	_tend_pots()
 	place = room
 	_outside_zoom = camera.zoom
 	camera.zoom = maxf(camera.zoom, room.fitting_zoom())
 	camera.room_middle = room.middle()
-	_arrive(place.center(place.arrival) + Vector3(0.5, 0, 0), PI, "room" if mine else "guest")
+	_arrive(place.center(place.arrival) + Vector3(0.5, 0, 0), PI, "glass" if glass else "room" if mine else "guest")
 
 
 func _go_outside() -> void:
@@ -721,9 +725,38 @@ func _go_outside() -> void:
 	_goal = Callable()
 	avatar.walk(PackedVector3Array())
 	await hud.cover("Going outside...")
+	var door := GLASS_DOOR if room is GlassRoom else _doorstep(_room_of)
 	place = _room_of
 	_leave_room()
-	_arrive(place.center(_doorstep(place as Farm)), 0.0, "farm" if place == farm else "visit")
+	_arrive(place.center(door), 0.0, "farm" if place == farm else "visit")
+
+
+## Shows how the plants in the greenhouse grow, while the player is there.
+func _tend_pots() -> void:
+	if room is GlassRoom:
+		(room as GlassRoom).show_pots(state["greenhouse"]["pots"], now_ms())
+
+
+## A bigger greenhouse is another room, so the player steps in again.
+func _greenhouse_grew() -> void:
+	if not room is GlassRoom:
+		return
+	await _go_outside()
+	await _go_inside(true)
+
+
+func _tap_pot(piece: Dictionary) -> void:
+	var glass := room as GlassRoom
+	var tile := glass.beside(piece, avatar.position)
+	if tile.x < 0:
+		return
+	var plant: Dictionary = glass.pots.get(piece["pot"], {})
+	if plant.is_empty():
+		_go(tile, func() -> void: hud.open_pot(int(piece["pot"]), glass.empty_pots()))
+	elif now_ms() >= plant["readyAt"]:
+		_go(tile, func() -> void: perform("cut_pots", {}))
+	else:
+		hud.toast("%s: ripe in %s" % [catalog["greenhouse"]["plants"][plant["plant"]]["name"], hud.duration(plant["readyAt"] - now_ms())])
 
 
 func _doorstep(of: Farm) -> Vector2i:
@@ -794,6 +827,14 @@ func _arrange(what: String) -> void:
 func _tap_room(from: Vector3, direction: Vector3) -> void:
 	var ground: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
 	var piece := room.piece_at(from, direction)
+	if room is GlassRoom:
+		if not piece.is_empty():
+			_tap_pot(piece)
+		elif ground != null and room.tile_at(ground).y == 0 and room.tile_at(ground).x in range(0, 8):
+			hud.open_greenhouse()
+		elif ground != null and room.is_open(room.tile_at(ground)):
+			_go(room.tile_at(ground), Callable())
+		return
 	if hud.arranging:
 		if not room.held.is_empty():
 			if ground != null:
@@ -914,7 +955,8 @@ func _apply(new_state: Dictionary) -> void:
 	farm.set_decor(state["decor"])
 	farm.set_trees(state["trees"])
 	farm.paint_house(state["house"])
-	farm.show_ranch(state["ranch"])
+	farm.show_ranch(state["ranch"].merged({"greenhouse": state["greenhouse"]["step"]}))
+	_tend_pots()
 	farm.mail = int(state["gifts"]) > 0
 	farm.trophies = state["trophies"]
 	if room and _room_of == farm:
@@ -1108,6 +1150,17 @@ func perform(action: String, params: Dictionary) -> bool:
 				news += "\nIt is all in your wardrobe now."
 				Sounds.play("coin", -4.0)
 			avatar.emote("wave")
+		"grow_greenhouse":
+			news = "Your greenhouse is ready! Walk in and plant something." if int(result["step"]) == 1 else "More room for flowers and grapes!"
+			_greenhouse_grew()
+		"fill_pots":
+			var plant: Dictionary = catalog["greenhouse"]["plants"][result["planted"]]
+			news = "%s: ripe in %s" % [plant["name"], hud.duration(float(plant["growSeconds"]) * 1000.0)]
+		"cut_pots":
+			var cut := PackedStringArray()
+			for item: String in result["items"]:
+				cut.append("+%d %s" % [result["items"][item], catalog["items"][item]["name"]])
+			news = ", ".join(cut)
 		"enter_show":
 			news = "Your %s is in the show. Good luck!" % catalog["animals"][result["kind"]]["name"].to_lower()
 		"vote_show":
@@ -1200,6 +1253,7 @@ func _process(delta: float) -> void:
 			visited.refresh(now_ms())
 			_visited_herd.refresh(now_ms())
 		farm.refresh(now_ms())
+		_tend_pots()
 		_look_for_bugs()
 		if state["house"]["doneAt"] != null and now_ms() > state["house"]["doneAt"] and not _busy and not _travelling:
 			state["house"]["doneAt"] = null  # asks only once
@@ -1289,7 +1343,7 @@ func tap(screen: Vector2) -> void:
 			_build_on(farm.tile_at(spot))
 		return
 	var pet := herd.pet_at(from, direction)
-	if place == room and (pet == null or hud.arranging):
+	if place == room and (pet == null or hud.arranging or (room is GlassRoom and not room.piece_at(from, direction).is_empty())):
 		_tap_room(from, direction)
 		return
 	if pet:
@@ -1333,6 +1387,12 @@ func tap(screen: Vector2) -> void:
 		return
 	if farm.hits_building(Scenery.SOLID["barn"], from, direction, 3.6):
 		hud.open_ranch()
+		return
+	if farm.hits_building(Scenery.SOLID["greenhouse"], from, direction, 3.0):
+		if int(state["greenhouse"]["step"]) == 0:
+			hud.open_greenhouse()
+		else:
+			_go(GLASS_DOOR, _go_inside.bind(true))
 		return
 	if farm.hits_building(Scenery.SOLID["orders"], from, direction):
 		_go_beside(Scenery.SOLID["orders"].position, hud.open_orders)

@@ -17,6 +17,7 @@ import { Deliveries, DELIVERY_SCHEMA, type DeliveryCatalog } from './deliveries.
 import { Album, ALBUM_SCHEMA, type AlbumCatalog } from './album.ts';
 import { Ranch, RANCH_SCHEMA, type RanchCatalog } from './ranch.ts';
 import { Nursery, type NurseryCatalog } from './nursery.ts';
+import { Greenhouse, GREENHOUSE_SCHEMA, type GreenhouseCatalog } from './greenhouse.ts';
 import { Show, SHOW_SCHEMA, type ShowCatalog } from './show.ts';
 import { HOME_SCHEMA, Homes, type HomeTier } from './homes.ts';
 import { type PestCatalog, Pests } from './pests.ts';
@@ -102,6 +103,7 @@ export type Catalog = {
   pests: PestCatalog;
   deliveries: DeliveryCatalog;
   room: RoomCatalog; // the inside of every house
+  greenhouse: GreenhouseCatalog;
   show: ShowCatalog;
   heartsPerDay: number; // for farms a player likes
   /** Gifts between friends. Anything that can be sold can be given. */
@@ -307,7 +309,7 @@ CREATE INDEX IF NOT EXISTS gifts_by_sender ON gifts (sender, at);`;
 
 const FEED = 'feed';
 /** Actions that bring in something new, which counts for the farming ranks. Buying, gifts and rewards do not. */
-const HARVESTS = new Set(['harvest', 'collect', 'pick', 'reel', 'take_crafts']);
+const HARVESTS = new Set(['harvest', 'collect', 'pick', 'reel', 'take_crafts', 'cut_pots']);
 /** Who may visit a farm, as stored in players.visits_open. */
 const VISITS = ['nobody', 'everyone', 'friends'];
 export const validName = (value: unknown) => {
@@ -339,6 +341,7 @@ export class Game {
   readonly homes: Homes;
   readonly ranch: Ranch;
   readonly nursery: Nursery;
+  readonly greenhouse: Greenhouse;
   readonly show: Show;
   readonly album: Album;
   private bank: Bank;
@@ -361,7 +364,7 @@ export class Game {
     this.now = now;
     this.weather = new Weather(now);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + STABLE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA + FOREST_SCHEMA + FESTIVAL_SCHEMA + HELP_SCHEMA + BAZAAR_SCHEMA + BARANGAY_SCHEMA + DELIVERY_SCHEMA + HOME_SCHEMA + ALBUM_SCHEMA + RANCH_SCHEMA + SHOW_SCHEMA);
+    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + STABLE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA + FOREST_SCHEMA + FESTIVAL_SCHEMA + HELP_SCHEMA + BAZAAR_SCHEMA + BARANGAY_SCHEMA + DELIVERY_SCHEMA + HOME_SCHEMA + ALBUM_SCHEMA + RANCH_SCHEMA + SHOW_SCHEMA + GREENHOUSE_SCHEMA);
     this.quests = new Quests(this.db, now, (id, { coins, items }) => {
       if (coins) this.db.prepare('UPDATE players SET coins = coins + ? WHERE id = ?').run(coins, id);
       for (const [item, qty] of Object.entries(items ?? {})) if (qty) this.addItem(id, item, qty);
@@ -370,6 +373,7 @@ export class Game {
     this.homes = new Homes(this);
     this.ranch = new Ranch(this);
     this.nursery = new Nursery(this);
+    this.greenhouse = new Greenhouse(this);
     this.show = new Show(this);
     this.album = new Album(this);
     this.room = new Room(this);
@@ -466,7 +470,7 @@ export class Game {
   deletePlayer(id: number) {
     this.transaction(() => {
       for (const erase of this.beforeDelete) erase(id);
-      for (const table of ['orders', 'houses', 'ranches', 'album', 'deeds', 'titles', 'festival_days', 'festival_stars', 'forest_spots', 'pets', 'workshops', 'recipes', 'vehicles', 'health', 'savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'horses', 'animals', 'inventory'])
+      for (const table of ['pots', 'greenhouses', 'orders', 'houses', 'ranches', 'album', 'deeds', 'titles', 'festival_days', 'festival_stars', 'forest_spots', 'pets', 'workshops', 'recipes', 'vehicles', 'health', 'savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'horses', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
       this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
@@ -548,6 +552,7 @@ export class Game {
       house: { ...this.paint(playerId), ...this.homes.view(playerId) },
       album: this.album.view(playerId),
       ranch: this.ranch.view(playerId),
+      greenhouse: this.greenhouse.view(playerId),
       room: this.room.view(playerId),
       bank: this.bank.view(playerId),
       health: this.health.view(playerId),
@@ -770,8 +775,8 @@ export class Game {
 
   /** What visitors may see. No coins, bag, account or quests. Null when the owner does not want this visitor. */
   publicFarm(playerId: number, toFriend: boolean) {
-    const { name, plantings, trees, animals, decor, house, ranch, room, land, visits, trophies, horse } = this.state(playerId);
-    return visits === 'everyone' || (visits === 'friends' && toFriend) ? { name, plantings, trees, animals: animals.filter((a) => a.id !== horse), decor, house, ranch, room: { walls: room.walls, floor: room.floor, furniture: room.furniture }, pets: this.pets.atHome(playerId), land, trophies: trophies.map(({ board, place }) => ({ board, place })) } : null;
+    const { name, plantings, trees, animals, decor, house, ranch, room, land, visits, trophies, horse, greenhouse } = this.state(playerId);
+    return visits === 'everyone' || (visits === 'friends' && toFriend) ? { name, plantings, trees, animals: animals.filter((a) => a.id !== horse), decor, house, ranch: { ...ranch, greenhouse: greenhouse.step }, room: { walls: room.walls, floor: room.floor, furniture: room.furniture }, pets: this.pets.atHome(playerId), land, trophies: trophies.map(({ board, place }) => ({ board, place })) } : null;
   }
 
   private buildActions: Record<string, (playerId: number, p: Params) => object> = {

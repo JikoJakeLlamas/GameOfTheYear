@@ -981,9 +981,44 @@ func show_ranch(ranch: Dictionary) -> void:
 		old.free()
 	var barn := barn_model(int(ranch["barn"]))
 	barn.position = _middle(SOLID["barn"])
-	_ranch = [barn, _all_fences(int(ranch["fence"]))]
+	_ranch = [barn, _all_fences(int(ranch["fence"])), _greenhouse_front(int(ranch.get("greenhouse", 0)))]
 	for part: Node3D in _ranch:
 		add_child(part)
+
+
+## What stands in front of the greenhouse: boards over the door, or more and more flowers.
+func _greenhouse_front(step: int) -> MeshInstance3D:
+	var kit := MeshKit.new()
+	var door := _middle(SOLID["greenhouse"]) + Vector3(0, 0, 2.46)
+	if step == 0:
+		for lean: float in [-0.75, 0.75]:
+			kit.box(door + Vector3(0, 1.15, 0.03 + lean * 0.03), Vector3(1.75, 0.2, 0.06), WOOD, Vector3(0, 0, lean))
+			for end: float in [-1.0, 1.0]:
+				kit.ball(door + Vector3(cos(lean) * 0.75 * end, 1.15 + sin(lean) * 0.75 * end, 0.09), Vector3.ONE * 0.06, IRON, 8)
+		return kit.node()
+	# A round arch over the door with roses on it.
+	for side: float in [-1.0, 1.0]:
+		kit.box(door + Vector3(side * 0.72, 0.95, 0.12), Vector3(0.09, 1.9, 0.09), Color("#f4f8f6", MeshKit.WOODEN))
+	var colors: Array[Color] = [Color("#d6304a"), Color("#f08fb0"), Color("#fff0dc")]
+	for i in 9 if step == 1 else 15:
+		var turn := PI * i / (8.0 if step == 1 else 14.0)
+		var at := door + Vector3(cos(turn) * 0.76, 1.9 + sin(turn) * 0.5, 0.14)
+		kit.ball(at, Vector3(0.34, 0.26, 0.24), Color("#4f9a34", MeshKit.LEAFY), 9)
+		kit.ball(at + Vector3(0, 0.02, 0.12), Vector3.ONE * 0.16, colors[i % 3], 10)
+		kit.ball(at + Vector3(0, 0.03, 0.18), Vector3.ONE * 0.08, colors[i % 3].darkened(0.12), 8)
+	if step > 1:  # climbing up the posts too
+		for side: float in [-1.0, 1.0]:
+			for i in 6:
+				var at := door + Vector3(side * (0.74 + 0.05 * (i % 2)), 0.3 + i * 0.29, 0.16)
+				kit.ball(at, Vector3(0.24, 0.26, 0.2), Color("#4f9a34", MeshKit.LEAFY).lightened(0.05 * (i % 2)), 8)
+				kit.ball(at + Vector3(0, 0, 0.1), Vector3.ONE * 0.12, colors[(i + 1) % 3], 9)
+	if step > 2:  # a golden crown on the roof
+		var top := door + Vector3(0, 3.42, -0.06)
+		kit.ball(top, Vector3.ONE * 0.34, Color("#f0c14b"), 16)
+		kit.tube(top + Vector3(0, 0.34, 0), 0.07, 0.01, 0.42, Color("#f0c14b"), Vector3.ZERO, 12)
+		for side: float in [-1.0, 1.0]:
+			kit.ball(door + Vector3(side * 2.05, 2.24, 0), Vector3.ONE * 0.24, Color("#f0c14b"), 14)
+	return kit.node()
 
 
 func _all_fences(step: int) -> MeshInstance3D:

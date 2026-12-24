@@ -145,7 +145,7 @@ func pet_at(from: Vector3, direction: Vector3) -> Critter:
 		if one.visible and Geometry3D.get_closest_point_to_segment(chest, from, from + direction * 80.0).distance_to(chest) < 0.5:
 			return one
 	for critter: Critter in _critters.values():
-		if critter.follow:
+		if critter.follow and critter.visible:
 			var middle := critter.position + Vector3(0, 0.7, 0)
 			if Geometry3D.get_closest_point_to_segment(middle, from, from + direction * 80.0).distance_to(middle) < 0.75:
 				return critter

@@ -9,7 +9,8 @@ const PARTS: Array[String] = ["tomato_sauce", "salad", "cornbread", "cheese", "l
 const FULL: Array[String] = ["eggplant", "strawberry", "chili", "rice", "watermelon", "duck_egg", "goat_milk", "truffle",
 		"tortang_talong", "arroz_caldo", "chili_sauce", "strawberry_jam", "salted_egg", "kesong_puti", "melon_shake", "medicine", "sick", "gift", "heart", "outside", "piggy", "vitamins", "stethoscope", "fertilizer", "pest_spray", "crate", "basket", "wood", "mushroom", "wildflower", "berries", "mushroom_soup", "berry_pie", "flower_crown", "wooden_llama", "forest", "barangay", "work", "star", "camera", "watering_can", "cooking_pot", "lumpia", "bibingka", "paella", "fruit_cake", "truffle_pasta", "blanket",
 		"onion", "potato", "wheat", "sunflower", "kalabasa", "angora", "horseshoe", "french_fries", "onion_rings", "bread", "sunflower_snack", "ginataan", "kalabasa_pie", "sweater",
-		"trophy_farming_1", "trophy_farming_2", "trophy_farming_3", "trophy_pretty_1", "trophy_pretty_2", "trophy_pretty_3", "trophy_show_1", "trophy_show_2", "trophy_show_3"]
+		"trophy_farming_1", "trophy_farming_2", "trophy_farming_3", "trophy_pretty_1", "trophy_pretty_2", "trophy_pretty_3", "trophy_show_1", "trophy_show_2", "trophy_show_3",
+		"lavender", "rose", "grapes", "orchid", "bouquet", "perfume", "grape_juice", "lavender_soap"]
 const Sculpt := preload("sculpt.gd")
 const LEAF := Color("#4c9a35")
 const PLATE := Color("#eef1f4")
@@ -1063,6 +1064,68 @@ static func mesh(part: String) -> ArrayMesh:
 			kit.ball(Vector3(0.28, 0.28, 0.18), Vector3(0.5, 0.52, 0.38), Color("#ffc83c"), 16)
 			kit.tube(Vector3(-0.12, 0.8, 0), 0.03, 0.03, 0.14, Color("#6b4222"))
 			kit.ball(Vector3(0.08, 0.84, 0), Vector3(0.4, 0.06, 0.17), Color("#3f8a2f"), 8)
+		"grape_juice":
+			_glass(kit, Color("#6b2f8c"), Color("#a56cc4"))
+			_grapes(kit, Vector3(0.24, 0.96, 0.12), 0.55)
+		"grapes":
+			_grapes(kit, Vector3(0, 0.95, 0), 1.0)
+		"lavender":
+			for i in 11:
+				var lean := (i - 5) * 0.075
+				var foot := Vector3(lean * -0.35, 0.05, 0.03 * (i % 3))
+				var tip := Vector3(lean * 1.5, 0.98 - absf(lean) * 0.35, 0.05 * (i % 3))
+				kit.pipe(foot, tip, 0.014, Color("#6f9a55"))
+				for k in 8:
+					kit.ball(tip + (tip - foot).normalized() * (k - 3.0) * 0.052, Vector3(0.12 - 0.008 * k, 0.075, 0.11 - 0.008 * k), Color("#8a5fd0").lightened(0.08 * ((i + k) % 4)), 9)
+			kit.ring(Vector3(0, 0.34, 0.03), 0.1, 0.035, Color("#f6e3b0", MeshKit.CLOTH), Vector3.ZERO, 18)
+			for side: float in [-1.0, 1.0]:
+				kit.ball(Vector3(side * 0.1, 0.35, 0.14), Vector3(0.17, 0.1, 0.05), Color("#f6e3b0", MeshKit.CLOTH), 10, Vector3(0, 0, side * 0.4))
+		"rose":
+			kit.pipe(Vector3(0.1, 0, 0), Vector3(0, 0.62, 0), 0.03, Color("#3f7f36"))
+			for i in 4:
+				kit.leaf(Vector3(0.05, 0.16 + i * 0.1, 0.02), Vector3(0.3 if i % 2 else -0.3, 0.12, 0.08), 0.18, Color("#4a9a40").lightened(0.06 * (i % 2)))
+			_rose(kit, Vector3(0, 0.78, 0), 0.62, Color("#d6304a"))
+		"orchid":
+			var last := Vector3(-0.3, 0, 0)
+			for i in 8:
+				var p := (i + 1) / 8.0
+				var next := Vector3(-0.3 + 0.62 * p * p, 1.02 * sin(p * 1.75), 0)
+				kit.pipe(last, next, 0.022, Color("#6d8f4a"))
+				last = next
+				if i in [2, 4, 5, 7]:
+					load("res://scripts/crop_models.gd")._orchid(kit, next + Vector3(0.02, 0, 0.1), 0.21, Color("#e79be0") if i % 2 else Color("#f6c6f0"))
+			for i in 4:
+				kit.leaf(Vector3(-0.3, 0.02, 0), Vector3(0.34 if i % 2 else -0.3, 0.14 + 0.08 * (i / 2), 0.12), 0.2, Color("#3f8a48").lightened(0.07 * (i % 2)))
+		"bouquet":
+			kit.tube(Vector3(0, 0.3, 0), 0.06, 0.34, 0.6, Color("#f6e6d0", MeshKit.CLOTH), Vector3.ZERO, 24)
+			kit.ring(Vector3(0, 0.24, 0), 0.16, 0.045, Color("#d6304a"), Vector3.ZERO, 22)
+			for side: float in [-1.0, 1.0]:
+				kit.ball(Vector3(side * 0.11, 0.25, 0.19), Vector3(0.2, 0.13, 0.06), Color("#d6304a"), 12, Vector3(0, 0, side * 0.4))
+			for i in 9:
+				var turn := i * 2.4
+				kit.leaf(Vector3(cos(turn) * 0.2, 0.6, sin(turn) * 0.2), Vector3(cos(turn) * 0.26, 0.12, sin(turn) * 0.26), 0.2, LEAF.lightened(0.07 * (i % 3)))
+				kit.ball(Vector3(cos(turn) * 0.36, 0.84 + 0.05 * (i % 2), sin(turn) * 0.32 - 0.05), Vector3(0.09, 0.26, 0.09), Color("#8a5fd0").lightened(0.1 * (i % 3)), 9)
+			for spot: Array in [[Vector3(-0.21, 0.74, 0.16), Color("#d6304a")], [Vector3(0.2, 0.74, 0.18), Color("#f08fb0")], [Vector3(0, 0.9, 0.0), Color("#fff0dc")], [Vector3(0.0, 0.66, 0.33), Color("#e24a60")]]:
+				_rose(kit, spot[0], 0.34, spot[1])
+		"perfume":
+			kit.ball(Vector3(0, 0.36, 0), Vector3(0.84, 0.7, 0.46), Color("#c9a3ee"), 30)
+			kit.ball(Vector3(0, 0.3, 0.03), Vector3(0.72, 0.52, 0.44), Color("#a56fdc"), 28)
+			kit.box(Vector3(0, 0.03, 0), Vector3(0.5, 0.06, 0.34), Color("#e8d6f8"))
+			kit.tube(Vector3(0, 0.74, 0), 0.12, 0.1, 0.14, Color("#f0c14b"), Vector3.ZERO, 20)
+			kit.ball(Vector3(0, 0.94, 0), Vector3(0.28, 0.3, 0.28), Color("#ffe3a0"), 20)
+			kit.ball(Vector3(0, 0.36, 0.23), Vector3(0.36, 0.26, 0.05), Color("#fff6fb"), 18)
+			for i in 5:
+				kit.ball(Vector3(cos(i * 1.257) * 0.06, 0.37 + sin(i * 1.257) * 0.06, 0.262), Vector3(0.075, 0.075, 0.02), Color("#d6304a"), 9)
+			_shine(kit, Vector3(-0.27, 0.52, 0.17), Vector3(0.1, 0.16, 0.04), 0.5)
+		"lavender_soap":
+			kit.box(Vector3(0, 0.05, 0), Vector3(1.05, 0.1, 0.7), Color("#c98a50", MeshKit.WOODEN), Vector3(0, 0.3, 0))
+			kit.ball(Vector3(0, 0.25, 0), Vector3(0.92, 0.36, 0.6), Color("#c7a8ec"), 28, Vector3(0, 0.3, 0))
+			kit.ball(Vector3(0, 0.35, 0), Vector3(0.66, 0.2, 0.4), Color("#d9c2f4"), 24, Vector3(0, 0.3, 0))
+			for i in 7:
+				kit.ball(Vector3(-0.16 + i * 0.05, 0.455, 0.05 - i * 0.015), Vector3(0.09, 0.05, 0.08), Color("#8a5fd0").lightened(0.1 * (i % 2)), 9)
+			for spot: Vector4 in [Vector4(0.42, 0.42, 0.12, 0.2), Vector4(0.3, 0.62, 0.0, 0.14), Vector4(-0.4, 0.46, 0.1, 0.16), Vector4(-0.26, 0.68, 0.0, 0.11), Vector4(0.52, 0.66, 0.0, 0.1)]:
+				kit.ball(Vector3(spot.x, spot.y, spot.z), Vector3.ONE * spot.w, Color("#e6f4ff"), 16)
+				kit.ball(Vector3(spot.x - spot.w * 0.2, spot.y + spot.w * 0.2, spot.z + spot.w * 0.38), Vector3.ONE * spot.w * 0.28, Color.WHITE, 8)
 		"calamansi_juice":
 			_glass(kit, Color("#d9e86a"), Color("#eef5a8"))
 			kit.ball(Vector3(0.26, 0.86, 0.1), Vector3(0.3, 0.3, 0.09), Color("#8dc63a"), 14)
@@ -1119,6 +1182,28 @@ static func _add(kit: MeshKit, more: MeshKit) -> void:
 
 static func _shine(kit: MeshKit, at: Vector3, size: Vector3, lean: float) -> void:
 	kit.ball(at, size, Color(1, 1, 1), 10, Vector3(0, 0, lean))
+
+
+static func _rose(kit: MeshKit, at: Vector3, size: float, color: Color) -> void:
+	for ring in 4:
+		for i in 4 + ring:
+			var turn := TAU * (i + 0.5 * ring) / (4 + ring)
+			var out := Vector3(cos(turn), 0, sin(turn)) * (0.06 + 0.115 * ring) * size
+			kit.ball(at + out + Vector3(0, (0.16 - 0.07 * ring) * size, 0), Vector3(0.5, 0.52 - 0.03 * ring, 0.17) * size, color.darkened(0.15 - 0.06 * ring), 14, Vector3(0.22 * ring, PI / 2.0 - turn, 0))
+
+
+## Hangs down from its stem.
+static func _grapes(kit: MeshKit, at: Vector3, size: float) -> void:
+	kit.pipe(at - Vector3(0, 0.1, 0) * size, at + Vector3(0.06, 0.16, 0) * size, 0.03 * size, Color("#7a5a3c"))
+	for i in 3:
+		kit.leaf(at, Vector3([-0.36, 0.38, 0.08][i], [0.02, 0.06, 0.12][i], 0.12) * size, 0.34 * size, LEAF.lightened(0.07 * i))
+	for layer in 5:
+		var round := maxi(1, 7 - layer * 2 + layer / 3)
+		for i in round:
+			var turn := TAU * i / round + layer * 0.6
+			var out := (0.23 - 0.055 * layer) * size if round > 1 else 0.0
+			kit.ball(at + Vector3(cos(turn) * out, -(0.14 + 0.155 * layer) * size, sin(turn) * out), Vector3.ONE * 0.23 * size, Color("#6b3a9c").lightened(0.09 * ((i + layer) % 3)), 14)
+			kit.ball(at + Vector3(cos(turn) * out - 0.04 * size, -(0.09 + 0.155 * layer) * size, sin(turn) * out + 0.09 * size), Vector3.ONE * 0.05 * size, Color("#d9bff0"), 7)
 
 
 static func _bowl(kit: MeshKit, color: Color, soup: Color) -> void:

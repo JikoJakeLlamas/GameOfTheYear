@@ -59,7 +59,7 @@ const GREEN := Color("#4f9a3c")
 const BLUE := Color("#3778b5")
 const BROWN := Color("#7a5a3c")
 const RED := Color("#a03a2e")
-const ALBUM_ICONS := {"crops": "tomato", "wild": "mango", "animals": "egg", "fish": "tilapia", "kitchen": "paella", "handmade": "wooden_llama", "goals": "quests", "titles": "star"}
+const ALBUM_ICONS := {"crops": "tomato", "wild": "mango", "animals": "egg", "fish": "tilapia", "kitchen": "paella", "handmade": "wooden_llama", "greenhouse": "rose", "goals": "quests", "titles": "star"}
 const MARKET_ROOM := 376.0  # how tall a list in the market can be
 const HOTBAR_ROOM := 830.0  # between the joystick and the round buttons
 
@@ -666,6 +666,9 @@ func open_market(tab := "crops") -> void:
 		grid.columns = 2
 		grid.add_theme_constant_override("h_separation", 24)
 		grid.add_theme_constant_override("v_separation", 10)
+		if int(_state["greenhouse"]["step"]) > 0:
+			for plant: Dictionary in _catalog["greenhouse"]["plants"].values():
+				_sell_row(grid, plant["produce"], _catalog["items"][plant["produce"]]["name"])
 		for kind: String in _catalog["forest"]["kinds"]:
 			var found: String = _catalog["forest"]["kinds"][kind]["item"]
 			_sell_row(grid, found, _catalog["items"][found]["name"])
@@ -1078,6 +1081,7 @@ func open_build() -> void:
 	box.add_child(_button("GrowHouse", "Make the house bigger", open_house, BLUE))
 	box.add_child(_button("PaintHouse", "Paint the house", open_paint, BLUE))
 	box.add_child(_button("Ranch", "Barn and fences", open_ranch, BLUE))
+	box.add_child(_button("Greenhouse", "Greenhouse", open_greenhouse, BLUE))
 	box.add_child(_button("MoreLand", "Get more land", open_land, BLUE))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
@@ -1248,6 +1252,67 @@ func open_ranch() -> void:
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
+## The greenhouse with its next step.
+func open_greenhouse() -> void:
+	stop_building()
+	var steps: Array = _catalog["greenhouse"]["steps"]
+	var now := int(_state["greenhouse"]["step"])
+	var best := now == steps.size()
+	var box := _open_panel("Greenhouse" if now > 0 else "The old greenhouse")
+	_redraw_modal = open_greenhouse
+	var inside := GlassRoom.new()
+	inside.build(_catalog, mini(now + 1, steps.size()))
+	var names: Array = _catalog["greenhouse"]["plants"].keys()
+	inside.show_pots(range(int(steps[mini(now, steps.size() - 1)]["pots"])).map(func(pot: int) -> Dictionary: return {"pot": pot, "plant": names[(pot + pot / 6) % names.size()], "plantedAt": 0.0, "readyAt": 1.0}), 1.0)
+	var deep := float(inside.exit.position.y)
+	var away := 9.0 + deep * 0.9
+	_model_picture(box, Vector2i(620, 300), Vector3(inside.middle().x, 1.2 + 0.444 * away, deep / 2.0 + 0.896 * away)).call(inside)
+	if best:
+		box.add_child(_centered_line("%s: %d pots. The best there is. Well done!" % [steps[now - 1]["name"], int(steps[now - 1]["pots"])]))
+	else:
+		var next: Dictionary = steps[now]
+		box.add_child(_centered_line("Lavender, roses, grapes and orchids grow only here.\nNo bugs come in, and it does not matter if it rains." if now == 0 else "Now: %d pots. Next: %d pots." % [int(steps[now - 1]["pots"]), int(next["pots"])]))
+		var missing := _missing(int(next["price"]), int(next["wood"]))
+		var buy := _button("GrowGreenhouse", "%s: %d coins, %d wood" % ["Repair it" if now == 0 else next["name"], int(next["price"]), int(next["wood"])], func() -> void:
+			close_modal()
+			action_requested.emit("grow_greenhouse", {"step": now + 1}), GREEN)
+		buy.disabled = not missing.is_empty()
+		box.add_child(buy)
+		if buy.disabled:
+			box.add_child(_centered_line("You need %s." % missing))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+## What to plant in an empty pot. empty: all pots without a plant.
+func open_pot(pot: int, empty: Array) -> void:
+	var box := _open_panel("What will grow here?")
+	_redraw_modal = open_pot.bind(pot, empty)
+	var coins := int(_state["coins"])
+	for id: String in _catalog["greenhouse"]["plants"]:
+		var plant: Dictionary = _catalog["greenhouse"]["plants"][id]
+		var price := int(plant["price"])
+		var item: Dictionary = _catalog["items"][plant["produce"]]
+		var row := _card(box)
+		row.add_child(_picture(plant["produce"], 64))
+		var text := _label("%s: ripe in %d hours\nGives %d, sold for %d coins each" % [plant["name"], int(plant["growSeconds"]) / 3600, int(plant["yield"]), int(item["sellPrice"])], 17)
+		text.custom_minimum_size.x = 330
+		row.add_child(text)
+		var one := _button("Pot_" + id, "This pot\n%d coins" % price, func() -> void:
+			close_modal()
+			action_requested.emit("fill_pots", {"plant": id, "pots": [pot]}), GREEN)
+		one.disabled = coins < price
+		row.add_child(one)
+		var many := mini(empty.size(), coins / price)
+		if many > 1:
+			row.add_child(_button("Pots_" + id, "%d pots\n%d coins" % [many, many * price], func() -> void:
+				close_modal()
+				var others := empty.filter(func(n: int) -> bool: return n != pot)
+				action_requested.emit("fill_pots", {"plant": id, "pots": [pot] + others.slice(0, many - 1)}), BLUE))
+	if int(_state["greenhouse"]["step"]) < _catalog["greenhouse"]["steps"].size():
+		box.add_child(_button("MorePots", "Get more pots", open_greenhouse, BLUE))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
 ## What the player still lacks to pay this, in words.
 func _missing(price: int, wood: int) -> String:
 	var parts := PackedStringArray()
@@ -1404,9 +1469,9 @@ func open_collection(tab := "crops") -> void:
 	for page: Dictionary in about["pages"] + [{"id": "goals"}, {"id": "titles"}]:
 		var id: String = page["id"]
 		var button := _button("Page_" + id, "", func() -> void: open_collection.call_deferred(id), GREEN if id == tab else BROWN)
-		button.custom_minimum_size = Vector2(98, 62)
+		button.custom_minimum_size = Vector2(88, 62)
 		var picture := _picture(ALBUM_ICONS[id], 50)
-		picture.position = Vector2(24, 6)
+		picture.position = Vector2(19, 6)
 		button.add_child(picture)
 		tabs.add_child(button)
 	box.add_child(tabs)
@@ -4104,7 +4169,7 @@ func _build_controls() -> void:
 			_heart_button = button
 		if id == "fish":
 			_fish_label = button.get_child(1)
-		_shown_in[button] = {"shop": ["farm", "town", "room"], "gather": ["forest"], "work": ["barangay"], "goal": ["barangay"], "help": ["visit"], "ride": ["farm", "town", "visit", "forest", "barangay"], "outside": ["room", "guest"], "arrange": ["room"], "town": ["farm", "visit", "forest", "barangay"], "greet": ["town", "barangay"], "farm": ["town"], "fish": ["town"], "heart": ["visit"], "photo": ["farm", "town", "visit", "forest", "barangay", "room", "guest"]}.get(id, ["farm"])
+		_shown_in[button] = {"shop": ["farm", "town", "room"], "gather": ["forest"], "work": ["barangay"], "goal": ["barangay"], "help": ["visit"], "ride": ["farm", "town", "visit", "forest", "barangay"], "outside": ["room", "guest", "glass"], "arrange": ["room"], "town": ["farm", "visit", "forest", "barangay"], "greet": ["town", "barangay"], "farm": ["town"], "fish": ["town"], "heart": ["visit"], "photo": ["farm", "town", "visit", "forest", "barangay", "room", "guest", "glass"]}.get(id, ["farm"])
 	_shown_in[_hotbar.get_parent()] = ["farm"]
 	_show_buttons()
 	_arrange_bar = HBoxContainer.new()

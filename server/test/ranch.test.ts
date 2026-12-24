@@ -35,7 +35,7 @@ test('barn and fences are improved step by step for coins and wood', () => {
   act('improve', { what: 'barn', step: 3 });
   act('improve', { what: 'fence', step: 3 });
   assert.throws(() => act('improve', { what: 'barn', step: 4 }), code('best_already'));
-  assert.deepEqual(game.publicFarm(id, true)!.ranch, { barn: 3, fence: 3 });
+  assert.deepEqual(game.publicFarm(id, true)!.ranch, { barn: 3, fence: 3, greenhouse: 0 });
   game.deletePlayer(id);
   assert.equal(game.db.prepare('SELECT count(*) AS n FROM ranches').get()!.n, 0);
 });

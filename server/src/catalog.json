@@ -30,6 +30,14 @@
     "sunflower": { "name": "Sunflower", "sellPrice": 70 },
     "kalabasa_seed": { "name": "Kalabasa seed", "buyPrice": 55 },
     "kalabasa": { "name": "Kalabasa", "sellPrice": 135 },
+    "lavender": { "name": "Lavender", "sellPrice": 60 },
+    "rose": { "name": "Rose", "sellPrice": 170 },
+    "grapes": { "name": "Grapes", "sellPrice": 150 },
+    "orchid": { "name": "Orchid", "sellPrice": 600 },
+    "bouquet": { "name": "Bouquet", "sellPrice": 560 },
+    "perfume": { "name": "Perfume", "sellPrice": 510 },
+    "grape_juice": { "name": "Grape juice", "sellPrice": 370 },
+    "lavender_soap": { "name": "Lavender soap", "sellPrice": 165 },
     "feed": { "name": "Animal feed", "buyPrice": 2 },
     "egg": { "name": "Egg", "sellPrice": 6 },
     "milk": { "name": "Milk", "sellPrice": 20 },
@@ -228,7 +236,11 @@
       "wooden_llama": { "needs": { "wood": 7 }, "seconds": 1200 },
       "birdhouse": { "needs": { "wood": 8 }, "seconds": 900 },
       "campfire": { "needs": { "wood": 10 }, "seconds": 900 },
-      "flower_arch": { "needs": { "wood": 6, "wildflower": 8 }, "seconds": 1800 }
+      "flower_arch": { "needs": { "wood": 6, "wildflower": 8 }, "seconds": 1800 },
+      "lavender_soap": { "needs": { "lavender": 2, "coconut": 1 }, "seconds": 900 },
+      "grape_juice": { "needs": { "grapes": 2 }, "seconds": 900 },
+      "perfume": { "needs": { "lavender": 4, "rose": 1 }, "seconds": 1800 },
+      "bouquet": { "needs": { "rose": 2, "lavender": 2 }, "seconds": 1800 }
     }
   },
   "weather": {
@@ -261,7 +273,7 @@
     "low": 20,
     "restSeconds": 120,
     "slowBy": 0.25,
-    "costs": { "plant": 1, "harvest": 1, "feed": 1, "collect": 1, "craft": 2, "cast": 2, "plant_tree": 1, "pick": 1, "gather": 1, "help": 1, "tend": 1 },
+    "costs": { "plant": 1, "harvest": 1, "feed": 1, "collect": 1, "craft": 2, "cast": 2, "plant_tree": 1, "pick": 1, "gather": 1, "help": 1, "tend": 1, "fill_pots": 2, "cut_pots": 2 },
     "food": { "berries": 4, "mushroom_soup": 65, "berry_pie": 55, "tomato": 4, "carrot": 5, "tomato_sauce": 30, "salad": 60, "cornbread": 70, "cheese": 80, "leche_flan": 100, "grilled_fish": 40, "okoy": 60, "calamansi_juice": 35, "banana_cue": 35, "buko_pie": 70, "mango_shake": 100, "banana": 6, "coconut": 12, "mango": 18, "strawberry": 8, "watermelon": 50, "tortang_talong": 65, "arroz_caldo": 75, "strawberry_jam": 60, "salted_egg": 60, "kesong_puti": 90, "melon_shake": 100, "lumpia": 55, "bibingka": 70, "paella": 90, "french_fries": 70, "onion_rings": 70, "bread": 80, "sunflower_snack": 85, "ginataan": 100, "kalabasa_pie": 100, "potato": 6, "sunflower": 10, "kalabasa": 40, "fruit_cake": 90, "truffle_pasta": 100 },
     "menus": {
       "cafe": {
@@ -324,6 +336,19 @@
       { "id": "rose", "name": "Rose", "color": "#f0a6b4", "rare": true }
     ]
   },
+  "greenhouse": {
+    "steps": [
+      { "name": "Repaired greenhouse", "price": 800, "wood": 20, "pots": 6 },
+      { "name": "Big greenhouse", "price": 3000, "wood": 40, "pots": 12 },
+      { "name": "Garden palace", "price": 8000, "wood": 60, "pots": 18 }
+    ],
+    "plants": {
+      "lavender": { "name": "Lavender", "price": 40, "produce": "lavender", "yield": 4, "growSeconds": 7200 },
+      "rose": { "name": "Roses", "price": 80, "produce": "rose", "yield": 3, "growSeconds": 14400 },
+      "grapes": { "name": "Grapes", "price": 120, "produce": "grapes", "yield": 5, "growSeconds": 21600 },
+      "orchid": { "name": "Orchids", "price": 200, "produce": "orchid", "yield": 2, "growSeconds": 28800 }
+    }
+  },
   "ranch": {
     "barn": [
       { "name": "Old barn", "price": 0, "wood": 0, "more": 0 },
@@ -343,7 +368,8 @@
       { "id": "animals", "name": "From the animals", "title": "Animal Lover", "coins": 250, "items": ["wool","egg","milk","duck_egg","goat_milk","truffle","angora","horseshoe"] },
       { "id": "fish", "name": "Fish", "title": "Golden Angler", "coins": 300, "items": ["tilapia","bangus","hito","hipon","golden_fish"] },
       { "id": "kitchen", "name": "Kitchen", "title": "Master Chef", "coins": 600, "items": ["tomato_sauce","salad","cornbread","cheese","leche_flan","grilled_fish","okoy","calamansi_juice","banana_cue","buko_pie","mango_shake","tortang_talong","arroz_caldo","chili_sauce","strawberry_jam","salted_egg","kesong_puti","melon_shake","french_fries","onion_rings","bread","sunflower_snack","lumpia","bibingka","paella","fruit_cake","truffle_pasta","ginataan","kalabasa_pie","mushroom_soup","berry_pie"] },
-      { "id": "handmade", "name": "Handmade", "title": "Clever Hands", "coins": 300, "items": ["scarf","blanket","sweater","flower_crown","wooden_llama","birdhouse","campfire","flower_arch"] }
+      { "id": "handmade", "name": "Handmade", "title": "Clever Hands", "coins": 300, "items": ["scarf","blanket","sweater","flower_crown","wooden_llama","birdhouse","campfire","flower_arch"] },
+      { "id": "greenhouse", "name": "Greenhouse", "title": "Flower Keeper", "coins": 400, "items": ["lavender","rose","grapes","orchid","lavender_soap","grape_juice","perfume","bouquet"] }
     ],
     "goals": [
       { "event": "harvest", "text": "Harvest crops", "levels": [{"qty":200,"coins":50,"title":"Gardener"},{"qty":2000,"coins":200,"title":"Farmer"},{"qty":10000,"coins":600,"title":"Master Farmer"}] },
@@ -354,7 +380,8 @@
       { "event": "gather", "text": "Gather in the forest", "levels": [{"qty":60,"coins":50,"title":"Explorer"},{"qty":500,"coins":200,"title":"Forest Guide"},{"qty":2500,"coins":600,"title":"Guardian of the Forest"}] },
       { "event": "deliver", "text": "Deliver goods", "levels": [{"qty":100,"coins":50,"title":"Helper of the Town"},{"qty":800,"coins":200,"title":"Courier"},{"qty":3000,"coins":600,"title":"Star Courier"}] },
       { "event": "help", "text": "Help friends", "levels": [{"qty":30,"coins":50,"title":"Good Neighbor"},{"qty":200,"coins":200,"title":"True Friend"},{"qty":800,"coins":600,"title":"Heart of Gold"}] },
-      { "event": "breed", "text": "Raise babies of your own", "levels": [{"qty":5,"coins":50,"title":"Baby Sitter"},{"qty":40,"coins":200,"title":"Nursery Keeper"},{"qty":150,"coins":600,"title":"Master of the Herd"}] }
+      { "event": "breed", "text": "Raise babies of your own", "levels": [{"qty":5,"coins":50,"title":"Baby Sitter"},{"qty":40,"coins":200,"title":"Nursery Keeper"},{"qty":150,"coins":600,"title":"Master of the Herd"}] },
+      { "event": "cut_pots", "text": "Harvest in the greenhouse", "levels": [{"qty":30,"coins":50,"title":"Flower Friend"},{"qty":300,"coins":200,"title":"Rose Gardener"},{"qty":1500,"coins":600,"title":"Orchid Master"}] }
     ],
     "full": { "title": "Llama Town Legend", "coins": 1000 }
   },
