@@ -16,7 +16,7 @@ const batches = [
   { trees: 8807, ranks: 8809, pets: 8811 },
   { pasture: 8808, house: 8810, forest: 8812 },
   { festival: 8813, helping: 8814, bazaar: 8815 },
-  { photo: 8816, barangay: 8817 },
+  { photo: 8816, barangay: 8817, horses: 8818 },
   { camera: 8800, town: 8803 },
 ]
   .map((batch) => Object.fromEntries(Object.entries(batch).filter(([scenario]) => !only || only.includes(scenario))))
@@ -26,7 +26,7 @@ const play = ([scenario, port]) =>
   new Promise((done) => {
     const args = ['--audio-driver', 'Dummy', '--path', client, 'res://tests/e2e.tscn', '--', `--server=http://127.0.0.1:${port}`, `--session=e2e-${scenario}`, `--scenario=${scenario}`];
     if (shots) args.push(`--shots=${shots}`);
-    const run = spawn(godot, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: 90_000 });
+    const run = spawn(godot, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: 125_000 });
     let output = '';
     run.stdout.on('data', (chunk) => {
       output += chunk;

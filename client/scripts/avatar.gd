@@ -48,6 +48,7 @@ var _riding := ""  # what this person is on: a kind and a color
 var _vehicle: Node3D
 var _seat := {}  # one of VehicleModels.POSES
 var _was_at := Vector3.ZERO
+var heard := false  # the hoofs of the player's own horse make a sound
 
 signal arrived
 
@@ -159,11 +160,18 @@ func ride(kind: String, color := "") -> void:
 		_vehicle = null
 	_seat = {}
 	if not kind.is_empty():
-		_vehicle = VehicleModels.build(kind, Color(color))
+		_vehicle = HorseMount.build(color) if kind == "horse" else VehicleModels.build(kind, Color(color))
 		_seat = VehicleModels.POSES[kind]
 		add_child(_vehicle)
+	if _name_tag:
+		_name_tag.position.y = 2.2 + _raised()
 	if _bones:
 		_pose()
+
+
+## How much higher someone sits than they stand.
+func _raised() -> float:
+	return 0.8 if _vehicle is HorseMount else 0.0
 
 
 func is_riding() -> bool:
@@ -201,7 +209,7 @@ func _process(delta: float) -> void:
 	_act_weight = move_toward(_act_weight, 0.0 if _act.is_empty() else 1.0, delta / 0.3)
 	_steering = false
 	if _vehicle:
-		_roll()
+		_roll(delta)
 	_was_at = position
 	if _stride > 0.0:
 		_phase += delta * 2.3 * clampf(speed, 1.2, 5.0)
@@ -215,10 +223,13 @@ func _process(delta: float) -> void:
 
 
 ## Turns the wheels as far as the road went by.
-func _roll() -> void:
+func _roll(delta: float) -> void:
 	var gone := position.distance_to(_was_at)
 	if gone > 2.0:
-		return  # moved to another place
+		gone = 0.0  # moved to another place
+	if _vehicle is HorseMount:
+		(_vehicle as HorseMount).move(delta, gone, _stride, heard)
+		return
 	for wheel: Node3D in _vehicle.get_children():
 		if wheel.name.begins_with("Wheel"):
 			wheel.rotation.x = fmod(wheel.rotation.x + gone / wheel.position.y, TAU)
@@ -362,8 +373,9 @@ func _pose_standing() -> void:
 
 func _pose_seated() -> void:
 	var breath := sin(_clock * 1.9)
-	_bones.set_bone_pose_position(HIPS, JOINTS[HIPS][0] + _seat["hips"])
-	_turn(HIPS, Vector3.ZERO)
+	var horse := _vehicle as HorseMount
+	_bones.set_bone_pose_position(HIPS, JOINTS[HIPS][0] + _seat["hips"] + Vector3(0, horse.lift * 1.25 if horse else 0.0, 0))
+	_turn(HIPS, Vector3(horse.lean * 0.5 if horse else 0.0, 0, 0))
 	_turn(SPINE, Vector3(_seat["lean"] + breath * 0.01, 0, 0))
 	_turn(HEAD, Vector3(-chin_up - _seat["lean"] * 0.6, sin(_clock * 0.45) * 0.1, 0))
 	for left: bool in [true, false]:
@@ -383,7 +395,7 @@ func _turn(bone: int, angles: Vector3) -> void:
 
 ## Player's name over the head.
 func tag(text: String) -> void:
-	_name_tag = _floating(text, 2.2, 40, Color("#fff4dc"))
+	_name_tag = _floating(text, 2.2 + _raised(), 40, Color("#fff4dc"))
 
 
 func show_tag(on: bool) -> void:
@@ -395,7 +407,7 @@ func show_tag(on: bool) -> void:
 func say(text: String) -> void:
 	if is_instance_valid(_speech):
 		_speech.free()
-	_speech = _floating(text, 2.75, 54, Color("#ffd873"))
+	_speech = _floating(text, 2.75 + _raised(), 54, Color("#ffd873"))
 	var tween := _speech.create_tween()
 	tween.tween_interval(3.0)
 	tween.tween_property(_speech, "transparency", 1.0, 0.4)
@@ -450,13 +462,13 @@ func _send_heart() -> void:
 		var heart := MeshInstance3D.new()
 		heart.mesh = _heart_mesh
 		heart.material_override = MeshKit.material()
-		heart.position = Vector3(0, 1.95, 0.05)
+		heart.position = Vector3(0, 1.95 + _raised(), 0.05)
 		heart.scale = Vector3.ONE * 0.01
 		add_child(heart)
 		var rise := heart.create_tween()
 		rise.tween_interval(0.35 + i * 0.6)
 		rise.tween_property(heart, "scale", Vector3.ONE * (1.0 + 0.25 * i), 0.25).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
-		rise.tween_property(heart, "position", Vector3([-0.25, 0.28, 0.0][i], 2.75 + 0.1 * i, 0.05), 1.1).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_SINE)
+		rise.tween_property(heart, "position", Vector3([-0.25, 0.28, 0.0][i], 2.75 + 0.1 * i + _raised(), 0.05), 1.1).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_SINE)
 		rise.tween_property(heart, "scale", Vector3.ONE * 0.01, 0.25)
 		rise.tween_callback(heart.queue_free)
 

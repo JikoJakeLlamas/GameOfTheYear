@@ -25,7 +25,7 @@ export class Garage {
     this.game = game;
     game.moreActions.buy_vehicle = (id, p) => this.buy(id, p);
     game.moreActions.paint_vehicle = (id, p) => this.paint(id, p);
-    game.moreActions.ride = (id, p) => this.ride(id, p.kind);
+    game.moreActions.ride = (id, p) => this.ride(id, p.kind, p.animalId);
   }
 
   vehicles(playerId: number): Vehicle[] {
@@ -65,9 +65,15 @@ export class Garage {
     return { kind, coins: -catalog.vehicles.paintPrice };
   }
 
-  /** Gets on a vehicle, or off with null. */
-  private ride(playerId: number, kind: unknown) {
+  /** Gets on a vehicle or a horse, or off with null. */
+  private ride(playerId: number, kind: unknown, animalId?: unknown) {
+    if (kind === 'horse') {
+      this.game.stable.mount(playerId, animalId);
+      this.game.db.prepare('UPDATE vehicles SET riding = 0 WHERE player_id = ?').run(playerId);
+      return {};
+    }
     if (kind !== null && !this.vehicles(playerId).some((v) => v.kind === kind)) throw new GameError(409, 'not_owned');
+    this.game.stable.dismount(playerId);
     this.game.db.prepare('UPDATE vehicles SET riding = (kind = ?) WHERE player_id = ?').run(kind === null ? '' : (kind as string), playerId);
     return {};
   }

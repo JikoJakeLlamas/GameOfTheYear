@@ -6,6 +6,11 @@ const HEEL := Vector3(0.95, 0, -0.35)
 
 var _critters := {}  # animal id -> Critter
 var _pets := {}  # pet id -> Critter: dogs and cats
+var ridden := -1:  # the horse under the player is not in its pen
+	set(id):
+		ridden = id
+		for critter: Critter in _critters.values():
+			_show(critter)
 var _catalog: Dictionary
 var _farm: Farm
 var _avatar: Avatar
@@ -51,6 +56,7 @@ func set_animals(animals: Array) -> void:
 				critter.follow = _avatar
 				critter.can_stand = _place.can_stand
 				critter.position = _avatar.position + Vector3(-1.5, 0, 0.3)
+			critter.info = info
 			add_child(critter)
 			_critters[id] = critter
 			_show(critter)
@@ -114,6 +120,7 @@ func move_to(place: Place) -> void:
 
 func _show(critter: Critter) -> void:
 	var here := (critter.follow != null and (not _place is HouseRoom or not critter.coat.is_empty())) or _place == _farm  # hooves stay off the floor
+	here = here and int(critter.info.get("id", -2)) != ridden
 	critter.visible = here
 	critter.process_mode = PROCESS_MODE_INHERIT if here else PROCESS_MODE_DISABLED
 

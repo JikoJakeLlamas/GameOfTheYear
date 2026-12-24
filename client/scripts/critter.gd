@@ -97,6 +97,7 @@ var _next_action := randf_range(1.0, 5.0)
 var _near := false
 var _spot := Vector3(randf_range(-1.6, 1.6), 0, randf_range(-1.6, 1.6))  # keeps greeters from piling up
 var _look := ""
+var _dress := ""  # a horse: its coat and the color of its cloth
 var _seen_at := 0.0  # server time of the last refresh
 var _habits: Dictionary
 
@@ -128,8 +129,10 @@ func refresh(now_ms: float, produce: String) -> void:
 	var grown := growth(now_ms)
 	var look: String = YOUNG.get(kind, kind) if grown < 0.5 else kind
 	_habits = HABITS[look]
-	if look != _look:
+	var dress := "%s %d" % [info.get("coat", "chestnut"), int(info.get("cloth", 1))] if kind == "horse" else ""
+	if look != _look or dress != _dress:
 		_look = look
+		_dress = dress
 		_build()
 	_body.scale = Vector3.ONE * (lerpf(0.8, 1.0, grown) if look in ["chick", "duckling"] else lerpf(0.5 if coat.is_empty() else 0.62, 1.0, grown))
 	if not coat.is_empty():
@@ -246,14 +249,7 @@ func _choose_goal(delta: float) -> float:
 		if away.length() > (4.2 if kind == "deer" else 3.2):
 			_goal = position
 			return 1.0
-		var safe := position + away.normalized() * 2.5
-		# Around the player when the way back is closed.
-		for turn: float in [0.0, 0.8, -0.8, 1.6, -1.6, 2.4]:
-			var other := position + (away.normalized() * 2.0).rotated(Vector3.UP, turn)
-			if pen.has_point(Vector2(other.x, other.z)) and (not can_stand.is_valid() or can_stand.call(other)):
-				safe = other
-				break
-		_goal = Vector3(clampf(safe.x, pen.position.x, pen.end.x), 0, clampf(safe.z, pen.position.y, pen.end.y))
+		_goal = _way_out(away)
 		action = ""
 		return _habits["hurry"]
 	if _near:
@@ -269,6 +265,27 @@ func _choose_goal(delta: float) -> float:
 			var angle := randf() * TAU
 			_goal = Vector3(clampf(position.x + cos(angle) * reach, pen.position.x, pen.end.x), 0, clampf(position.z + sin(angle) * reach, pen.position.y, pen.end.y))
 	return 0.7
+
+
+## The open spot farthest from the player, a little outside its own ground if need be.
+func _way_out(away: Vector3) -> Vector3:
+	var ground := pen.grow(3.0)
+	var best := position
+	var most := -INF
+	for i in 12:
+		var way := away.normalized().rotated(Vector3.UP, i * TAU / 12.0)
+		var reach := 0.0
+		while reach < 2.4:
+			var next := position + way * (reach + 0.4)
+			if not ground.has_point(Vector2(next.x, next.z)) or (can_stand.is_valid() and not can_stand.call(next)):
+				break
+			reach += 0.4
+		var spot := position + way * reach
+		var gap := spot.distance_to(player.position)
+		if reach > 0.0 and gap > most + 0.05:
+			most = gap
+			best = spot
+	return best
 
 
 func _step(speed: float, delta: float) -> bool:
@@ -474,8 +491,12 @@ func _build() -> void:
 	var joints: Dictionary = JOINTS[shape]
 	if not coat.is_empty():
 		shape += "_" + coat
+	elif kind == "horse":
+		shape += "_" + _dress.get_slice(" ", 0)
 	_body = _part(shape, Vector3.ZERO)
 	add_child(_body)
+	if _look == "horse":
+		_body.add_child(MeshKit.sculpted("horse_cloth_" + _dress.get_slice(" ", 1)))
 	if joints.has("head"):
 		_head = _part("kid_head" if _look == "kid" else shape + "_head", joints["head"], _body)
 	if joints.has("tail"):

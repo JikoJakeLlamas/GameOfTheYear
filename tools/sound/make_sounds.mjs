@@ -455,3 +455,10 @@ for (const [name, pitch] of [['purr_1', 430], ['purr_2', 500]]) {
   for (const [at, gain] of [[0, 1], [0.2, 0.8]]) add(hums, purr(0.18, pitch), at, gain);
   save(name, hums, 0.3);
 }
+
+// Hoofs on the ground, a high and a low one.
+for (const [name, pitch] of [['clop_1', 620], ['clop_2', 500]]) {
+  const clop = make(0.14, (t) => (Math.sin(TAU * pitch * t) * 0.8 + Math.sin(TAU * pitch * 1.83 * t) * 0.35) * Math.exp(-t * 60) * smooth(t / 0.002));
+  add(clop, lowpass(make(0.1, (t) => noise() * Math.exp(-t * 55)), 1400), 0, 0.7);
+  save(name, clop, 0.4);
+}

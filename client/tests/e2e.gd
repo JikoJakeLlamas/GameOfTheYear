@@ -2,7 +2,10 @@ extends Node
 ## Plays through real input against server/test/e2e-server.ts. --scenario= picks farming, camera, animals, account, town, crowd, build or friends.
 
 const MainScene := preload("res://main.tscn")
+const TEST_MOUSE := 5
 var game: Game
+var real_moves := 0  # what somebody at this computer did over the window
+var real_clicks := 0
 var shots := ""
 var scenario := "farming"
 var server := ""
@@ -10,6 +13,16 @@ var opened_url := ""
 var token_file := "user://player.token"
 var failed := false
 var finished := false
+
+
+## Keeps the real mouse out: a hand that passes over the window would undo a press.
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouse and event.device != TEST_MOUSE:
+		if event is InputEventMouseButton:
+			real_clicks += 1
+		else:
+			real_moves += 1
+		get_viewport().set_input_as_handled()
 
 
 func _ready() -> void:
@@ -26,7 +39,7 @@ func _ready() -> void:
 		push_error("Pass --session= so the test cannot touch the real login")
 		get_tree().quit(1)
 		return
-	get_tree().create_timer(65.0).timeout.connect(func() -> void:
+	get_tree().create_timer(100.0).timeout.connect(func() -> void:
 		if not finished:
 			check(false, "finished in time")
 		get_tree().quit(1 if failed else 0))
@@ -62,6 +75,8 @@ func _ready() -> void:
 	elif scenario == "house":
 		await run_house()
 		await run_bank()
+	elif scenario == "horses":
+		await run_horses()
 	elif scenario == "pasture":
 		await run_pasture()
 	elif scenario == "account":
@@ -85,7 +100,7 @@ func _ready() -> void:
 		await run_farming()
 		await run_store()
 	DirAccess.remove_absolute(token_file)
-	print("%s took %d s" % [scenario, Time.get_ticks_msec() / 1000])
+	print("%s took %d s, kept out %d moves and %d clicks of the real mouse" % [scenario, Time.get_ticks_msec() / 1000, real_moves, real_clicks])
 	print("%s: %s" % [scenario, "FAILED" if failed else "PASSED"])
 	finished = true
 	await call_test("done")
@@ -1059,6 +1074,8 @@ func run_trees() -> void:
 	check(scroll.scroll_vertical > 80 and game.state["crafts"].is_empty(), "a finger scrolls the recipes")
 	scroll.scroll_vertical = 1000
 	await wait(0.2)
+	scroll.ensure_control_visible(find("Make_1_melon_shake"))
+	await wait(0.2)
 	var down := scroll.scroll_vertical
 	await press(find("Make_1_melon_shake"))
 	await until(func() -> bool: return game.state["crafts"].size() == 1)
@@ -1633,6 +1650,7 @@ func run_photo() -> void:
 	await mouse(Vector2(700, 300), true)
 	for i in 5:
 		var slide := InputEventMouseMotion.new()
+		slide.device = TEST_MOUSE
 		slide.button_mask = MOUSE_BUTTON_MASK_LEFT
 		slide.position = to_window(Vector2(700 + 12 * (i + 1), 300))
 		slide.global_position = slide.position
@@ -1764,7 +1782,8 @@ func run_barangay() -> void:
 	await shot("243-ripe")
 	game.camera.zoom = 1.0
 	await press(find("Work"))
-	await until(func() -> bool: return field.total > 499)
+	# The field may hear of it before the answer to the job is here.
+	await until(func() -> bool: return field.total > 499 and int(game.state["barangay"]["waiting"]) == 1)
 	check(game.hud._toast.text.contains("reached goal 1"), "the goal is reached together")
 	check(int(game.state["barangay"]["waiting"]) == 1, "fifteen jobs earn the reward")
 	await wait(0.4)
@@ -1894,6 +1913,7 @@ func run_bazaar() -> void:
 	await press(find("Sell_1"))
 	await until(func() -> bool: return find("PutUp") != null)
 	await press(find("Sale_egg"))
+	check((find("PutUp") as Button).text.begins_with("Sell 10 "), "a tap picks the eggs further down the list")
 	await press(find("PutUp"))
 	await until(func() -> bool: return find_all("TakeBack_*").size() == 2)
 	var mine: Array = game.state["bazaar"]["stall"]
@@ -2264,6 +2284,97 @@ func run_vehicles() -> void:
 	check(game.avatar.is_riding(), "and wait at the door")
 
 
+## A horse of one's own: grooming, riding, and who sees it.
+func run_horses() -> void:
+	await call_test("visitor")
+	await call_test("coins?to=5000")
+	await visitor_acts({"action": "buy_animal", "kind": "horse"})
+	await call_test("coins?to=5000")
+	await game._connect_again()
+	for i in 3:
+		await game.perform("buy_animal", {"kind": "horse"})
+	check(not find("Ride").visible, "foals carry nobody")
+	game.hud.open_animals("horse")
+	await wait(0.1)
+	await press(find("Stable"))
+	var horses: Array = game.state["animals"].filter(func(a: Dictionary) -> bool: return a["kind"] == "horse")
+	var id := int(horses[0]["id"])
+	await until(func() -> bool: return find("RideHorse_%d" % id) != null)
+	check((find("RideHorse_%d" % id) as Button).disabled and (find("RideHorse_%d" % id) as Button).text.begins_with("Grown up in"), "the stable says when they are grown")
+	await press(find("Close"))
+	await skip(7_200_000)
+	await game._connect_again()
+	await wait(0.3)
+	check(find("Ride").visible, "a grown horse brings the ride button")
+	game.hud.open_stable()
+	await wait(0.2)
+	check(panel_fits(), "the stable with three horses fits the screen")
+	await shot("250-stable")
+	var coat := "golden" if horses[0]["coat"] != "golden" else "black"
+	await press(find("coat_%d_%s" % [id, coat]))
+	await press(find("cloth_%d_4" % id))
+	check((find("Groom_%d" % id) as Button).text == "Change for 80 coins", "a new coat and a new cloth are paid together")
+	var had := coins()
+	await press(find("Groom_%d" % id))
+	await until(func() -> bool: return coins() == had - 80)
+	var name_field: LineEdit = find("HorseName_%d" % id)
+	name_field.text = "Bagwis"
+	await press(find("HorseRename_%d" % id))
+	await until(func() -> bool: return game.state["animals"].any(func(a: Dictionary) -> bool: return a["name"] == "Bagwis"))
+	await wait(0.2)
+	await shot("251-groomed")
+	await press(find("RideHorse_%d" % id))
+	await until(func() -> bool: return game.avatar.is_riding())
+	check(game.avatar._vehicle is HorseMount and is_equal_approx(game.avatar.speed, Avatar.WALK * 2.3), "a horse is the fastest way to get around")
+	var penned: Array = game.herd.get_children().filter(func(c: Critter) -> bool: return c.kind == "horse" and c.visible)
+	check(penned.size() == 2 and game.herd._critters[id]._dress == coat + " 4", "the other two stay in their pen")
+	game.avatar.position = game.farm.center(Vector2i(50, 16))
+	game.camera.snap()
+	await wait(0.6)
+	await shot("252-at-the-pen")
+	game.avatar.position = game.farm.center(Vector2i(2, 6))
+	game.camera.snap()
+	var beats: int = game.sounds.played.get("clop_1", 0)
+	game.avatar.walk(PackedVector3Array([game.farm.center(Vector2i(18, 5))]))
+	await wait(0.7)
+	await shot("253-gallop")
+	check(game.sounds.played.get("clop_1", 0) > beats, "its hoofs can be heard")
+	await until(func() -> bool: return not game.avatar.is_walking())
+	# Kiko rides too, and everyone sees it.
+	await visitor_acts({"action": "ride", "kind": "horse", "animalId": int((await visitor_calls("state"))["animals"].filter(func(a: Dictionary) -> bool: return a["kind"] == "horse")[0]["id"])})
+	game.avatar.position = game.farm.center(Vector2i(10, 21))
+	await press(find("Town"))
+	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
+	check(game.avatar.is_riding(), "the horse comes along to town")
+	await until(func() -> bool: return game.crowd._people.size() == 1)
+	var kiko: Avatar = game.crowd._people.values()[0]
+	await until(func() -> bool: return kiko._vehicle is HorseMount)
+	game.avatar.position = kiko.position + Vector3(2.4, 0, 0.4)
+	game.avatar.rotation.y = -0.5
+	game.camera.zoom = 1.8
+	game.camera.snap()
+	await wait(0.5)
+	check(kiko._name_tag.position.y > 2.9, "names float above the riders")
+	await shot("254-two-riders")
+	game.avatar.emote("wave")
+	await wait(0.6)
+	await shot("255-wave")
+	game.camera.zoom = 1.0
+	await press(find("Ride"))
+	await until(func() -> bool: return not game.avatar.is_riding())
+	await press(find("Ride"))
+	await until(func() -> bool: return find("Ride_horse_%d" % id) != null)
+	check(panel_fits(), "all rides fit the screen")
+	await shot("256-rides")
+	await press(find("Ride_horse_%d" % id))
+	await until(func() -> bool: return game.avatar.is_riding())
+	# It feels ill: its rider walks, and it goes back to its pen.
+	await call_test("sick")
+	await game._connect_again()
+	await wait(0.3)
+	check(not game.avatar.is_riding() and not find("Ride").visible, "an ill horse carries nobody")
+
+
 func run_hospital() -> void:
 	await press(find("Close"))
 	await press(find("Town"))
@@ -2396,6 +2507,8 @@ func until(done: Callable) -> void:
 	check(false, "timed out waiting")
 	await shot("timeout-" + scenario)
 	print("the last message was: ", game.hud._toast.text)
+	print("real mouse: %d moves, %d clicks" % [real_moves, real_clicks])
+	print("in ", game.place.title, " at ", game.avatar.position, ", walking: ", game.avatar.is_walking(), ", panel open: ", game.hud.is_modal_open())
 	print_stack()
 	finished = true
 	await call_test("done")  # lets the other windows finish
@@ -2422,10 +2535,13 @@ func press(target: Control) -> void:
 	if not is_instance_valid(target):
 		check(false, "the button is still there")
 		return
-	# Tiles of a long bar may lie beyond its end.
-	var slider := target.get_parent().get_parent() as ScrollContainer
-	if slider and slider.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_SHOW_NEVER:
-		slider.ensure_control_visible(target)
+	# Tiles of a long bar or list may lie beyond its end, where a press would hit something else.
+	var around := target.get_parent()
+	while around and not around is ScrollContainer:
+		around = around.get_parent()
+	if around:
+		(around as ScrollContainer).ensure_control_visible(target)
+		await get_tree().process_frame
 		await get_tree().process_frame
 	await click(target.get_global_rect().get_center())
 
@@ -2458,6 +2574,7 @@ func click(at: Vector2) -> void:
 
 func mouse(at: Vector2, down: bool) -> void:
 	var event := InputEventMouseButton.new()
+	event.device = TEST_MOUSE
 	event.button_index = MOUSE_BUTTON_LEFT
 	event.position = to_window(at)
 	event.global_position = event.position
@@ -2468,6 +2585,7 @@ func mouse(at: Vector2, down: bool) -> void:
 
 func wheel(which: MouseButton) -> void:
 	var event := InputEventMouseButton.new()
+	event.device = TEST_MOUSE
 	event.button_index = which
 	event.position = to_window(Vector2(640, 360))
 	event.pressed = true

@@ -36,7 +36,7 @@ signal shutter_pressed
 signal move_chosen(what: String)
 signal map_chosen(where: String)  # farm, town, forest or barangay
 signal trick_pressed(id: int, trick: String)
-signal ride_pressed(kind: Variant)  # a kind of vehicle, or null to get off
+signal ride_pressed(on: Dictionary)  # what the ride action wants: a kind of vehicle, a horse, or null to get off
 signal inside_pressed
 signal furniture_picked(kind: String)
 signal arrange_pressed(what: String)  # turn, place, away or done
@@ -114,6 +114,7 @@ var _heart_button: Button
 var arranging := false  # furniture, inside the house
 var _arrange_bar: HBoxContainer
 var _ride_button: Button
+var _groom_pick := {}  # horse id -> the coat and the cloth chosen in the stable
 var _paint_pick := {}  # vehicle -> the color chosen in the shop
 var _in_shop := false  # the look panel was opened at the Clothing Shop
 var _catalog: Dictionary
@@ -194,7 +195,7 @@ func _show_buttons() -> void:
 		control.visible = _where in _shown_in[control] and not is_building() and not arranging
 	if _help_button and not _may_help:
 		_help_button.visible = false
-	if _ride_button and _state.get("vehicles", []).is_empty():
+	if _ride_button and (_state.is_empty() or _rides().is_empty()):
 		_ride_button.visible = false
 
 
@@ -772,6 +773,10 @@ func open_animals(kind: String) -> void:
 	box.add_child(buttons)
 	var heal := _button("Heal", "", func() -> void: action_requested.emit("heal", {"kind": kind}), BLUE)
 	box.add_child(heal)
+	if kind == "horse" and not _animals(kind).is_empty():
+		box.add_child(_button("Stable", "Ride and groom", func() -> void:
+			_groom_pick.clear()
+			open_stable(), BLUE))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 	_update_modal = func() -> void:
 		var count := _count(kind)
@@ -2513,14 +2518,28 @@ func open_store() -> void:
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
+## Everything the player can get on: vehicles, and horses that are grown.
+func _rides() -> Array:
+	var rides := []
+	for vehicle: Dictionary in _state["vehicles"]:
+		rides.append({"id": vehicle["kind"], "name": _catalog["vehicles"]["kinds"][vehicle["kind"]]["name"], "art": _vehicle_art(vehicle["kind"], vehicle["color"]), "on": {"kind": vehicle["kind"]}})
+	for horse: Dictionary in _animals("horse"):
+		if clock.call() >= horse["grownAt"] and not is_sick(horse):
+			rides.append({"id": "horse_%d" % int(horse["id"]), "name": horse["name"], "art": "horse_" + horse["coat"], "on": {"kind": "horse", "animalId": int(horse["id"])}})
+	return rides
+
+
 ## The button shows the vehicle, or a way to get off it.
 func _draw_ride() -> void:
 	_show_buttons()
-	var vehicles: Array = _state["vehicles"]
-	if vehicles.is_empty():
+	var rides := _rides()
+	if rides.is_empty():
 		return
-	var shown: Dictionary = _state["ride"] if _state["ride"] != null else vehicles[-1]
-	(_ride_button.get_child(0) as TextureRect).texture = load("res://art/%s.png" % _vehicle_art(shown["kind"], shown["color"]))
+	var shown: Dictionary = rides[-1]
+	for one: Dictionary in rides:
+		if _state["ride"] != null and one["on"]["kind"] == _state["ride"]["kind"] and one["on"].get("animalId") == (null if _state["horse"] == null else int(_state["horse"])):
+			shown = one
+	(_ride_button.get_child(0) as TextureRect).texture = load("res://art/%s.png" % shown["art"])
 	(_ride_button.get_child(1) as Label).text = "Ride" if _state["ride"] == null else "Get off"
 
 
@@ -2529,24 +2548,24 @@ func _vehicle_art(kind: String, color: String) -> String:
 
 
 func _toggle_ride() -> void:
-	var vehicles: Array = _state["vehicles"]
+	var rides := _rides()
 	if _state["ride"] != null:
-		ride_pressed.emit(null)
-	elif vehicles.size() == 1:
-		ride_pressed.emit(vehicles[0]["kind"])
+		ride_pressed.emit({"kind": null})
+	elif rides.size() == 1:
+		ride_pressed.emit(rides[0]["on"])
 	else:
-		var box := _open_panel("My vehicles")
+		var box := _open_panel("What will you ride?")
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
-		for vehicle: Dictionary in vehicles:
-			var button := _button("Ride_" + vehicle["kind"], "", func() -> void:
+		for one: Dictionary in rides:
+			var button := _button("Ride_" + one["id"], "", func() -> void:
 				close_modal()
-				ride_pressed.emit(vehicle["kind"]), BROWN)
+				ride_pressed.emit(one["on"]), BROWN)
 			button.custom_minimum_size = Vector2(150, 150)
-			var picture := _picture(_vehicle_art(vehicle["kind"], vehicle["color"]), 104)
+			var picture := _picture(one["art"], 104)
 			picture.position = Vector2(23, 6)
 			button.add_child(picture)
-			var text := _label(_catalog["vehicles"]["kinds"][vehicle["kind"]]["name"], 17)
+			var text := _label(one["name"], 17)
 			text.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 			text.grow_vertical = Control.GROW_DIRECTION_BEGIN
 			text.offset_bottom = -8
@@ -2555,6 +2574,80 @@ func _toggle_ride() -> void:
 			row.add_child(button)
 		box.add_child(row)
 		box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+## Every horse with its name, its coat and its cloth.
+func open_stable() -> void:
+	var box := _open_panel("My horses")
+	_redraw_modal = open_stable
+	var rules: Dictionary = _catalog["horses"]
+	var dyes: Array = _catalog["vehicles"]["colors"]
+	var coins := int(_state["coins"])
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	box.add_child(row)
+	for horse: Dictionary in _animals("horse"):
+		var id := int(horse["id"])
+		var pick: Dictionary = _groom_pick.get(id, {"coat": horse["coat"], "cloth": int(horse["cloth"])})
+		var card := VBoxContainer.new()
+		card.custom_minimum_size.x = 316
+		card.add_theme_constant_override("separation", 8)
+		_card(row).add_child(card)
+		var top := HBoxContainer.new()
+		top.add_theme_constant_override("separation", 12)
+		top.add_child(_picture("horse_" + pick["coat"], 104))
+		var side := VBoxContainer.new()
+		side.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var edit := LineEdit.new()
+		edit.name = "HorseName_%d" % id
+		edit.text = horse["name"]
+		edit.max_length = 16
+		side.add_child(edit)
+		side.add_child(_button("HorseRename_%d" % id, "Save name", func() -> void:
+			action_requested.emit("rename", {"animalId": id, "name": edit.text.strip_edges()}), BLUE))
+		top.add_child(side)
+		card.add_child(top)
+		card.add_child(_label("Coat: %s" % rules["coats"].filter(func(c: Dictionary) -> bool: return c["id"] == pick["coat"])[0]["name"], 17))
+		var coats := HBoxContainer.new()
+		var coat_group := ButtonGroup.new()
+		for coat: Dictionary in rules["coats"]:
+			var swatch := _swatch(coat["color"], coat_group, func() -> void:
+				_groom_pick[id] = {"coat": coat["id"], "cloth": pick["cloth"]}
+				open_stable())
+			swatch.name = "coat_%d_%s" % [id, coat["id"]]
+			swatch.custom_minimum_size = Vector2(56, 38)
+			swatch.set_pressed_no_signal(coat["id"] == pick["coat"])
+			coats.add_child(swatch)
+		card.add_child(coats)
+		card.add_child(_label("Saddle cloth", 17))
+		var cloths := HBoxContainer.new()
+		var cloth_group := ButtonGroup.new()
+		for i in dyes.size():
+			var swatch := _swatch(dyes[i], cloth_group, func() -> void:
+				_groom_pick[id] = {"coat": pick["coat"], "cloth": i}
+				open_stable())
+			swatch.name = "cloth_%d_%d" % [id, i]
+			swatch.custom_minimum_size = Vector2(56, 38)
+			swatch.set_pressed_no_signal(i == pick["cloth"])
+			cloths.add_child(swatch)
+		card.add_child(cloths)
+		var price := (0 if pick["coat"] == horse["coat"] else int(rules["coatPrice"])) + (0 if pick["cloth"] == int(horse["cloth"]) else int(rules["clothPrice"]))
+		var change := _button("Groom_%d" % id, "Change for %d coins" % price if price > 0 else "Pick a new look", func() -> void:
+			_groom_pick.erase(id)
+			action_requested.emit("groom", {"animalId": id, "coat": pick["coat"], "cloth": pick["cloth"]}), BLUE)
+		change.disabled = price == 0 or coins < price
+		card.add_child(change)
+		var on: bool = _state["horse"] != null and int(_state["horse"]) == id
+		var left: float = horse["grownAt"] - clock.call()
+		var ride := _button("RideHorse_%d" % id, "Get off" if on else "Feels ill" if is_sick(horse) else "Ride" if left <= 0.0 else "Grown up in %s" % duration(left), func() -> void:
+			close_modal()
+			ride_pressed.emit({"kind": null} if on else {"kind": "horse", "animalId": id}), GREEN)
+		ride.disabled = not on and (left > 0.0 or is_sick(horse))
+		card.add_child(ride)
+	box.add_child(_centered_line("A horse is the fastest way to get around: %d%% faster than walking." % roundi((float(rules["speed"]) - 1.0) * 100.0)))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
 func open_vehicles() -> void:

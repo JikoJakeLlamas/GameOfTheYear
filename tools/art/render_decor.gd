@@ -120,6 +120,11 @@ const PORTRAITS := {
 	"sheep": [Vector3(0.0, 1.06, 0.6), 0.8, Color("#4f8fae"), 0.55],
 	"bunny": [Vector3(0.0, 0.67, 0.26), 0.84, Color("#7fae55"), 0.5],
 	"horse": [Vector3(0.0, 1.82, 0.88), 1.12, Color("#d9a14a"), 0.6],
+	"horse_chestnut": [Vector3(0.0, 1.82, 0.88), 1.12, Color("#7fae55"), 0.6],
+	"horse_black": [Vector3(0.0, 1.82, 0.88), 1.12, Color("#d9a14a"), 0.6],
+	"horse_gray": [Vector3(0.0, 1.82, 0.88), 1.12, Color("#5b87b8"), 0.6],
+	"horse_golden": [Vector3(0.0, 1.82, 0.88), 1.12, Color("#5f9f8a"), 0.6],
+	"horse_pinto": [Vector3(0.0, 1.82, 0.88), 1.12, Color("#c9836a"), 0.6],
 	"dog_tan": [Vector3(0.0, 0.85, 0.42), 0.68, Color("#5b9fc4"), 0.5],
 	"dog_patch": [Vector3(0.0, 0.85, 0.42), 0.68, Color("#d98a4a"), 0.5],
 	"dog_choco": [Vector3(0.0, 0.85, 0.42), 0.68, Color("#7fae55"), -0.5],
@@ -135,7 +140,7 @@ func _portrait(view: SubViewport, lens: Camera3D, kind: String) -> void:
 	view.add_child(holder)
 	for part: String in ["", "_head"] + (["_wing"] if kind == "duck" else []):
 		var model := MeshInstance3D.new()
-		model.mesh = load("res://art/animals/%s%s.res" % [kind, part])
+		model.mesh = load("res://art/animals/%s%s.res" % ["horse_chestnut" if kind == "horse" else kind, part])
 		model.material_override = load("res://scripts/mesh_kit.gd").material()
 		holder.add_child(model)
 	holder.rotation.y = spec[3]

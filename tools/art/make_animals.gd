@@ -943,46 +943,109 @@ func bunny() -> void:
 
 # ---------------------------------------------------------------- horse
 
-const CHESTNUT := Color("#a4602f")
-const MANE := Color("#4a2a1c")
 const SOCK := Color("#f5ecdd")
+## coat, mane, and what else is special about it. The ids are those of the catalog.
+const HORSES := {
+	"chestnut": [Color("#a4602f"), Color("#4a2a1c"), ""],
+	"black": [Color("#3d3735"), Color("#1d1a1c"), ""],
+	"gray": [Color("#c9cbd0"), Color("#5f636c"), "dapples"],
+	"golden": [Color("#dfa651"), Color("#f7ead0"), ""],
+	"pinto": [Color("#8a5632"), Color("#3a241a"), "patches"],
+}
 
 
 func horse() -> void:
-	var coat := fur(CHESTNUT)
-	var clay := Sculpt.new()
-	clay.cell = 0.04
+	for id: String in HORSES:
+		_horse(id, HORSES[id][0], HORSES[id][1], HORSES[id][2])
+	_tack()
+
+
+func _horse_body(clay: Sculpt, coat: Color) -> void:
 	clay.ball(Vector3(0, 1.17, -0.08), Vector3(0.62, 0.66, 1.24), coat, 0.1)
 	clay.ball(Vector3(0, 1.2, 0.36), Vector3(0.58, 0.72, 0.58), coat, 0.14)
 	clay.ball(Vector3(0, 1.24, -0.5), Vector3(0.64, 0.66, 0.62), coat, 0.14)
 	clay.ball(Vector3(0, 1.45, 0.24), Vector3(0.26, 0.2, 0.42), coat, 0.12)  # withers
+
+
+## Saddle cloths in the colors of the Vehicle Shop, and a saddle for whoever rides.
+func _tack() -> void:
+	var dyes := [Color("#c8402f"), Color("#2f6f9f"), Color("#eab03c"), Color("#3f8f52"), Color("#d9739f")]
+	for i in dyes.size():
+		var cloth := Sculpt.new()
+		cloth.cell = 0.03
+		cloth.puff = 0.03
+		cloth.clip = AABB(Vector3(-0.6, 1.08, -0.36), Vector3(1.2, 0.8, 0.56))
+		_horse_body(cloth, SOCK)
+		var dye: Color = dyes[i]
+		var stripe := Color("#c8402f") if i in [1, 2] else Color("#f0c14b")
+		cloth.tint = func(p: Vector3, _color: Color) -> Color:
+			var edge := absf(p.z + 0.08)
+			var tone := dye
+			if edge > 0.24:
+				tone = Color("#f3e6cc")
+			elif edge > 0.19:
+				tone = stripe
+			elif edge < 0.03:
+				tone = Color("#f3e6cc") if i == 2 else Color("#f0c14b")
+			return Color(tone, MeshKit.CLOTH)
+		save(cloth.skin(), "horse_cloth_%d" % i)
+
+	var leather := Color("#7a4526")
+	var dark := Color("#54301c")
+	var clay := Sculpt.new()
+	clay.cell = 0.022
+	clay.ball(Vector3(0, 1.545, -0.1), Vector3(0.42, 0.13, 0.52), leather, 0.03)
+	clay.ball(Vector3(0, 1.61, -0.33), Vector3(0.38, 0.2, 0.11), leather, 0.04, Vector3(-0.35, 0, 0))
+	clay.ball(Vector3(0, 1.62, 0.13), Vector3(0.2, 0.19, 0.1), leather, 0.04, Vector3(0.35, 0, 0))
+	for side: float in [-1.0, 1.0]:
+		clay.limb(Vector3(side * 0.2, 1.52, -0.08), Vector3(side * 0.345, 1.34, -0.05), 0.07, 0.05, leather, 0.05)
+		clay.ball(Vector3(side * 0.355, 1.27, -0.04), Vector3(0.07, 0.36, 0.32), leather, 0.03, Vector3(0, 0, side * 0.12))
+	clay.paint(Vector3(0, 1.61, -0.11), Vector3(0.28, 0.12, 0.36), leather.lightened(0.16), 0.4)
+	var kit := clay.skin()
+	kit.ball(Vector3(0, 1.725, 0.15), Vector3(0.1, 0.06, 0.09), dark, 12)
+	for side: float in [-1.0, 1.0]:
+		for k in 9:  # stitches
+			var turn := TAU * k / 9.0
+			kit.ball(Vector3(side * 0.393, 1.27 + sin(turn) * 0.14, -0.04 + cos(turn) * 0.12), Vector3(0.012, 0.016, 0.022), Color("#e8c894"), 5)
+		kit.pipe(Vector3(side * 0.385, 1.3, 0.0), Vector3(side * 0.43, 1.02, 0.08), 0.016, dark)
+		kit.ring(Vector3(side * 0.43, 0.95, 0.09), 0.068, 0.012, Color("#dfe5ea"), Vector3(PI / 2.0, 0, 0), 16)
+		kit.box(Vector3(side * 0.43, 0.885, 0.09), Vector3(0.1, 0.02, 0.09), Color("#dfe5ea"))
+	for i in 12:  # girth
+		var turn := PI * (i + 0.5) / 12.0
+		kit.box(Vector3(cos(turn) * 0.325, 1.16 - sin(turn) * 0.335, -0.02), Vector3(0.1, 0.022, 0.09), dark, Vector3(0, 0, PI / 2.0 - turn))
+	save(kit, "horse_saddle")
+
+	# The reins hang from the mouth to the rider's hands, and turn with the head.
+	kit = MeshKit.new()
+	for side: float in [-1.0, 1.0]:
+		var last := Vector3(side * 0.13, 1.76, 1.13)
+		for i in 7:
+			var along := (i + 1) / 7.0
+			var next := Vector3(side * lerpf(0.13, 0.15, along) + side * 0.12 * sin(along * PI), lerpf(1.76, 1.79, along) - 0.13 * sin(along * PI), lerpf(1.13, 0.3, along))
+			kit.pipe(last, next, 0.011, dark)
+			last = next
+	save(kit, "horse_reins")
+
+
+func _horse(id: String, base: Color, mane: Color, mark: String) -> void:
+	var coat := fur(base)
+	var clay := Sculpt.new()
+	clay.cell = 0.04
+	_horse_body(clay, coat)
 	for side: float in [-1.0, 1.0]:
 		clay.ball(Vector3(side * 0.17, 1.0, 0.4), Vector3(0.25, 0.52, 0.34), coat, 0.1)
 		clay.ball(Vector3(side * 0.19, 1.03, -0.52), Vector3(0.28, 0.58, 0.46), coat, 0.1)
-	clay.paint(Vector3(0, 0.88, -0.05), Vector3(0.5, 0.2, 1.0), fur(CHESTNUT.lightened(0.14)), 0.4)
-	clay.paint(Vector3(0, 1.58, -0.2), Vector3(0.36, 0.2, 1.1), fur(CHESTNUT.darkened(0.14)), 0.5)
+	clay.paint(Vector3(0, 0.88, -0.05), Vector3(0.5, 0.2, 1.0), fur(base.lightened(0.14)), 0.4)
+	clay.paint(Vector3(0, 1.58, -0.2), Vector3(0.36, 0.2, 1.1), fur(base.darkened(0.14)), 0.5)
+	if mark == "dapples":
+		for i in 46:
+			var side := 1.0 if i % 2 else -1.0
+			clay.paint(Vector3(side * 0.31, 0.98 + 0.46 * fposmod(i * 0.618, 1.0), -0.72 + 1.2 * fposmod(i * 0.37, 1.0)), Vector3(0.16, 0.085, 0.085), fur(Color("#eef0f3")), 0.35)
+	elif mark == "patches":
+		for patch: Array in [[Vector3(0.3, 1.16, 0.42), Vector3(0.4, 0.6, 0.5)], [Vector3(-0.3, 1.2, -0.02), Vector3(0.5, 0.62, 0.6)], [Vector3(0.28, 1.3, -0.62), Vector3(0.5, 0.6, 0.5)], [Vector3(-0.28, 1.0, -0.72), Vector3(0.4, 0.4, 0.36)], [Vector3(0, 0.86, 0.1), Vector3(0.5, 0.24, 0.7)]]:
+			clay.paint(patch[0], patch[1], fur(SOCK), 0.07, 0.14)
 	var kit := clay.skin()
-	# A woven blanket on its back.
-	var cloth := Sculpt.new()
-	cloth.cell = 0.03
-	cloth.puff = 0.03
-	cloth.clip = AABB(Vector3(-0.6, 1.08, -0.36), Vector3(1.2, 0.8, 0.56))
-	cloth.ball(Vector3(0, 1.17, -0.08), Vector3(0.62, 0.66, 1.24), coat, 0.1)
-	cloth.ball(Vector3(0, 1.2, 0.36), Vector3(0.58, 0.72, 0.58), coat, 0.14)
-	cloth.ball(Vector3(0, 1.24, -0.5), Vector3(0.64, 0.66, 0.62), coat, 0.14)
-	cloth.ball(Vector3(0, 1.45, 0.24), Vector3(0.26, 0.2, 0.42), coat, 0.12)
-	cloth.tint = func(p: Vector3, _color: Color) -> Color:
-		var edge := absf(p.z + 0.08)
-		var tone := Color("#2f6f8f")
-		if edge > 0.24:
-			tone = Color("#f3e6cc")
-		elif edge > 0.19:
-			tone = Color("#d9553c")
-		elif edge < 0.03:
-			tone = Color("#f0c14b")
-		return Color(tone, MeshKit.CLOTH)
-	add(kit, cloth.skin())
-	save(kit, "horse")
+	save(kit, "horse_" + id)
 
 	clay = Sculpt.new()
 	clay.cell = 0.03
@@ -990,7 +1053,7 @@ func horse() -> void:
 	clay.limb(Vector3(0, 1.62, 0.7), Vector3(0, 1.88, 0.86), 0.18, 0.135, coat, 0.06)
 	clay.ball(Vector3(0, 1.92, 0.93), Vector3(0.31, 0.34, 0.38), coat, 0.06)
 	clay.limb(Vector3(0, 1.9, 0.98), Vector3(0, 1.68, 1.24), 0.135, 0.092, coat, 0.06)
-	clay.ball(Vector3(0, 1.65, 1.27), Vector3(0.21, 0.2, 0.19), fur(CHESTNUT.darkened(0.3)), 0.05)
+	clay.ball(Vector3(0, 1.65, 1.27), Vector3(0.21, 0.2, 0.19), fur(base.darkened(0.3)), 0.05)
 	clay.paint(Vector3(0, 1.88, 1.16), Vector3(0.095, 0.44, 0.3), fur(SOCK), 0.14)  # blaze
 	for side: float in [-1.0, 1.0]:
 		clay.limb(Vector3(side * 0.08, 2.05, 0.86), Vector3(side * 0.105, 2.15, 0.85), 0.045, 0.044, coat, 0.02)
@@ -1004,12 +1067,12 @@ func horse() -> void:
 		var along := i / 17.0
 		var way := 1.0 if i % 2 else -1.0
 		var root := Vector3(0, 1.5, 0.46).lerp(Vector3(0, 2.07, 0.8), along)
-		var tone := fur(MANE.lightened(0.04 * (i % 4)))
+		var tone := fur(mane.lightened(0.04 * (i % 4)))
 		clay.ball(root, Vector3(0.12, 0.17, 0.13), tone, 0.03)
 		clay.limb(root + Vector3(way * 0.03, 0.04, 0), root + Vector3(way * (0.185 - 0.04 * along), -0.1, 0.05), 0.058, 0.054, tone, 0.02)
 		clay.limb(root + Vector3(way * (0.185 - 0.04 * along), -0.1, 0.05), root + Vector3(way * (0.225 - 0.04 * along), -0.29 - 0.03 * (i % 3), 0.08), 0.054, 0.014, tone, 0.02)
 	for i in 4:  # forelock
-		clay.limb(Vector3((i - 1.5) * 0.03, 2.1, 0.92), Vector3((i - 1.5) * 0.05, 1.99 - 0.02 * (i % 2), 1.075), 0.034, 0.014, fur(MANE.lightened(0.07 * (i % 2))), 0.02)
+		clay.limb(Vector3((i - 1.5) * 0.03, 2.1, 0.92), Vector3((i - 1.5) * 0.05, 1.99 - 0.02 * (i % 2), 1.075), 0.034, 0.014, fur(mane.lightened(0.07 * (i % 2))), 0.02)
 	kit = clay.skin()
 	for side: float in [-1.0, 1.0]:
 		eye(kit, Vector3(side * 0.142, 1.925, 1.02), 0.09, side)
@@ -1021,23 +1084,23 @@ func horse() -> void:
 		kit.pipe(mouth, Vector3(side * 0.158, 1.88, 0.93), 0.013, strap)
 		kit.pipe(Vector3(side * 0.158, 1.88, 0.93), Vector3(side * 0.12, 2.05, 0.83), 0.013, strap)
 		kit.ring(mouth, 0.026, 0.009, Color("#eab93c"), Vector3(0, 0, PI / 2.0), 12)
-	save(kit, "horse_head")
+	save(kit, "horse_%s_head" % id)
 
 	clay = Sculpt.new()
 	clay.cell = 0.03
-	clay.limb(Vector3(0, 1.42, -0.76), Vector3(0, 1.36, -0.92), 0.075, 0.085, fur(MANE), 0.04)
-	clay.limb(Vector3(0, 1.36, -0.92), Vector3(0, 0.95, -1.0), 0.085, 0.1, fur(MANE), 0.04)
-	clay.limb(Vector3(0, 0.95, -1.0), Vector3(0, 0.52, -0.97), 0.1, 0.025, fur(MANE), 0.04)
+	clay.limb(Vector3(0, 1.42, -0.76), Vector3(0, 1.36, -0.92), 0.075, 0.085, fur(mane), 0.04)
+	clay.limb(Vector3(0, 1.36, -0.92), Vector3(0, 0.95, -1.0), 0.085, 0.1, fur(mane), 0.04)
+	clay.limb(Vector3(0, 0.95, -1.0), Vector3(0, 0.52, -0.97), 0.1, 0.025, fur(mane), 0.04)
 	for i in 5:
-		clay.limb(Vector3((i - 2) * 0.03, 1.3, -0.95), Vector3((i - 2) * 0.05, 0.62 + 0.05 * (i % 2), -1.03 + 0.03 * (i % 3)), 0.04, 0.012, fur(MANE.lightened(0.08 * (i % 2))), 0.015)
-	save(clay.skin(), "horse_tail")
+		clay.limb(Vector3((i - 2) * 0.03, 1.3, -0.95), Vector3((i - 2) * 0.05, 0.62 + 0.05 * (i % 2), -1.03 + 0.03 * (i % 3)), 0.04, 0.012, fur(mane.lightened(0.08 * (i % 2))), 0.015)
+	save(clay.skin(), "horse_%s_tail" % id)
 
-	leg("horse_leg", Vector3.ZERO, func(foot: Sculpt, _at: Vector3) -> void:
+	leg("horse_%s_leg" % id, Vector3.ZERO, func(foot: Sculpt, _at: Vector3) -> void:
 		foot.limb(Vector3(0, 0.96, 0), Vector3(0, 0.55, 0.012), 0.15, 0.08, coat, 0.05)
 		foot.ball(Vector3(0, 0.53, 0.018), Vector3(0.165, 0.18, 0.17), coat, 0.04)
 		foot.limb(Vector3(0, 0.52, 0.01), Vector3(0, 0.19, 0), 0.066, 0.06, coat, 0.04)
 		foot.ball(Vector3(0, 0.17, 0.008), Vector3(0.15, 0.13, 0.16), coat, 0.03)
-		foot.limb(Vector3(0, 0.15, 0.01), Vector3(0, 0.03, 0.035), 0.066, 0.094, fur(MANE.darkened(0.2)), 0.01)
+		foot.limb(Vector3(0, 0.15, 0.01), Vector3(0, 0.03, 0.035), 0.066, 0.094, fur(mane.darkened(0.2)), 0.01)
 		foot.paint(Vector3(0, 0.24, 0), Vector3(0.3, 0.24, 0.3), fur(SOCK), 0.12, 0.06))
 
 

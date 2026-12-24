@@ -477,6 +477,18 @@
       "jeepney": { "name": "Mini jeepney", "price": 1200, "speed": 2.1 }
     }
   },
+  "horses": {
+    "speed": 2.3,
+    "coatPrice": 60,
+    "clothPrice": 20,
+    "coats": [
+      { "id": "chestnut", "name": "Chestnut", "color": "#a4602f" },
+      { "id": "black", "name": "Black", "color": "#35302f" },
+      { "id": "gray", "name": "Gray", "color": "#c3c5ca" },
+      { "id": "golden", "name": "Golden", "color": "#e0aa55" },
+      { "id": "pinto", "name": "Pinto", "color": "#8a5a3a" }
+    ]
+  },
   "health": {
     "checkup": 50,
     "vitamins": "vitamins",

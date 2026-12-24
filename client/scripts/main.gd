@@ -6,7 +6,7 @@ const PING_SECONDS := 60.0
 const DRAG_LIMIT := 18.0
 const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
-	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "buy_vehicle": "coin", "paint_vehicle": "craft", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "offer": "pop", "buy_offer": "coin", "take_back": "pop", "take_earnings": "coin", "barangay_reward": "fanfare", "heal": "chime", "vet_visit": "chime",
+	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "buy_vehicle": "coin", "paint_vehicle": "craft", "groom": "chime", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "offer": "pop", "buy_offer": "coin", "take_back": "pop", "take_earnings": "coin", "barangay_reward": "fanfare", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
 	"paint_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
@@ -18,6 +18,8 @@ const MESSAGES := {
 	"not_enough_coins": "Not enough coins.",
 	"not_enough_feed": "Not enough animal feed. Buy more at the market.",
 	"nobody_hungry": "Nobody is hungry right now.",
+	"too_young": "This one is still too young to carry you.",
+	"too_sick_to_ride": "It feels too ill to go out. Give it medicine first.",
 	"too_sick_to_eat": "It feels too ill to eat. Give it medicine first.",
 	"nobody_sick": "Everyone is healthy!",
 	"not_hungry": "You are full of energy already!",
@@ -192,7 +194,7 @@ func _ready() -> void:
 	hud.bazaar_pressed.connect(_open_bazaar)
 	hud.ranks_pressed.connect(_open_ranks)
 	hud.inside_pressed.connect(_go_inside)
-	hud.ride_pressed.connect(func(kind: Variant) -> void: perform("ride", {"kind": kind}))
+	hud.ride_pressed.connect(func(on: Dictionary) -> void: perform("ride", on))
 	hud.trick_pressed.connect(func(id: int, trick: String) -> void:
 		if herd.pet(id):
 			herd.pet(id).perform(trick))
@@ -521,6 +523,7 @@ func _enter(new_state: Dictionary) -> void:
 	avatar.dress(new_state["avatar"])
 	avatar.position = farm.center(Vector2i(farm.size / 2, farm.size / 2 - 2))
 	add_child(avatar)
+	avatar.heard = true
 	herd.setup(catalog, farm, avatar)
 	add_child(herd)
 	hud.minimap.place = farm
@@ -870,6 +873,7 @@ func _apply(new_state: Dictionary) -> void:
 		room.furnish(state["room"], state["trophies"])
 	farm.refresh(now_ms())
 	herd.set_animals(state["animals"])
+	herd.ridden = -1 if state["horse"] == null else int(state["horse"])
 	herd.set_pets(state["pets"])
 	if forest:
 		forest.show_spots(state["forest"], now_ms())
@@ -965,6 +969,11 @@ func perform(action: String, params: Dictionary) -> bool:
 		"buy_vehicle":
 			news = "Your new %s is ready to go!" % catalog["vehicles"]["kinds"][params["kind"]]["name"].to_lower()
 			avatar.emote("wave")
+		"ride":
+			if params["kind"] == "horse":
+				Sounds.animal("horse", 1.0, 2.0)
+		"groom":
+			news = "What a beautiful horse!"
 		"paint_vehicle":
 			news = "Fresh paint! It looks new."
 		"checkup":
@@ -1050,6 +1059,8 @@ func perform(action: String, params: Dictionary) -> bool:
 
 
 func _pace() -> float:
+	if avatar.is_riding() and state["ride"]["kind"] == "horse":
+		return Avatar.WALK * float(catalog["horses"]["speed"])
 	if avatar.is_riding():
 		return Avatar.WALK * float(catalog["vehicles"]["kinds"][state["ride"]["kind"]]["speed"])
 	return Avatar.WALK * (1.0 - float(catalog["energy"]["slowBy"]) if hud.is_tired() else 1.0)

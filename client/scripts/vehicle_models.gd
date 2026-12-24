@@ -18,6 +18,7 @@ const POSES := {
 	"bicycle": {"hips": Vector3(0, 0.02, -0.24), "thigh": -0.95, "shin": 0.95, "arm": -1.0, "forearm": -0.2, "lean": 0.3, "pedals": 0.42},
 	"tricycle": {"hips": Vector3(0, -0.12, -0.2), "thigh": -1.2, "shin": 1.05, "arm": -1.0, "forearm": -0.25, "lean": 0.12, "wide": 0.2},
 	"jeepney": {"hips": Vector3(0, -0.12, 0.0), "thigh": -1.45, "shin": 1.0, "arm": -1.05, "forearm": -0.3, "lean": 0.0},
+	"horse": {"hips": Vector3(0, 0.8, -0.12), "thigh": -0.85, "shin": 0.8, "arm": -0.85, "forearm": -0.45, "lean": 0.06, "wide": 0.62},
 }
 static var _made := {}
 
