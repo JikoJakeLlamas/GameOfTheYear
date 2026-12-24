@@ -172,6 +172,7 @@ func _ready() -> void:
 	add_child(sounds)
 	add_child(api)
 	add_child(hud)
+	hud.coach.game = self
 	Graphics.load_choice()
 	Graphics.apply(get_window())
 	add_child(daylight)
@@ -488,6 +489,9 @@ func _open_friends() -> void:
 	var reply := await api.friends()
 	if reply["ok"]:
 		hud.open_friends(reply["data"])
+		if not reply["data"]["finished"].is_empty():
+			_celebrate("", reply["data"]["finished"])
+			_connect_again()
 	else:
 		_explain(reply["error"])
 
@@ -556,6 +560,7 @@ func _create_player(profile: Dictionary) -> void:
 	_busy = false
 	if reply["ok"]:
 		_enter(reply["data"])
+		hud.open_welcome()
 	else:
 		_explain(reply["error"])
 

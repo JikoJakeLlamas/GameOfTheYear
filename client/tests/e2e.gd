@@ -49,6 +49,8 @@ func _ready() -> void:
 	DirAccess.remove_absolute(Sounds.settings_file)
 	Graphics.settings_file = token_file.replace(".token", ".graphics")
 	DirAccess.remove_absolute(Graphics.settings_file)
+	Coach.settings_file = token_file.replace(".token", ".guide")
+	DirAccess.remove_absolute(Coach.settings_file)
 	await call_test("ready")
 	await wait(0.5)
 	await create_farmer()
@@ -78,6 +80,15 @@ func _ready() -> void:
 		await run_album()
 	elif scenario == "ranch":
 		await run_ranch()
+	elif scenario == "guide":
+		await run_guide()
+	elif scenario == "lessons":
+		await call_test("lessons?from=craft")
+		await call_test("coins?to=80")
+		await call_test("give?item=tomato&qty=4")
+		await restart()
+		game.hud.open_welcome()
+		await run_guide()
 	elif scenario == "settings":
 		await run_settings()
 	elif scenario == "greenhouse":
@@ -137,6 +148,9 @@ func create_farmer() -> void:
 	await press(find("Start"))
 	await until(func() -> bool: return game.is_playing())
 	check(coins() == 20, "starts with 20 coins")
+	await until(func() -> bool: return find("KnowHow") != null)
+	if not scenario in ["guide", "lessons"]:
+		await press(find("KnowHow"))
 
 
 func run_farming() -> void:
@@ -668,7 +682,8 @@ func run_account() -> void:
 	await press(find("Guest"))
 	(find("NameEdit") as LineEdit).text = "Mistake"
 	await press(find("Start"))
-	await until(func() -> bool: return game.is_playing())
+	await until(func() -> bool: return find("KnowHow") != null)
+	await press(find("KnowHow"))
 	await press(find("Account"))
 	await press(find("Facebook"))
 	await use_facebook()
@@ -1498,6 +1513,71 @@ func pavement() -> Color:
 		for x in 40:
 			sum += picture.get_pixel(at.x + x - 20, at.y + y - 12)
 	return sum / 960.0
+
+
+## Does only what the arrow says: the first half from the first seed, the lessons from crafting to the end of the First steps.
+func run_guide() -> void:
+	check(panel_fits(), "the welcome fits the screen")
+	if scenario == "guide":
+		await shot("310-welcome")
+	await press(find("ShowMe"))
+	var coach := game.hud.coach
+	var step := ""
+	var idle := 0
+	var taps := 0
+	var since := 0  # taps in this step
+	var over := func() -> bool: return game.state["quests"]["guide"] == null or (scenario == "guide" and game.state["quests"]["guide"]["id"] == "craft")
+	while not over.call() and idle < 60 and since < 30:
+		var now: String = game.state["quests"]["guide"]["id"]
+		await wait(0.2)
+		coach.look()
+		if now != step:
+			step = now
+			since = 0
+			print("step ", step, " after ", taps, " taps")
+			if coach.target != Vector2.INF:
+				await wait(0.1)
+				await shot("311-guide-%s" % step)
+		if game.angler.active:
+			if game.angler.biting:
+				await click(Vector2(640, 500))
+				await wait(0.5)
+		elif coach.target != Vector2.INF:
+			idle = 0
+			taps += 1
+			since += 1
+			if since > 24:
+				print("again: ", coach._shown_to, " at ", coach.target)
+			var edit: LineEdit = find("PetName")
+			if step == "name" and edit and edit.text.is_empty():
+				edit.text = "Bituin"
+			else:
+				if taps % 12 == 0 or coach._from_right:
+					await wait(0.1)
+					await shot("312-guide-%d" % taps)
+				await click(coach.target)
+				await wait(0.3)
+		elif not game.hud.guide_note.is_empty():
+			check(game.hud._tracker_tip.text == game.hud.guide_note, "the reminder says how long it takes")
+			await skip(120_000)
+			await game._connect_again()
+		else:
+			idle += 1
+	print("the arrow needed ", taps, " taps, last step ", step, ", at ", game.place.title, ", panel ", game.hud.is_modal_open())
+	check(over.call(), "the arrow leads through the First steps")
+	await wait(0.4)
+	if scenario == "lessons":
+		check(coach.target == Vector2.INF and not game.hud._tracker.visible, "then it is gone")
+		await shot("313-guide-done")
+		return
+	await press(find("Close"))
+	await press(find("Account"))
+	await press(find("Settings"))
+	check(panel_fits(), "the settings fit with the arrow")
+	await press(find("Arrow"))
+	await wait(0.2)
+	check(not Coach.is_on() and (find("Arrow") as Button).text.ends_with("off"), "the arrow can be turned off")
+	await shot("314-arrow-off")
 
 
 func run_settings() -> void:

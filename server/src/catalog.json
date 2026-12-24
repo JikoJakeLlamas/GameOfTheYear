@@ -400,6 +400,7 @@
     "dayOffsetHours": 8,
     "dailyCount": 3,
     "dailyAfter": "sell",
+    "graduateAfter": "tree",
     "guide": [
       { "id": "plant", "text": "Plant 3 crops", "tip": "Pick a seed at the bottom, then tap your field.", "event": "plant", "qty": 3, "reward": { "coins": 5 } },
       { "id": "harvest", "text": "Harvest 6 crops", "tip": "Tomatoes take 5 minutes. Then press Harvest.", "event": "harvest", "qty": 6, "reward": { "items": { "tomato_seed": 5 } } },
@@ -413,7 +414,9 @@
       { "id": "craft", "text": "Make something", "tip": "Press Craft. Tomato sauce takes 4 tomatoes.", "event": "craft", "qty": 1, "reward": { "coins": 15 } },
       { "id": "snack", "text": "Have a snack in town", "tip": "Work uses energy. Visit the Cafe to get it back.", "event": "eat_out", "qty": 1, "reward": { "coins": 15, "items": { "bait": 5 } } },
       { "id": "fish", "text": "Catch a fish", "tip": "Press Fish in town. Tap when the float dips.", "event": "reel", "qty": 1, "reward": { "coins": 20 } },
-      { "id": "tree", "text": "Plant a fruit tree", "tip": "Buy a sapling at the market, under Trees.", "event": "plant_tree", "qty": 1, "reward": { "coins": 20 } }
+      { "id": "tree", "text": "Plant a fruit tree", "tip": "Buy a sapling at the market, under Trees.", "event": "plant_tree", "qty": 1, "reward": { "coins": 20 } },
+      { "id": "build", "text": "Decorate your farm", "tip": "Press Build, then Decorate the farm.", "event": "place_decor", "qty": 1, "reward": { "coins": 15 } },
+      { "id": "friend", "text": "Look for friends", "tip": "Press Social to see your friend code.", "event": "meet", "qty": 1, "reward": { "coins": 20 } }
     ],
     "daily": [
       { "id": "deliver", "text": "Deliver 10 goods to the town", "event": "deliver", "qty": 10, "reward": { "coins": 20 } },

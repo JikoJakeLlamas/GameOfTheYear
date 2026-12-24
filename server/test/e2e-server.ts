@@ -106,6 +106,14 @@ for (const port of ports) {
       game.db.exec('UPDATE players SET rev = rev + 1');
       return res.end('{}');
     }
+    if (url.pathname === '/test/lessons') {
+      // Newcomers who did all First steps before this one.
+      const { guide } = catalog.quests;
+      const put = game.db.prepare('INSERT OR REPLACE INTO quest_progress SELECT id, 0, ?, ?, 1 FROM players');
+      for (const q of guide.slice(0, guide.findIndex((q) => q.id === url.searchParams.get('from')))) put.run(q.id, q.qty);
+      game.db.exec('UPDATE players SET rev = rev + 1');
+      return res.end('{}');
+    }
     if (url.pathname === '/test/graduate') {
       const put = game.db.prepare('INSERT OR REPLACE INTO quest_progress SELECT id, 0, ?, ?, 1 FROM players');
       for (const q of catalog.quests.guide) put.run(q.id, q.qty);

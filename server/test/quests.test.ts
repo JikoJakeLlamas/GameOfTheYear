@@ -65,6 +65,11 @@ test('the guide leads from the first seed to the first egg and pays once per que
   assert.deepEqual(act('reel', {}).done, ['Catch a fish']);
   game.db.prepare("INSERT INTO inventory VALUES (?, 'banana_sapling', 1)").run(id);
   assert.deepEqual(act('plant_tree', { x: 5, y: 15, kind: 'banana' }).done, ['Plant a fruit tree']);
+  // Trading opens here. What follows is extra.
+  assert.equal(game.guideDone(id), true);
+  assert.deepEqual(act('place_decor', { x: 8, y: 15, kind: 'path' }).done, ['Decorate your farm']);
+  assert.deepEqual(game.recordQuest(id, 'meet')!.map((q) => q.text), ['Look for friends']);
+  assert.equal(game.recordQuest(id, 'meet'), null);
   assert.equal(game.state(id).quests.guide, null);
 });
 
@@ -115,13 +120,15 @@ test('daily quests stay the same all day, pay once, and change at midnight in th
 });
 
 test('every quest in the catalog can be finished', () => {
-  const { guide, daily, dailyAfter } = catalog.quests;
-  assert.ok(guide.some((q) => q.id === dailyAfter));
+  const { guide, daily, dailyAfter, graduateAfter } = catalog.quests;
+  for (const id of [dailyAfter, graduateAfter]) assert.ok(guide.some((q) => q.id === id));
   for (const list of [guide, daily]) assert.equal(new Set(list.map((q) => q.id)).size, list.length);
   const produce = Object.values(catalog.crops).map((c) => c.produce);
   for (const q of [...guide, ...daily]) {
     const allowed = {
       tend: [],
+      place_decor: [],
+      meet: [],
       deliver: [],
       plant: Object.keys(catalog.crops), harvest: produce, sell: Object.keys(catalog.items), craft: Object.keys(catalog.craft.recipes), eat_out: [], plant_tree: Object.keys(catalog.trees), pick: Object.values(catalog.trees).map((t) => t.produce), reel: Object.keys(catalog.fishing.fish), gather: Object.values(catalog.forest.kinds).map((k) => k.item), help: [], rename: [], visit: [], greet: [], send_gift: [],
       own: Object.keys(catalog.animals), feed: Object.keys(catalog.animals), collect: Object.values(catalog.animals).map((a) => a.produce),

@@ -80,6 +80,12 @@ var fertilizing := false  # the fertilizer is selected in the hotbar
 var sapling := ""  # the kind of tree selected in the hotbar, or empty
 var _scrolled_to := {}  # panel title -> how far down it is
 var joystick := Joystick.new()
+var coach := Coach.new()
+var guide_note := "":  # how long the next step still takes, instead of its tip
+	set(value):
+		if value != guide_note:
+			guide_note = value
+			_draw_tracker()
 var minimap := Minimap.new()
 var _root: Control
 var _play: Control
@@ -165,6 +171,7 @@ func _ready() -> void:
 	_toast.visible = false
 	_toast.z_index = 10
 	_root.add_child(_toast)
+	_root.add_child(coach)
 
 
 ## Hides the world while the player changes places. Finished when nothing shows through.
@@ -423,6 +430,10 @@ func open_settings() -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sound.add_child(button)
 	box.add_child(sound)
+	var arrow := coach.visible
+	box.add_child(_button("Arrow", "Arrow for the First steps: %s" % ("on" if arrow else "off"), func() -> void:
+		coach.turn(not arrow)
+		open_settings.call_deferred(), GREEN if arrow else BROWN))
 	box.add_child(_centered_line("Graphics"))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
@@ -441,6 +452,22 @@ func open_settings() -> void:
 		"high": "Everything as sharp and smooth as it can be.",
 	}[Graphics.level]))
 	box.add_child(_button("Back", "Back", func() -> void: open_account.call_deferred(), BROWN))
+
+
+## The first thing a new farmer sees.
+func open_welcome() -> void:
+	var box := _open_panel("Welcome to Llama Town, %s!" % _state["name"])
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 22)
+	row.add_child(_picture("llama", 150))
+	var words := _label("This little farm is yours now. You have a house, a few seeds,\nsome coins, and a baby llama that follows you everywhere.\n\nGrow your first crops, meet the animals and visit the town.\nThe golden arrow shows you what to tap.", 19)
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(words)
+	box.add_child(row)
+	for choice: Array in [["ShowMe", "Show me how", true, GREEN], ["KnowHow", "I will find out by myself", false, BROWN]]:
+		box.add_child(_button(choice[0], choice[1], func() -> void:
+			coach.turn(choice[2])
+			close_modal(), choice[3]))
 
 
 func ask_delete(back: Callable) -> void:
@@ -1841,7 +1868,7 @@ func _draw_tracker() -> void:
 	elif guide != null:
 		var quest := _quest("guide", guide["id"])
 		_tracker_text.text = "%s  %d/%d" % [quest["text"], guide["amount"], quest["qty"]]
-		_tracker_tip.text = quest["tip"]
+		_tracker_tip.text = guide_note if not guide_note.is_empty() else quest["tip"]
 	_tracker.size = Vector2(maxf(_tracker_text.get_minimum_size().x, _tracker_tip.get_minimum_size().x) + 28, 60)
 
 

@@ -125,7 +125,7 @@ export function createApp(game: Game, services: Services = {}) {
 
   async function friendsApi(req: IncomingMessage, playerId: number, path: string): Promise<unknown> {
     const list = () => friends.list(playerId, (id) => town.has(id));
-    if (req.method === 'GET' && path === '') return list();
+    if (req.method === 'GET' && path === '') return { ...list(), finished: game.recordQuest(playerId, 'meet') ?? [] };
     if (req.method !== 'POST') throw new GameError(404, 'not_found');
     const body = await readJson(req);
     if (path === '/add') {

@@ -5,7 +5,7 @@ export type Quest = {
   id: string;
   text: string;
   tip?: string;
-  /** An action name, 'visit' or 'greet' in town, or 'own' for animals the player has. */
+  /** An action name, 'visit' or 'greet' in town, 'meet' for the list of friends, or 'own' for animals the player has. */
   event: string;
   of?: string; // only this item, crop or animal counts
   qty: number;
@@ -17,6 +17,7 @@ export type QuestCatalog = {
   daily: Quest[];
   dailyCount: number;
   dailyAfter: string; // guide quest that opens the daily ones
+  graduateAfter: string; // guide quest after which players may trade and vote. What follows it is extra.
   dayOffsetHours: number; // days change at midnight in this time zone
 };
 export type Finished = { text: string; reward: Quest['reward']; title?: string }; // title: for the album
@@ -56,8 +57,7 @@ export class Quests {
 
   /** Whether this player is past the lessons for newcomers. */
   guideDone(playerId: number) {
-    const rows = this.rows(playerId, GUIDE);
-    return catalog.quests.guide.every((q) => rows.get(q.id)?.done);
+    return this.rows(playerId, GUIDE).get(catalog.quests.graduateAfter)?.done ?? false;
   }
 
   private rows(playerId: number, day: number) {
