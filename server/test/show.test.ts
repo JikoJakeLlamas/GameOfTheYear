@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Friends } from '../src/friends.ts';
 import { catalog, Game } from '../src/game.ts';
+import { oldFarms } from './helpers.ts';
 
 const code = (c: string) => ({ code: c });
 const DAY = 86_400_000;
@@ -9,7 +10,7 @@ const tokenOf = (n: number) => n.toString(16).padStart(64, '0');
 
 function setup() {
   const clock = { t: Date.UTC(2026, 11, 23, 4) }; // a Wednesday
-  const game = new Game(':memory:', () => clock.t);
+  const game = oldFarms(new Game(':memory:', () => clock.t));
   const friends = new Friends(game);
   let made = 0;
   let n = 0;

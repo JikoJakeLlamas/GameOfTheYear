@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { catalog, Game } from '../src/game.ts';
+import { oldFarms } from './helpers.ts';
 
 const avatar = { skin: '#d9a37a', hair: '#2b1d17', shirt: '#e2574c' };
 const code = (c: string) => ({ code: c });
@@ -9,7 +10,7 @@ const { giftStars, giftCoins, taskStars, tasksPerDay, list } = catalog.festivals
 
 function setup(at: number) {
   const clock = { t: at };
-  const game = new Game(':memory:', () => clock.t);
+  const game = oldFarms(new Game(':memory:', () => clock.t));
   const token = '1'.repeat(64);
   game.register(token, { name: 'Tala', avatar });
   const id = game.authenticate(token);

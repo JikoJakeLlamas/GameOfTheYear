@@ -4,12 +4,17 @@ extends Node3D
 
 const PING_SECONDS := 60.0
 const DRAG_LIMIT := 18.0
+const PLAN_ZOOM := 0.73  # much of the farm at once
+const PLAN_REACH := Vector2(8, 3.5)  # so far from the middle of the screen a building goes before the view follows
+const HOLD_SECONDS := 0.4  # a finger that stays down longer leads the farmer
 const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
-	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "shoo": "pop", "spray": "splash", "deliver": "coin", "skip_order": "pop", "buy_vehicle": "coin", "paint_vehicle": "craft", "groom": "chime", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "offer": "pop", "buy_offer": "coin", "take_back": "pop", "take_earnings": "coin", "barangay_reward": "fanfare", "heal": "chime", "vet_visit": "chime",
+	"plant": "plant", "plant_tree": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "buy_building": "coin", "place_building": "craft", "settle": "craft", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "chime", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "shoo": "pop", "spray": "splash", "deliver": "coin", "skip_order": "pop", "buy_vehicle": "coin", "paint_vehicle": "craft", "groom": "chime", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "offer": "pop", "buy_offer": "coin", "take_back": "pop", "take_earnings": "coin", "barangay_reward": "fanfare", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
 	"wear_title": "pop", "improve": "craft", "breed": "chime", "rehome": "coin", "grow_greenhouse": "craft", "fill_pots": "plant", "cut_pots": "harvest", "enter_show": "fanfare", "vote_show": "chime", "paint_house": "craft", "grow_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
+## How the farmer moves while doing it.
+const WORK := {"plant": "sow", "plant_tree": "sow", "harvest": "pull", "pick": "pull"}
 const MESSAGES := {
 	"offline": "No connection. Please try again.",
 	"not_ready": "Not ready yet.",
@@ -31,6 +36,12 @@ const MESSAGES := {
 	"spots_full": "All your work spots are busy.",
 	"nothing_to_collect": "Nothing to collect yet.",
 	"pen_full": "This pen is full.",
+	"no_pen": "They need a home first.",
+	"not_field": "Crops grow on the brown field only.",
+	"too_close": "Too close to something else. Leave a little room.",
+	"things_in_way": "Something grows or stands there. Clear that spot first.",
+	"gate_in_way": "The way in from the gate stays free.",
+	"crops_outside": "Harvest the crops first that would be left outside.",
 	"outside_field": "Build on your field, inside the grid.",
 	"closes_off": "Leave a way in, or you cannot get there any more.",
 	"you_are_here": "You are standing there. Move away first.",
@@ -102,7 +113,8 @@ const MESSAGES := {
 	"already_voted": "You voted for it already.",
 	"no_votes_left": "No votes left today. Come back tomorrow!",
 	"pot_taken": "Something grows there already.",
-	"repair_greenhouse": "Repair the greenhouse first.",
+	"repair_greenhouse": "Build a greenhouse first.",
+	"not_built": "The Construction Company in town builds that.",
 	"bad_pair": "Pick two animals of the same kind.",
 	"stays_with_you": "This one stays with you.",
 	"best_already": "It is already the best there is!",
@@ -132,7 +144,6 @@ var _barangay_field := {}  # what the server said last, for the panel
 var angler := Angler.new()  # the fishing line, inside the town
 var crowd := Crowd.new()  # other players, inside the town or the barangay farm
 var place: Place = farm
-const GLASS_DOOR := Vector2i(34, 6)  # in front of the greenhouse
 var room: HouseRoom  # the inside of a house, while the player is there
 var _room_of: Farm  # the farm it stands on
 var _outside_zoom := 1.0
@@ -158,6 +169,15 @@ var _travelling := false
 var _told_pets := false  # why they stayed at home, once each time the game is opened
 var _goal := Callable()
 var _press_at := Vector2.INF
+var steering := Vector2.ZERO  # where the finger or the keys lead the farmer right now
+var _finger := Vector2.INF  # on the world, not on a button
+var _held_for := 0.0
+var _leading := false  # the finger moved or stayed long enough, so this is not a tap
+var _used_door := Place.NONE  # opens again after the player stepped away from it
+var _plan := {}  # kind: what the player finds a place for, at: where it is now, first: on a new farm, house: where that goes then
+var _plan_finger := Vector2.INF
+var _plan_middle: Node3D  # what the camera looks at then
+var _zoom_before_plan := 1.0
 var _touches := {}
 var _pinched := false
 var _refresh_left := 0.0
@@ -207,6 +227,7 @@ func _ready() -> void:
 	api.retrying.connect(func() -> void: hud.toast("Weak connection. Trying again..."))
 	hud.action_requested.connect(perform)
 	hud.clock = now_ms
+	hud.plan_pressed.connect(_on_plan)
 	hud.harvest_pressed.connect(_harvest_nearest)
 	hud.plant_pressed.connect(_plant_nearest)
 	hud.shop_pressed.connect(_visit_market)
@@ -283,13 +304,17 @@ func _ready() -> void:
 	crowd.quests_changed.connect(func(finished: Array) -> void:
 		_celebrate("", finished)
 		_connect_again())
-	hud.seed_changed.connect(func() -> void: farm.show_grid(hud.is_building() or not (hud.seed_crop + hud.sapling).is_empty() or hud.fertilizing))
+	hud.seed_changed.connect(func() -> void: farm.show_grid(hud.is_building() or not (hud.seed_crop + hud.sapling).is_empty() or hud.fertilizing, hud.is_building() or not hud.sapling.is_empty()))
 	avatar.arrived.connect(func() -> void:
 		place.unmark()
 		if _goal.is_valid():
 			var goal := _goal
 			_goal = Callable()
-			goal.call())
+			goal.call()
+			if _door_here() != Place.NONE:
+				_used_door = _door_here()
+		elif _door_here() == place.tile_at(avatar.position):
+			_use_door())
 	_connect()
 
 
@@ -593,7 +618,8 @@ func _create_player(profile: Dictionary) -> void:
 	_busy = false
 	if reply["ok"]:
 		_enter(reply["data"])
-		hud.open_welcome()
+		if _plan.is_empty():
+			hud.open_welcome()
 	else:
 		_explain(reply["error"])
 
@@ -601,10 +627,12 @@ func _create_player(profile: Dictionary) -> void:
 func _enter(new_state: Dictionary) -> void:
 	hud.close_modal()
 	farm.for_sale = true
-	farm.build(catalog, int(new_state["land"]))
+	farm.build(catalog, int(new_state["land"]), new_state["layout"])
 	add_child(farm)
 	avatar.dress(new_state["avatar"])
-	avatar.position = farm.center(Vector2i(farm.size / 2, farm.size / 2 - 2))
+	avatar.position = farm.center(farm.doorstep() + Vector2i.DOWN)
+	if not farm.can_stand(avatar.position):
+		avatar.position = farm.nearest_open(farm.center(farm.doorstep()))
 	add_child(avatar)
 	avatar.heard = true
 	herd.setup(catalog, farm, avatar)
@@ -619,10 +647,145 @@ func _enter(new_state: Dictionary) -> void:
 	_apply(new_state)
 	_look_up()
 	daylight.snap()
+	if not farm.settled:
+		_start_plan()
 	_show_helpers()
+	if farm.settled and not farm.waiting.is_empty():
+		hud.toast("Your %s still needs a place. Press Build." % catalog["buildings"][farm.waiting[0]]["name"].to_lower(), 4.0)
 	if int(state["barangay"]["waiting"]) > 0:
 		hud.toast("A reward waits for you at the community farm!", 4.0)
 	_ping()
+
+
+## Lets the player choose a place for something, seen from high above. On a new farm that is the house, and then the field.
+func _start_plan(kind := "house") -> void:
+	if place != farm or _travelling or not _plan.is_empty():
+		return
+	_stop_fishing()
+	hud.stop_building()
+	_goal = Callable()
+	avatar.walk(PackedVector3Array())
+	place.unmark()
+	var at := farm.spot_of(kind)
+	if kind in farm.waiting:
+		at = farm.free_spot(kind, farm.tile_at(avatar.position) - farm.size_of(kind) / 2)
+	_plan = {"kind": kind, "at": at, "first": not farm.settled, "house": farm.house.position}
+	_zoom_before_plan = camera.zoom
+	_plan_middle = Node3D.new()
+	add_child(_plan_middle)
+	_plan_middle.position = _plan_center()
+	camera.target = _plan_middle
+	camera.zoom = PLAN_ZOOM
+	avatar.visible = false
+	herd.visible = false
+	_show_plan()
+	camera.snap()
+
+
+func _show_plan() -> void:
+	hud.show_planning(_plan["kind"], _plan["first"], _plan["kind"] in farm.waiting)
+	_draw_plan()
+
+
+func _draw_plan() -> void:
+	farm.show_plan(_plan["kind"], _plan["at"], _plan_problem().is_empty())
+
+
+## Why it cannot stay where it is now, or empty.
+func _plan_problem() -> String:
+	var elsewhere := {}
+	if _plan["first"]:
+		elsewhere = {"field": null} if _plan["kind"] == "house" else {"house": _plan["house"]}
+	return farm.why_not_place(_plan["kind"], _plan["at"], elsewhere)
+
+
+func _plan_center() -> Vector3:
+	var middle := Vector2(_plan["at"]) + Vector2(farm.size_of(_plan["kind"])) / 2.0
+	return Vector3(middle.x, 0, middle.y)
+
+
+## Puts the middle of what is moved under the finger.
+func _move_plan(screen: Vector2) -> void:
+	var ground: Variant = Plane(Vector3.UP, 0.0).intersects_ray(camera.project_ray_origin(screen), camera.project_ray_normal(screen))
+	if ground == null:
+		return
+	var half := Vector2(farm.size_of(_plan["kind"])) / 2.0
+	var corner := farm.inside(_plan["kind"], Vector2i(roundi(ground.x - half.x), roundi(ground.z - half.y)))
+	if corner != _plan["at"]:
+		_plan["at"] = corner
+		Sounds.play("tap", -14.0)
+		_draw_plan()
+
+
+## The view follows what is moved, so it can go anywhere on the farm.
+func _follow_plan(delta: float) -> void:
+	if _plan_finger != Vector2.INF:
+		_move_plan(_plan_finger)
+	var away := _plan_center() - _plan_middle.position
+	var wish := Vector3(away.x - clampf(away.x, -PLAN_REACH.x, PLAN_REACH.x), 0, away.z - clampf(away.z, -PLAN_REACH.y, PLAN_REACH.y))
+	_plan_middle.position += wish * minf(1.0, delta * 3.0)
+
+
+## what is a kind of building to find a place for, "builder" for the way to the Construction Company, or next, back or cancel while planning.
+func _on_plan(what: String) -> void:
+	if what == "builder":
+		_visit_builder()
+		return
+	if not what in ["next", "back", "cancel"]:
+		if place != farm:
+			await _travel({}, "farm")
+		_start_plan(what)
+		return
+	if _plan.is_empty() or _busy:
+		return
+	if what == "cancel":
+		var kind: String = _plan["kind"]
+		_end_plan()
+		farm.hide_plan(kind)
+		return
+	if what == "back":
+		_plan.merge({"kind": "house", "at": _plan["house"]}, true)
+		farm._scenery.move("house", farm.house)
+		farm.crops.show_ground([] as Array[Vector2i])
+		_show_plan()
+		return
+	var problem := _plan_problem()
+	if not problem.is_empty():
+		Sounds.play("oops", -6.0)
+		_explain(problem)
+		return
+	var at := {"x": _plan["at"].x, "y": _plan["at"].y}
+	if not _plan["first"]:
+		await perform("place_building", at.merged({"kind": _plan["kind"]}))
+	elif _plan["kind"] == "house":
+		var house: Vector2i = _plan["at"]
+		var usual := farm.field.position
+		# In front of the house, where it is easy to find.
+		_plan.merge({"kind": "field", "house": house, "at": farm.free_spot("field", farm.inside("field", house + Vector2i(-3, 6)) if house.y < 10 else usual, {"house": house})}, true)
+		_show_plan()
+	elif await perform("settle", {"house": {"x": _plan["house"].x, "y": _plan["house"].y}, "field": at}):
+		while hud._cover.visible:
+			await get_tree().process_frame
+		hud.open_welcome()
+
+
+func _end_plan() -> void:
+	_plan = {}
+	_plan_finger = Vector2.INF
+	hud.show_planning("", false, false)
+	camera.target = avatar
+	camera.zoom = _zoom_before_plan
+	_plan_middle.queue_free()
+	avatar.visible = true
+	herd.visible = true
+	camera.snap()
+
+
+## To the Construction Company, from anywhere.
+func _visit_builder() -> void:
+	if place != town:
+		await _travel({}, "town")
+	_go(town.door("builder"), hud.open_builder)
 
 
 ## Goes through the gate: home and town lead to each other, and a visited farm leads back to town.
@@ -809,9 +972,10 @@ func _go_outside() -> void:
 	_goal = Callable()
 	avatar.walk(PackedVector3Array())
 	await hud.cover("Going outside...")
-	var door := GLASS_DOOR if room is GlassRoom else _doorstep(_room_of)
+	var door := farm.front("greenhouse") if room is GlassRoom else _doorstep(_room_of)
 	place = _room_of
 	_leave_room()
+	_used_door = door
 	_arrive(place.center(door), 0.0, "farm" if place == farm else "visit")
 
 
@@ -832,7 +996,7 @@ func _greenhouse_grew() -> void:
 func _tap_pot(piece: Dictionary) -> void:
 	var glass := room as GlassRoom
 	var tile := glass.beside(piece, avatar.position)
-	if tile.x < 0:
+	if tile == Place.NONE:
 		return
 	var plant: Dictionary = glass.pots.get(piece["pot"], {})
 	if plant.is_empty():
@@ -844,7 +1008,43 @@ func _tap_pot(piece: Dictionary) -> void:
 
 
 func _doorstep(of: Farm) -> Vector2i:
-	return Vector2i(of.house.position.x + of.house.size.x / 2, of.house.end.y)
+	return of.doorstep()
+
+
+## The doors of this place: where to stand, and what happens there.
+func _doors() -> Dictionary:
+	if place == farm:
+		var doors := {farm.doorstep(): _go_inside, farm.front("market"): hud.open_market}
+		if farm.places.has("greenhouse"):
+			doors[farm.front("greenhouse")] = _go_inside.bind(true)
+		return doors
+	if place == visited and visited:
+		return {visited.doorstep(): _go_inside}
+	if place == town:
+		var doors := {}
+		for id: String in TownScenery.BUILDINGS:
+			doors[town.door(id)] = _enter_building.bind(id)
+		return doors
+	return {}
+
+
+## The door the player stands in front of, or NONE. One that was just used does not count.
+func _door_here() -> Vector2i:
+	var at := avatar.position
+	for door: Vector2i in _doors():
+		if door != _used_door and absf(at.x - door.x - 0.5) < 0.95 and at.z >= door.y and at.z < door.y + 1.0:
+			return door
+	return Place.NONE
+
+
+## Goes in without a tap.
+func _use_door() -> void:
+	var door := _door_here()
+	if door == Place.NONE or _busy or hud.is_building() or angler.active or hud.photographing:
+		return
+	_used_door = door
+	_let_go()
+	(_doors()[door] as Callable).call()
 
 
 func _leave_room() -> void:
@@ -938,7 +1138,7 @@ func _tap_room(from: Vector3, direction: Vector3) -> void:
 		hud.open_trophies()
 	elif kind == "bed" and _room_of == farm:
 		var tile := room.beside(piece, avatar.position)
-		if tile.x >= 0:
+		if tile != Place.NONE:
 			_go(tile, _sleep)
 	elif kind == "stairs":
 		if room.path(avatar.position, room.at_stairs()).is_empty():
@@ -968,7 +1168,7 @@ func _sleep() -> void:
 
 func _build_visited(their_farm: Dictionary) -> Farm:
 	visited = Farm.new()
-	visited.build(catalog, int(their_farm["land"]))
+	visited.build(catalog, int(their_farm["land"]), their_farm["layout"])
 	visited.title = "%s's farm" % their_farm["name"]
 	visited.plantings = their_farm["plantings"]
 	visited.set_decor(their_farm["decor"])
@@ -1045,11 +1245,13 @@ func _apply(new_state: Dictionary) -> void:
 	state = new_state
 	_clock_offset_ms = state["serverTime"] - Time.get_unix_time_from_system() * 1000.0
 	farm.plantings = state["plantings"]
-	farm.set_land(int(state["land"]))
+	farm.set_land(int(state["land"]), state["layout"])
 	farm.set_decor(state["decor"])
 	farm.set_trees(state["trees"])
 	farm.paint_house(state["house"])
 	farm.show_ranch(state["ranch"].merged({"greenhouse": state["greenhouse"]["step"]}))
+	if place == farm and avatar.is_inside_tree() and not farm.can_stand(avatar.position):
+		avatar.position = farm.nearest_open(avatar.position)  # something was built right there
 	_tend_pots()
 	farm.mail = int(state["gifts"]) > 0
 	farm.trophies = state["trophies"]
@@ -1060,6 +1262,7 @@ func _apply(new_state: Dictionary) -> void:
 	herd.ridden = -1 if state["horse"] == null else int(state["horse"])
 	herd.set_pets(state["pets"])
 	herd.set_rules(state["petRules"])
+	herd.find_homes()
 	if forest:
 		forest.show_spots(state["forest"], now_ms())
 	herd.refresh(now_ms())
@@ -1081,6 +1284,8 @@ func perform(action: String, params: Dictionary) -> bool:
 	while _busy:
 		await get_tree().process_frame
 	_busy = true
+	if WORK.has(action):
+		avatar.emote.call_deferred(WORK[action])  # at once, also when the answer takes a while
 	var reply := await api.act(action, params)
 	_busy = false
 	if not reply["ok"]:
@@ -1099,6 +1304,13 @@ func perform(action: String, params: Dictionary) -> bool:
 	var was_tired := hud.is_tired()
 	if action == "expand_land":
 		await hud.cover("Moving the fence...")
+	elif action in ["settle", "place_building"]:
+		await hud.cover("Building your farm..." if action == "settle" else "Building...")
+		if not _plan.is_empty():
+			var planned: String = _plan["kind"]
+			_end_plan()
+			farm.hide_plan(planned)
+	var grew: Array = farm.plantings
 	_apply(reply["data"]["state"])
 	if action == "expand_land":
 		_goal = Callable()
@@ -1106,6 +1318,21 @@ func perform(action: String, params: Dictionary) -> bool:
 		avatar.position = farm.center(farm.arrival)
 		herd.move_to(farm)
 		camera.snap()
+		hud.uncover()
+	elif action == "settle":
+		avatar.position = farm.center(farm.doorstep())
+		avatar.rotation.y = 0.0
+		_used_door = farm.doorstep()
+		herd.move_to(farm)
+		camera.snap()
+		hud.uncover()
+	elif action == "place_building":
+		if place == farm:  # beside it, to see how it looks
+			var kind: String = params["kind"]
+			_used_door = farm.nearest_empty(avatar.position) if kind == "field" else farm.front(kind)
+			avatar.position = farm.nearest_open(farm.center(_used_door)) if _used_door != Place.NONE else avatar.position
+			herd.move_to(farm)
+			camera.snap()
 		hud.uncover()
 	avatar.speed = _pace()
 	if action in ["set_help", "set_helper"] and hud.is_modal_open():
@@ -1121,6 +1348,30 @@ func perform(action: String, params: Dictionary) -> bool:
 	var result: Dictionary = reply["data"]["result"]
 	_last_result = result
 	var news := ""
+	match action:
+		"plant":
+			var tile := Vector2i(int(params["x"]), int(params["y"]))
+			FieldFx.plant(farm, farm.center(tile), avatar.position)
+			farm.crops.pop(tile)
+		"harvest":
+			_show_harvest(farm, grew.filter(func(p: Dictionary) -> bool: return farm.planting_at(Vector2i(int(p["x"]), int(p["y"]))).is_empty()), result["item"], int(result["qty"]))
+		"pick":
+			FieldFx.harvest(farm, farm.center(Vector2i(int(params["x"]), int(params["y"]))) + Vector3(0, 0.6, 0), null, result["item"], int(result["qty"]), avatar, "+%d" % result["qty"])
+		"buy_building":
+			news = "The %s is yours! Now find a place for it on your farm." % catalog["buildings"][result["kind"]]["name"].to_lower()
+			avatar.emote("cheer")
+		"place_building":
+			var called: String = catalog["buildings"][result["kind"]]["name"].to_lower()
+			news = "Your %s has a new place." % called if result["moved"] else "Your %s is ready!" % called
+			if not result["moved"]:
+				Sounds.play("fanfare", -6.0, 0.0)
+				avatar.emote("cheer")
+				if catalog["animals"].has(result["kind"]):
+					news += " Now get a baby %s at the market." % catalog["animals"][result["kind"]]["name"].to_lower()
+				elif result["kind"] == "greenhouse":
+					news += " Walk in and plant something."
+		"settle":
+			news = "Everything is in its place!"
 	match action:
 		"help":
 			news = _helped(result)
@@ -1176,7 +1427,7 @@ func perform(action: String, params: Dictionary) -> bool:
 			avatar.emote("wave")
 		"ride":
 			if params["kind"] == "horse":
-				Sounds.animal("horse", 1.0, 2.0)
+				Sounds.animal("horse", 1.0, 2.0, true)
 		"groom":
 			news = "What a beautiful horse!"
 		"paint_vehicle":
@@ -1252,7 +1503,7 @@ func perform(action: String, params: Dictionary) -> bool:
 				Sounds.play("coin", -4.0)
 			avatar.emote("wave")
 		"grow_greenhouse":
-			news = "Your greenhouse is ready! Walk in and plant something." if int(result["step"]) == 1 else "More room for flowers and grapes!"
+			news = "More room for flowers and grapes!"
 			_greenhouse_grew()
 		"fill_pots":
 			var plant: Dictionary = catalog["greenhouse"]["plants"][result["planted"]]
@@ -1289,7 +1540,13 @@ func perform(action: String, params: Dictionary) -> bool:
 		news = "Out of coins? A neighbor gave you %d tomato seeds!" % result["help"]
 	if hud.is_tired() and not was_tired:
 		news = (news + "\nYou are getting tired. Eat something, or rest a while.").strip_edges()
+	if result.has("level"):
+		news = ("%s\nLevel up! You are level %d now." % [news, result["level"]]).strip_edges()
+		Sounds.play("fanfare", -5.0, 0.0)
+		avatar.emote("jump")
 	_celebrate(news, result.get("quests", []))
+	if "llama" in result.get("came", []):
+		hud.open_llama_came(int(result["level"]))
 	hud.show_found(result.get("found", []))
 	return true
 
@@ -1346,7 +1603,7 @@ func _process(delta: float) -> void:
 	if is_playing() and _refresh_left <= 0.0:
 		_refresh_left = 0.5
 		_look_up()
-		if not hud.is_modal_open() and not _travelling and not _busy and not angler.active and not hud.is_building() and not hud.arranging and not hud.photographing and state["trophies"].any(func(t: Dictionary) -> bool: return t["isNew"]):
+		if not hud.is_modal_open() and not _travelling and not _busy and not angler.active and not hud.is_building() and not hud.arranging and not hud.photographing and not hud.planning and state["trophies"].any(func(t: Dictionary) -> bool: return t["isNew"]):
 			Sounds.play("fanfare", -5.0, 0.0)
 			hud.open_won()
 		avatar.speed = _pace()
@@ -1366,18 +1623,26 @@ func _process(delta: float) -> void:
 			barangay.refresh(now_ms())
 	if angler.active and hud.is_modal_open():
 		_stop_fishing()
-	if is_playing() and not hud.is_modal_open() and not _travelling:
-		var direction := hud.joystick.value
+	if not _plan.is_empty() and not _busy:
+		_follow_plan(delta)
+	steering = Vector2.ZERO
+	if is_playing() and not hud.is_modal_open() and not _travelling and not hud.planning:
+		var direction := _lead(delta)
 		if direction == Vector2.ZERO:
 			direction = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 			if direction == Vector2.ZERO:
 				var held := func(key: Key) -> float: return float(Input.is_physical_key_pressed(key))
 				direction = Vector2(held.call(KEY_D) - held.call(KEY_A), held.call(KEY_S) - held.call(KEY_W)).normalized()
+		steering = direction
+		if _used_door != Place.NONE and avatar.position.distance_to(place.center(_used_door)) > 1.6:
+			_used_door = Place.NONE
 		if direction != Vector2.ZERO:
 			_stop_fishing()
 			_goal = Callable()
 			place.unmark()
 			avatar.steer(direction, delta, place.can_stand)
+			if direction.y < -0.5:  # up to the wall, so towards the door
+				_use_door()
 		if place.exit.has_point(place.tile_at(avatar.position)):
 			if place == room:
 				_go_outside()
@@ -1389,10 +1654,53 @@ func _process(delta: float) -> void:
 			_travel({}, "barangay")
 
 
+## The way from the farmer to the finger that is held on the world, or nothing.
+func _lead(delta: float) -> Vector2:
+	if _finger == Vector2.INF or _pinched or hud.photographing:
+		return Vector2.ZERO
+	_held_for += delta
+	if not _leading and _held_for < HOLD_SECONDS:
+		return Vector2.ZERO
+	_leading = true
+	var ground: Variant = Plane(Vector3.UP, 0.0).intersects_ray(camera.project_ray_origin(_finger), camera.project_ray_normal(_finger))
+	if ground == null:
+		return Vector2.ZERO
+	var way := Vector2(ground.x - avatar.position.x, ground.z - avatar.position.z)
+	return way.normalized() if way.length() > 0.45 else Vector2.ZERO
+
+
+func _let_go() -> void:
+	_finger = Vector2.INF
+	_leading = false
+	_held_for = 0.0
+
+
+## Follows the finger also where it slides over a button.
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and not event.pressed:
+		_plan_finger = Vector2.INF  # also over a button
+	if event is InputEventMouseMotion and _finger != Vector2.INF:
+		_finger = event.position
+		if _finger.distance_to(_press_at) >= DRAG_LIMIT:
+			_leading = true
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed and _leading:
+		_let_go()
+		_press_at = Vector2.INF  # this was no tap
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_playing() or hud.is_modal_open() or _travelling:
 		_touches.clear()
 		_press_at = Vector2.INF
+		_let_go()
+		return
+	if hud.planning:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			_plan_finger = event.position if event.pressed else Vector2.INF
+			if event.pressed:
+				_move_plan(event.position)
+		elif event is InputEventMouseMotion and _plan_finger != Vector2.INF:
+			_plan_finger = event.position
 		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
@@ -1401,6 +1709,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_touches.erase(event.index)
 		if _touches.size() == 2:
 			_pinched = true
+			_let_go()
 	elif event is InputEventScreenDrag and _touches.has(event.index):
 		var before := _spread()
 		_touches[event.index] = event.position
@@ -1419,8 +1728,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				if event.pressed:
 					_press_at = event.position
 					_pinched = _touches.size() > 1
-				elif not _pinched and event.position.distance_to(_press_at) < DRAG_LIMIT:
-					tap(event.position)
+					_let_go()
+					if not _pinched:
+						_finger = event.position
+				else:
+					_let_go()
+					if not _pinched and event.position.distance_to(_press_at) < DRAG_LIMIT:
+						tap(event.position)
 
 
 func _spread() -> float:
@@ -1472,7 +1786,7 @@ func tap(screen: Vector2) -> void:
 		return
 	if place == visited:
 		var fruit := visited.tree_under(from, direction)
-		if _may_help and fruit.x >= 0:
+		if _may_help and fruit != Place.NONE:
 			_go_beside(fruit, _help.bind(fruit))
 			return
 		if visited.hits_building(visited.house, from, direction, visited.house_tall):
@@ -1483,26 +1797,23 @@ func tap(screen: Vector2) -> void:
 			var spot := place.tile_at(ground)
 			_go(spot, _help.bind(spot) if _may_help and not visited.planting_at(spot).is_empty() else Callable())
 		return
-	if farm.hits_building(farm.market, from, direction):
+	if farm.hits("market", from, direction):
 		_visit_market()
 		return
-	if farm.hits_building(Scenery.SOLID["trophies"], from, direction):
+	if farm.hits("trophies", from, direction):
 		hud.open_trophies()
 		return
-	if farm.hits_building(Scenery.SOLID["barn"], from, direction, 3.6):
+	if farm.hits("barn", from, direction, 3.6):
 		hud.open_ranch()
 		return
-	if farm.hits_building(Scenery.SOLID["greenhouse"], from, direction, 3.0):
-		if int(state["greenhouse"]["step"]) == 0:
-			hud.open_greenhouse()
-		else:
-			_go(GLASS_DOOR, _go_inside.bind(true))
+	if farm.hits("greenhouse", from, direction, 3.0):
+		_go(farm.front("greenhouse"), _go_inside.bind(true))
 		return
-	if farm.hits_building(Scenery.SOLID["orders"], from, direction):
-		_go_beside(Scenery.SOLID["orders"].position, hud.open_orders)
+	if farm.hits("orders", from, direction):
+		_go(farm.front("orders"), hud.open_orders)
 		return
-	if farm.hits_mailbox(from, direction):
-		_go_beside(Scenery.MAILBOX, _open_post.bind("mail"))
+	if farm.hits("mailbox", from, direction):
+		_go(farm.front("mailbox"), _open_post.bind("mail"))
 		return
 	if farm.hits_building(farm.house, from, direction, farm.house_tall):
 		_go(_doorstep(farm), _go_inside)
@@ -1511,7 +1822,7 @@ func tap(screen: Vector2) -> void:
 		hud.open_land()
 		return
 	var tree := farm.tree_under(from, direction)
-	if tree.x >= 0:
+	if tree != Place.NONE:
 		_go_beside(tree, _use_tree.bind(tree))
 		return
 	var hit: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
@@ -1520,7 +1831,7 @@ func tap(screen: Vector2) -> void:
 		return
 	if hit != null and not farm.pen_at(farm.tile_at(hit)).is_empty():
 		var kind := farm.pen_at(farm.tile_at(hit))
-		_go(Scenery.gate(kind), hud.open_animals.bind(kind))
+		_go(farm.front(kind), hud.open_animals.bind(kind))
 	elif hit != null and farm.is_open(farm.tile_at(hit)):
 		var tile := farm.tile_at(hit)
 		_go(tile, _use_tile.bind(tile))
@@ -1586,6 +1897,8 @@ func _enter_building(id: String) -> void:
 		hud.open_vet()
 	elif id == "home":
 		hud.open_home_shop()
+	elif id == "builder":
+		hud.open_builder()
 	elif id == "craft":
 		hud.open_craft_shop()
 	elif id == "store":
@@ -1749,7 +2062,7 @@ func _visit_market() -> void:
 	if place == town:
 		_go(town.door("market"), hud.open_market)
 		return
-	_go(Vector2i(farm.market.position.x + farm.market.size.x / 2, farm.market.end.y), hud.open_market)
+	_go(farm.front("market"), hud.open_market)
 
 
 func _gather_nearest() -> void:
@@ -1799,7 +2112,7 @@ func _open_goal() -> void:
 
 func _tend_next() -> void:
 	var tile := barangay.next_job(avatar.position, now_ms())
-	if tile.x < 0:
+	if tile == Place.NONE:
 		hud.toast("Everything is planted and watered. Well done, everyone!")
 	else:
 		_go(tile, _tend.bind(tile))
@@ -1816,7 +2129,9 @@ func _tend(tile: Vector2i) -> void:
 
 func _tended(result: Dictionary) -> String:
 	_barangay_field["total"] = result["total"]
-	barangay.change(result, now_ms())
+	barangay.change(result, now_ms(), avatar)
+	if result["what"] != "water":
+		avatar.emote("sow" if result["what"] == "plant" else "pull")
 	var thanks := " +1 coin" if int(result["coins"]) > 0 else ""
 	match result["what"]:
 		"plant":
@@ -1836,7 +2151,7 @@ func _tended(result: Dictionary) -> String:
 
 func _harvest_nearest() -> void:
 	var tile := farm.nearest_ripe(avatar.position, now_ms())
-	if tile.x < 0:
+	if tile == Place.NONE:
 		hud.toast("Nothing is ready to harvest yet.")
 	elif farm.trees.has(tile):
 		_go_beside(tile, _use_tree.bind(tile))
@@ -1855,7 +2170,7 @@ func _plant_nearest() -> void:
 		hud.toast("Pick a seed from the bar first.")
 		return
 	var tile := farm.nearest_empty(avatar.position)
-	if tile.x < 0:
+	if tile == Place.NONE:
 		hud.toast("Your field is full.")
 	else:
 		_go(tile, _use_tile.bind(tile))
@@ -1886,9 +2201,9 @@ func _go_beside(tile: Vector2i, goal: Callable) -> void:
 ## Ripe things first, then whatever is still dry.
 func _help_nearest() -> void:
 	var tile := visited.nearest_ripe(avatar.position, now_ms())
-	if tile.x < 0:
+	if tile == Place.NONE:
 		tile = visited.nearest_dry(avatar.position, now_ms())
-	if tile.x < 0:
+	if tile == Place.NONE:
 		hud.toast("Everything is done here. What a good friend!")
 	elif visited.trees.has(tile):
 		_go_beside(tile, _help.bind(tile))
@@ -1943,12 +2258,23 @@ func _helped(result: Dictionary) -> String:
 	else:
 		if visited.trees.has(tile):
 			visited.trees[tile]["readyAt"] = result["readyAt"]
+		_show_harvest(visited, result["gone"].map(func(gone: Dictionary) -> Dictionary: return visited.planting_at(Vector2i(int(gone["x"]), int(gone["y"])))).filter(func(p: Dictionary) -> bool: return not p.is_empty()), result["produce"], int(result["amount"]))
+		avatar.emote("pull")
 		for gone: Dictionary in result["gone"]:
 			visited.plantings.erase(visited.planting_at(Vector2i(int(gone["x"]), int(gone["y"]))))
 		Sounds.play("harvest", -4.0)
 		news = "%d %s for %s!%s" % [result["amount"], catalog["items"][result["produce"]]["name"], visited.title.trim_suffix("'s farm"), thanks]
 	visited.refresh(now_ms())
 	return news
+
+
+## Each crop hops out of the ground, the nearest first, and flies to the farmer.
+func _show_harvest(on: Farm, cut: Array, item: String, qty: int) -> void:
+	cut.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return on.center(Vector2i(int(a["x"]), int(a["y"]))).distance_squared_to(avatar.position) < on.center(Vector2i(int(b["x"]), int(b["y"]))).distance_squared_to(avatar.position))
+	for i in mini(cut.size(), FieldFx.MOST_AT_ONCE):
+		var tile := Vector2i(int(cut[i]["x"]), int(cut[i]["y"]))
+		FieldFx.harvest(on, on.center(tile), on.crops.ripe_mesh(cut[i]["crop"]), item, maxi(1, qty / cut.size()), avatar, "+%d" % qty if i == 0 else "", 0.12 + i * 0.09)
 
 
 func _use_tree(tile: Vector2i) -> void:
@@ -1992,3 +2318,7 @@ func _use_tile(tile: Vector2i) -> void:
 			return
 		where["crop"] = hud.seed_crop
 		perform("plant", where)
+	elif _door_here() == tile:
+		_use_door()
+	elif not hud.seed_crop.is_empty() and farm.is_land(tile):
+		_explain("not_field")

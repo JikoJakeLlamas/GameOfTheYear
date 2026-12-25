@@ -14,6 +14,7 @@ const GOLD := Color("#e8b83c")
 const PETALS: Array[Color] = [Color("#f48fb1"), Color("#fff3f7"), Color("#b98ae0"), Color("#ffc84a")]
 const PATCH := 14.0
 
+var _into: Node3D = self  # what is being built belongs to this
 var painted := false  # painted ground and leaves. First on the farm only.
 var _random := RandomNumberGenerator.new()
 var _lamps: Array[Vector3] = []
@@ -37,11 +38,14 @@ func _ground(area: Rect2, step: float, paths: Array[PackedVector2Array], paved: 
 	var colors := PackedColorArray()
 	var pieces := {}
 	for row in rows:
+		# Only the pieces of paths that come near this row.
+		var south := area.position.y + row * step
+		var near := paths.filter(func(path: PackedVector2Array) -> bool: return minf(path[0].y, path[1].y) < south + 2.2 and maxf(path[0].y, path[1].y) > south - 2.2)
 		for column in columns:
 			var at := area.position + Vector2(column, row) * step
 			var wobble := noise.get_noise_2d(at.x * 5.0, at.y * 5.0)
 			var nearest := 99.0
-			for path in paths:
+			for path: PackedVector2Array in near:
 				nearest = minf(nearest, at.distance_to(Geometry2D.get_closest_point_to_segment(at, path[0], path[1])))
 			var stones := 99.0
 			for path in paved:
@@ -105,7 +109,7 @@ func _water(verts: PackedVector3Array, colors: PackedColorArray, indices: Packed
 	var water := kit.node()
 	water.material_override = MeshKit.shaded(preload("res://scripts/water.gdshader"))
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(water)
+	_into.add_child(water)
 
 
 ## Butterflies by day, fireflies by night.
@@ -244,7 +248,7 @@ func _sign(kit: MeshKit, at: Vector3, text: String) -> void:
 	label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	label.position = at + toward * 0.1
 	label.rotation = tilt
-	add_child(label)
+	_into.add_child(label)
 
 
 ## Gateway with a sign, over the way to another place.
@@ -440,21 +444,27 @@ func _bush() -> ArrayMesh:
 
 ## Shade under everything in _feet. Call once, when all of it stands.
 func _contact(height: float) -> void:
+	_pads(_feet, height)
+
+
+## A soft dark spot under each of these.
+func _pads(feet: Array[Rect2], height: float) -> Node3D:
 	var sheet := PlaneMesh.new()
 	sheet.size = Vector2.ONE
 	var pads := MultiMeshInstance3D.new()
 	pads.multimesh = MultiMesh.new()
 	pads.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	pads.multimesh.mesh = sheet
-	pads.multimesh.instance_count = _feet.size()
-	for i in _feet.size():
-		var foot := _feet[i]
+	pads.multimesh.instance_count = feet.size()
+	for i in feet.size():
+		var foot := feet[i]
 		pads.multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(foot.size.x * 1.45, 1, foot.size.y * 1.45)), Vector3(foot.get_center().x, height, foot.get_center().y)))
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://scripts/contact.gdshader")
 	pads.material_override = material
 	pads.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(pads)
+	return pads
 
 
 func _stands_at(spots: Array[Vector3], size: float) -> void:

@@ -13,6 +13,7 @@ signal back_to_start
 signal retry_requested
 signal server_changed(url: String)
 signal action_requested(action: String, params: Dictionary)
+signal plan_pressed(what: String)  # start, next, back or cancel
 signal harvest_pressed
 signal plant_pressed
 signal shop_pressed
@@ -62,7 +63,7 @@ const BROWN := Color("#7a5a3c")
 const RED := Color("#a03a2e")
 const ALBUM_ICONS := {"crops": "tomato", "wild": "mango", "animals": "egg", "fish": "tilapia", "kitchen": "paella", "handmade": "wooden_llama", "greenhouse": "rose", "goals": "quests", "titles": "star"}
 const MARKET_ROOM := 376.0  # how tall a list in the market can be
-const HOTBAR_ROOM := 830.0  # between the joystick and the round buttons
+const HOTBAR_ROOM := 830.0  # clear of the round buttons
 
 var clock := Callable()  # returns server time in ms
 var build_tool := ""  # what a tap builds, "remove", or empty when not building
@@ -80,7 +81,8 @@ var bugs := 0:  # on the own field right now
 var fertilizing := false  # the fertilizer is selected in the hotbar
 var sapling := ""  # the kind of tree selected in the hotbar, or empty
 var _scrolled_to := {}  # panel title -> how far down it is
-var joystick := Joystick.new()
+var planning := false  # the player looks for a place for the house and the field
+var _plan_layer: Control
 var coach := Coach.new()
 var guide_note := "":  # how long the next step still takes, instead of its tip
 	set(value):
@@ -92,6 +94,8 @@ var _root: Control
 var _play: Control
 var _name: Label
 var _coins: Label
+var _level: Label
+var _level_ring: Control
 var _clock: Label
 var _festival: Button  # only there while one is held
 var _place: Label
@@ -177,7 +181,6 @@ func _ready() -> void:
 
 ## Hides the world while the player changes places. Finished when nothing shows through.
 func cover(text: String) -> void:
-	joystick.release()
 	_toast.hide()
 	if _cover == null:
 		_cover = ColorRect.new()
@@ -266,6 +269,8 @@ func show_state(state: Dictionary, catalog: Dictionary) -> void:
 	_catalog = catalog
 	_play.visible = not photographing
 	_name.text = state["name"]
+	_level.text = "Lv %d" % int(state["level"]["level"])
+	_level_ring.queue_redraw()
 	_guest_note.visible = state["account"].is_empty()
 	_coins.text = _number(int(state["coins"]))
 	if new_look:
@@ -478,7 +483,7 @@ func open_welcome() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 22)
 	row.add_child(_picture("llama", 150))
-	var words := _label("This little farm is yours now. You have a house, a few seeds,\nsome coins, and a baby llama that follows you everywhere.\n\nGrow your first crops, meet the animals and visit the town.\nThe golden arrow shows you what to tap.", 19)
+	var words := _label("This farm is yours now: a house, a field, a few seeds and some coins.\nFarm well! At level 5 a baby llama moves in with you.\nThe Construction Company in town builds homes for more animals.\n\nTap a place to walk there, or hold your finger down and lead the way.\nThe golden arrow shows you what to tap.", 19)
 	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(words)
 	box.add_child(row)
@@ -846,14 +851,15 @@ func _animal_rows(panel: VBoxContainer) -> void:
 	_trade_buttons(feed, "Feed: %d coins\nYou have %d" % [price, owned("feed")], "buy", "feed", [["1", 1], ["10", 10]], coins / price)
 	for kind: String in _catalog["animals"]:
 		var animal: Dictionary = _catalog["animals"][kind]
-		var row := _row(box, kind, "%s\n%d of %d" % [animal["name"], _animals(kind).size(), places(kind)])
+		var homeless := not has_pen(kind)
+		var row := _row(box, kind, "%s\n%s" % [animal["name"], "Needs a home" if homeless else "%d of %d" % [_animals(kind).size(), places(kind)]])
 		if animal.has("buyPrice"):
-			var info := _label("Baby:\n%d coins" % animal["buyPrice"], 18)
+			var info := _label("%s:\n%s" % [_catalog["buildings"][kind]["name"], "find a place" if is_waiting(kind) else "%d coins" % int(_catalog["buildings"][kind]["price"])] if homeless else "Baby:\n%d coins" % animal["buyPrice"], 18)
 			info.custom_minimum_size.x = 160
 			row.add_child(info)
 			row.add_child(_buy_animal_button(kind, 196))
 		else:
-			var gift := _label("Our gift to you.\nTap your llama to see it.", 18)
+			var gift := _label("Our gift to you.\nTap your llama to see it." if not _animals(kind).is_empty() else "Our gift to you.\nIt moves in at level %d." % int(animal["level"]), 18)
 			gift.custom_minimum_size.x = 368
 			row.add_child(gift)
 		var produce: String = animal["produce"]
@@ -873,14 +879,36 @@ func _sell_buttons(row: HBoxContainer, produce: String) -> void:
 	_trade_buttons(row, "%s: %d coins\nYou have %d" % [item["name"], item["sellPrice"], stock], "sell", produce, [["1", 1], ["all", clampi(stock, 1, 999)]], stock, 186)
 
 
+func has_pen(kind: String) -> bool:
+	return not _catalog["buildings"].has(kind) or _state["layout"]["places"].get(kind) != null
+
+
+## Bought, but without a place on the farm yet.
+func is_waiting(kind: String) -> bool:
+	return _state["layout"]["places"].has(kind) and _state["layout"]["places"][kind] == null
+
+
+## How many more places a step of the barn gives than the first barn. Without a barn there are fewer.
+func _barn_more(step: int) -> int:
+	return int(_catalog["ranch"]["barn"][step - 1]["more"]) if step > 0 else -1
+
+
 ## How many animals of a kind fit, with the barn as it is.
 func places(kind: String) -> int:
 	var animal: Dictionary = _catalog["animals"][kind]
-	return int(animal["max"]) + int(animal.get("perBarn", 0)) * int(_catalog["ranch"]["barn"][int(_state["ranch"]["barn"]) - 1]["more"])
+	return int(animal["max"]) + int(animal.get("perBarn", 0)) * _barn_more(int(_state["ranch"]["barn"]))
 
 
 func _buy_animal_button(kind: String, width: int) -> Button:
 	var animal: Dictionary = _catalog["animals"][kind]
+	if not has_pen(kind):
+		var ready := is_waiting(kind)
+		var build := _button("pen_" + kind, "Place it" if ready else "Get one built", func() -> void:
+			close_modal()
+			_picked_building = kind
+			plan_pressed.emit(kind if ready else "builder"), GREEN)
+		build.custom_minimum_size.x = width
+		return build
 	var full := _animals(kind).size() >= places(kind)
 	var button := _button("buy_" + kind, "Pen is full" if full else "Buy baby", func() -> void: action_requested.emit("buy_animal", {"kind": kind}), BLUE)
 	button.custom_minimum_size.x = width
@@ -904,6 +932,8 @@ func _animals(kind: String) -> Array:
 
 
 func open_animals(kind: String) -> void:
+	if not has_pen(kind) or (_catalog["animals"][kind].has("gift") and _animals(kind).is_empty()):
+		return
 	var animal: Dictionary = _catalog["animals"][kind]
 	var pet: Dictionary = _animals(kind)[0] if animal.has("gift") else {}
 	var box := _open_panel(animal["plural"] if pet.is_empty() else pet["name"])
@@ -1216,18 +1246,179 @@ func open_build() -> void:
 		return
 	stop_building()
 	var box := _open_panel("Build")
-	box.add_child(_button("Decorate", "Decorate the farm", func() -> void:
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	box.add_child(grid)
+	for kind: String in _state["layout"]["places"]:
+		if is_waiting(kind):
+			grid.add_child(_button("Place_" + kind, "Place your %s" % _catalog["buildings"][kind]["name"].to_lower(), func() -> void:
+				close_modal()
+				plan_pressed.emit(kind), GREEN))
+	grid.add_child(_button("Decorate", "Decorate the farm", func() -> void:
 		close_modal()
 		_start_building(), GREEN))
-	box.add_child(_button("GoInside", "Go inside the house", func() -> void:
+	grid.add_child(_button("MoveThings", "Move the house or other things", open_moving, GREEN))
+	grid.add_child(_button("Builder", "Buy buildings in town", func() -> void:
+		close_modal()
+		plan_pressed.emit("builder"), GREEN))
+	grid.add_child(_button("GoInside", "Go inside the house", func() -> void:
 		close_modal()
 		inside_pressed.emit(), GREEN))
-	box.add_child(_button("GrowHouse", "Make the house bigger", open_house, BLUE))
-	box.add_child(_button("PaintHouse", "Paint the house", open_paint, BLUE))
-	box.add_child(_button("Ranch", "Barn and fences", open_ranch, BLUE))
-	box.add_child(_button("Greenhouse", "Greenhouse", open_greenhouse, BLUE))
-	box.add_child(_button("MoreLand", "Get more land", open_land, BLUE))
+	grid.add_child(_button("GrowHouse", "Make the house bigger", open_house, BLUE))
+	grid.add_child(_button("PaintHouse", "Paint the house", open_paint, BLUE))
+	var places: Dictionary = _state["layout"]["places"]
+	if places.has("barn") or _catalog["animals"].keys().any(func(kind: String) -> bool: return places.has(kind)):
+		grid.add_child(_button("Ranch", "Barn and fences", open_ranch, BLUE))
+	if places.get("greenhouse") != null:
+		grid.add_child(_button("Greenhouse", "Greenhouse", open_greenhouse, BLUE))
+	grid.add_child(_button("MoreLand", "Get more land", open_land, BLUE))
+	for button: Button in grid.get_children():
+		button.custom_minimum_size.x = 380
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+## Everything on the farm that can get another place.
+func open_moving() -> void:
+	var box := _open_panel("What do you want to move?")
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER | Control.SIZE_EXPAND
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	for kind: String in _catalog["buildings"]:
+		if _state["layout"]["places"].has(kind):
+			var button := _button("Move_" + kind, _catalog["buildings"][kind]["name"], func() -> void:
+				close_modal()
+				plan_pressed.emit(kind), GREEN if is_waiting(kind) else BLUE)
+			button.custom_minimum_size.x = 250
+			grid.add_child(button)
+	_scrolled(box, grid, "Moving", 400)
+	box.add_child(_centered_line("Moving is free. For decorations and trees, press Decorate the farm."))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+const BUILDING_GROUPS := {"Animal homes": ["chicken", "duck", "cow", "sheep", "goat", "bunny", "pig", "horse"], "Farm": ["barn", "greenhouse", "shed", "well", "windmill"], "Garden": ["sunflowers", "lavender", "tulips", "trophies", "hives", "pergola", "pond", "gazebo"]}
+var _picked_building := "chicken"  # at the Construction Company
+
+
+## The Construction Company: a list of buildings, and a picture of the one that is picked.
+func open_builder() -> void:
+	var box := _open_panel("Construction Company")
+	_redraw_modal = open_builder
+	var group: String = BUILDING_GROUPS.keys().filter(func(id: String) -> bool: return _picked_building in BUILDING_GROUPS[id])[0]
+	var tabs := HBoxContainer.new()
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	tabs.add_theme_constant_override("separation", 12)
+	for id: String in BUILDING_GROUPS:
+		var tab := _button("Group_" + BUILDING_GROUPS[id][0], id, func() -> void:
+			_picked_building = BUILDING_GROUPS[id][0]
+			open_builder.call_deferred(), GREEN if id == group else BROWN)
+		tab.custom_minimum_size = Vector2(210, 46)
+		tabs.add_child(tab)
+	box.add_child(tabs)
+	var sides := HBoxContainer.new()
+	sides.add_theme_constant_override("separation", 20)
+	box.add_child(sides)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 8)
+	for kind: String in BUILDING_GROUPS[group]:
+		var about: Dictionary = _catalog["buildings"][kind]
+		var mine: bool = _state["layout"]["places"].has(kind)
+		var button := _button("Pick_" + kind, "%s   %s" % [about["name"], "needs a place" if is_waiting(kind) else "yours" if mine else "%d coins" % int(about["price"])], func() -> void:
+			_picked_building = kind
+			open_builder.call_deferred(), GREEN if kind == _picked_building else BROWN)
+		button.custom_minimum_size = Vector2(330, 46)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.add_theme_font_size_override("font_size", 18)
+		list.add_child(button)
+	sides.add_child(list)
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 10)
+	sides.add_child(right)
+	var kind := _picked_building
+	var about: Dictionary = _catalog["buildings"][kind]
+	var model := Scenery.model(kind)
+	model.scale = Vector3.ONE * minf(1.5, 5.6 / maxf(float(about["w"]), float(about["h"]) + (1.5 if kind in ["barn", "windmill", "greenhouse"] else 0.0)))
+	_model_picture(right, Vector2i(480, 270), Vector3(0, 7.0, 11.2)).call(model)
+	right.add_child(_centered_line("%s\nTakes %d x %d tiles." % [about["text"], int(about["w"]), int(about["h"])]))
+	var price := int(about["price"])
+	var wood := int(about.get("wood", 0))
+	if is_waiting(kind):
+		right.add_child(_button("PlaceIt", "Find a place for it", func() -> void:
+			close_modal()
+			plan_pressed.emit(kind), GREEN))
+	elif _state["layout"]["places"].has(kind):
+		right.add_child(_centered_line("It stands on your farm."))
+	else:
+		var missing := _missing(price, wood)
+		var buy := _button("BuyBuilding", "Buy: %d coins%s" % [price, ", %d wood" % wood if wood > 0 else ""], func() -> void: action_requested.emit("buy_building", {"kind": kind}), GREEN)
+		buy.disabled = not missing.is_empty()
+		right.add_child(buy)
+		if buy.disabled:
+			right.add_child(_centered_line("You need %s." % missing))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+## A big moment: the llama is here.
+func open_llama_came(level: int) -> void:
+	var box := _open_panel("Level %d! A llama moves in!" % level)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 22)
+	row.add_child(_picture("llama", 150))
+	var words := _label("You are a real farmer now, and a baby llama\nwants to live with you. It follows you around.\n\nFeed it well, and it gives you wool when it is grown.", 20)
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(words)
+	box.add_child(row)
+	box.add_child(_button("SayHello", "Give it a name", func() -> void: open_animals.call_deferred("llama"), GREEN))
+	box.add_child(_button("Later", "Later", close_modal, BROWN))
+
+
+## The words and buttons while the player looks for a place. kind: what it is for, or empty when that is over.
+## first: a new farm, where there is nothing to go back to. fresh: it was just bought.
+func show_planning(kind: String, first: bool, fresh: bool) -> void:
+	planning = not kind.is_empty()
+	_play.visible = not planning
+	if _plan_layer:
+		_plan_layer.queue_free()
+		_plan_layer = null
+	if not planning:
+		return
+	var called: String = _catalog["buildings"][kind]["name"].to_lower()
+	_plan_layer = _layer()
+	for side: String in ["offset_left", "offset_top", "offset_right", "offset_bottom"]:
+		_plan_layer.set(side, _play.get(side))
+	_root.add_child(_plan_layer)
+	_root.move_child(_plan_layer, _play.get_index() + 1)
+	var sheet := PanelContainer.new()
+	sheet.add_theme_stylebox_override("panel", _box(DARK, 18, 14, GOLD.darkened(0.2), 2))
+	sheet.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 16)
+	sheet.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var words := VBoxContainer.new()
+	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var title := "Step 1 of 2: Where should your house stand?" if first and kind == "house" else "Step 2 of 2: Where do you want to plow and plant?" if first else "Where should your %s be?" % called
+	for line: Array in [[title, 26], ["Drag the %s anywhere on your land, or tap a place. Green means it fits." % called, 18]]:
+		var label := _label(line[0], line[1])
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		words.add_child(label)
+	sheet.add_child(words)
+	_plan_layer.add_child(sheet)
+	var bar := HBoxContainer.new()
+	bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 24)
+	bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bar.add_theme_constant_override("separation", 12)
+	if first and kind == "field":
+		bar.add_child(_button("PlanBack", "Back", func() -> void: plan_pressed.emit("back"), BROWN))
+	elif not first:
+		bar.add_child(_button("PlanCancel", "Later" if fresh else "Leave it there", func() -> void: plan_pressed.emit("cancel"), BROWN))
+	bar.add_child(_button("PlanNext", "Next: the field" if first and kind == "house" else "Start farming!" if first else "Build it here" if fresh else "Move it here", func() -> void: plan_pressed.emit("next"), GREEN))
+	for button: Button in bar.get_children():
+		button.custom_minimum_size.x = 210
+	_plan_layer.add_child(bar)
 
 
 func open_land() -> void:
@@ -1354,12 +1545,12 @@ func _model_picture(box: Container, pixels: Vector2i, from: Vector3) -> Callable
 ## The barn and the fences side by side, each with its next step.
 func open_ranch() -> void:
 	stop_building()
-	var box := _open_panel("Barn and fences")
+	var box := _open_panel("Barn and fences" if int(_state["ranch"]["barn"]) > 0 else "Fences")
 	_redraw_modal = open_ranch
 	var sides := HBoxContainer.new()
 	sides.add_theme_constant_override("separation", 18)
 	box.add_child(sides)
-	for what: String in ["barn", "fence"]:
+	for what: String in ["barn", "fence"] if int(_state["ranch"]["barn"]) > 0 else ["fence"]:
 		var steps: Array = _catalog["ranch"][what]
 		var now := int(_state["ranch"][what])
 		var best := now == steps.size()
@@ -1377,10 +1568,10 @@ func open_ranch() -> void:
 		column.add_child(_centered_line("Now: %s. Next: %s." % [steps[now - 1]["name"], steps[now]["name"]] if not best else steps[now - 1]["name"]))
 		var good: String
 		if what == "barn":
-			good = "%d more chickens and %d more of each other animal" % [int(steps[shown - 1]["more"]) * int(_catalog["animals"]["chicken"]["perBarn"]), int(steps[shown - 1]["more"])]
+			good = "Room for %d more chickens and %d more of each other animal" % [(_barn_more(shown) + 1) * int(_catalog["animals"]["chicken"]["perBarn"]), _barn_more(shown) + 1]
 		else:
 			good = "Animals feel ill %d%% less often" % roundi(100.0 * (1.0 - float(steps[shown - 1]["ill"])))
-		column.add_child(_centered_line(good + " than at first."))
+		column.add_child(_centered_line(good + (" than without a barn." if what == "barn" else " than at first.")))
 		if best:
 			column.add_child(_centered_line("The best there is. Well done!"))
 			continue
@@ -1402,7 +1593,7 @@ func open_greenhouse() -> void:
 	var steps: Array = _catalog["greenhouse"]["steps"]
 	var now := int(_state["greenhouse"]["step"])
 	var best := now == steps.size()
-	var box := _open_panel("Greenhouse" if now > 0 else "The old greenhouse")
+	var box := _open_panel("Greenhouse")
 	_redraw_modal = open_greenhouse
 	var inside := GlassRoom.new()
 	inside.build(_catalog, mini(now + 1, steps.size()))
@@ -1415,9 +1606,9 @@ func open_greenhouse() -> void:
 		box.add_child(_centered_line("%s: %d pots. The best there is. Well done!" % [steps[now - 1]["name"], int(steps[now - 1]["pots"])]))
 	else:
 		var next: Dictionary = steps[now]
-		box.add_child(_centered_line("Lavender, roses, grapes and orchids grow only here.\nNo bugs come in, and it does not matter if it rains." if now == 0 else "Now: %d pots. Next: %d pots." % [int(steps[now - 1]["pots"]), int(next["pots"])]))
+		box.add_child(_centered_line("Now: %d pots. Next: %d pots." % [int(steps[now - 1]["pots"]), int(next["pots"])]))
 		var missing := _missing(int(next["price"]), int(next["wood"]))
-		var buy := _button("GrowGreenhouse", "%s: %d coins, %d wood" % ["Repair it" if now == 0 else next["name"], int(next["price"]), int(next["wood"])], func() -> void:
+		var buy := _button("GrowGreenhouse", "%s: %d coins, %d wood" % [next["name"], int(next["price"]), int(next["wood"])], func() -> void:
 			close_modal()
 			action_requested.emit("grow_greenhouse", {"step": now + 1}), GREEN)
 		buy.disabled = not missing.is_empty()
@@ -2112,7 +2303,6 @@ func _move_button(id: String, on_press: Callable) -> Button:
 func show_photo_tools(on: bool) -> void:
 	photographing = on
 	_play.visible = not on
-	joystick.release()
 	if _photo_layer:
 		_photo_layer.queue_free()
 		_photo_layer = null
@@ -4056,6 +4246,26 @@ func _build_profile() -> void:
 	ring.add_theme_stylebox_override("panel", _box(Color.TRANSPARENT, 42, 0, GOLD, 4))
 	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(ring)
+	# How far it is to the next level, around the portrait, and the level on it.
+	_level_ring = Control.new()
+	_level_ring.size = Vector2(84, 84)
+	_level_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_level_ring.draw.connect(func() -> void:
+		if _state.has("level") and _state["level"]["to"] != null:
+			var now: Dictionary = _state["level"]
+			var part := float(now["points"] - now["from"]) / float(now["to"] - now["from"])
+			_level_ring.draw_arc(Vector2(42, 42), 40.0, -PI / 2.0, TAU - PI / 2.0, 64, Color("#3a2a1a"), 5.0, true)
+			if part > 0.0:
+				_level_ring.draw_arc(Vector2(42, 42), 40.0, -PI / 2.0, -PI / 2.0 + TAU * part, 64, Color("#8fdc4a"), 5.0, true))
+	holder.add_child(_level_ring)
+	_level = _label("", 15)
+	_level.name = "Level"
+	_level.add_theme_stylebox_override("normal", _box(Color("#3d7f2e"), 10, 2, GOLD, 2))
+	_level.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_level.position = Vector2(14, 66)
+	_level.size = Vector2(56, 24)
+	_level.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(_level)
 	row.add_child(holder)
 	_name = _label("", 22)
 	_name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -4345,10 +4555,6 @@ func _build_sidebar() -> void:
 
 
 func _build_controls() -> void:
-	joystick.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 18)
-	joystick.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_play.add_child(joystick)
-
 	_hotbar = _bar()
 
 	var actions := {
@@ -4452,7 +4658,7 @@ func _draw_hotbar() -> void:
 	_fit_bar(_hotbar)
 
 
-## Between the joystick and the buttons. A bar full of kinds gets smaller tiles,
+## Beside the round buttons. A bar full of kinds gets smaller tiles,
 ## and at the smallest size half a tile at the end shows that there is more.
 func _fit_bar(bar: HBoxContainer) -> void:
 	var count := bar.get_child_count()
@@ -4548,8 +4754,8 @@ func _open_panel(title: String) -> VBoxContainer:
 		_scrolled_to.clear()
 		_toast.hide()  # it was about the world, and would cover the panel
 	close_modal()
-	joystick.release()
 	_modal = ColorRect.new()
+	_modal.z_index = 2  # over the portrait
 	(_modal as ColorRect).color = Color(0.05, 0.04, 0.02, 0.5)
 	_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(_modal)

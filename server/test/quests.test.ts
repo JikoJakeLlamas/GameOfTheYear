@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { catalog, Game } from '../src/game.ts';
+import { oldFarms } from './helpers.ts';
 
 const TOKEN = 'a'.repeat(64);
 const PROFILE = { name: 'Tala', avatar: { skin: '#d9a37a', hair: '#2b1d17', shirt: '#e2574c' } };
 const HOUR = 3_600_000;
 let n = 0;
 
-function setup() {
+function setup(old = true) {
   const clock = { t: Date.UTC(2026, 11, 24, 2) }; // 10 in the morning in the Philippines
   const game = new Game(':memory:', () => clock.t);
+  if (old) oldFarms(game);
   game.register(TOKEN, PROFILE);
   const id = game.authenticate(TOKEN);
   const act = (action: string, params: object, requestId = `quest-req-${++n}`) => {
@@ -30,11 +32,10 @@ function setup() {
 }
 
 test('the guide leads from the first seed to the first egg and pays once per quest', () => {
-  const { clock, game, id, act, plant, harvest } = setup();
+  const { clock, game, id, act, plant, harvest } = setup(false);
+  act('settle', { house: { x: 7, y: 2 }, field: { x: 0, y: 10 } });
   assert.deepEqual(game.state(id).quests, { guide: { id: 'plant', step: 0, amount: 0 }, daily: null, nextDayAt: Date.UTC(2026, 11, 24, 16) });
-  // Naming the llama early counts later.
-  const llama = game.state(id).animals[0]!.id;
-  assert.deepEqual(act('rename', { animalId: llama, name: 'Bituin' }).done, []);
+  assert.deepEqual(game.state(id).animals, [], 'the llama comes later');
   const planted = plant(3, 10);
   assert.deepEqual(planted.done, ['Plant 3 crops']);
   assert.equal(planted.state.coins, 25);
@@ -43,15 +44,17 @@ test('the guide leads from the first seed to the first egg and pays once per que
   assert.deepEqual(harvested.done, ['Harvest 6 crops']);
   assert.equal(harvested.state.inventory.tomato_seed, 12);
   const sale = `quest-req-sale`;
-  assert.deepEqual(act('sell', { item: 'tomato', qty: 6 }, sale).done, ['Sell 6 crops', 'Name your llama']);
+  assert.deepEqual(act('sell', { item: 'tomato', qty: 6 }, sale).done, ['Sell 6 crops']);
   // A repeated request pays nothing more.
   assert.equal(act('sell', { item: 'tomato', qty: 6 }, sale).state.coins, 25 + 18 + 10);
-  assert.equal(game.state(id).inventory.feed, 5);
 
   assert.deepEqual(game.recordQuest(id, 'visit')!.map((q) => q.text), ['Visit the town']);
   assert.equal(game.recordQuest(id, 'visit'), null);
   assert.deepEqual(game.recordQuest(id, 'greet')!.map((q) => q.text), ['Say something in town']);
   assert.equal(game.state(id).coins, 73);
+  assert.throws(() => act('buy_animal', { kind: 'chicken' }), { code: 'no_pen' });
+  assert.deepEqual(act('buy_building', { kind: 'chicken' }).done, []);
+  assert.deepEqual(act('place_building', { kind: 'chicken', x: 25, y: 5 }).done, ['Build a chicken coop']);
   assert.deepEqual(act('buy_animal', { kind: 'chicken' }).done, ['Get a chicken']);
   clock.t += 600_000;
   assert.deepEqual(act('feed', { kind: 'chicken' }).done, ['Feed a chicken']);
@@ -70,6 +73,9 @@ test('the guide leads from the first seed to the first egg and pays once per que
   assert.deepEqual(act('place_decor', { x: 8, y: 15, kind: 'path' }).done, ['Decorate your farm']);
   assert.deepEqual(game.recordQuest(id, 'meet')!.map((q) => q.text), ['Look for friends']);
   assert.equal(game.recordQuest(id, 'meet'), null);
+  game.db.exec('UPDATE players SET points = 199');
+  const up = act('plant', { x: 0, y: 17, crop: 'tomato' }).state;
+  assert.deepEqual(act('rename', { animalId: up.animals.find((a) => a.kind === 'llama')!.id, name: 'Bituin' }).done, ['Name your llama']);
   assert.equal(game.state(id).quests.guide, null);
 });
 
@@ -130,6 +136,7 @@ test('every quest in the catalog can be finished', () => {
       place_decor: [],
       meet: [],
       deliver: [],
+      place_building: Object.keys(catalog.buildings),
       plant: Object.keys(catalog.crops), harvest: produce, sell: Object.keys(catalog.items), craft: Object.keys(catalog.craft.recipes), eat_out: [], plant_tree: Object.keys(catalog.trees), pick: Object.values(catalog.trees).map((t) => t.produce), reel: Object.keys(catalog.fishing.fish), gather: Object.values(catalog.forest.kinds).map((k) => k.item), help: [], rename: [], visit: [], greet: [], send_gift: [],
       own: Object.keys(catalog.animals), feed: Object.keys(catalog.animals), collect: Object.values(catalog.animals).map((a) => a.produce),
     }[q.event] as string[] | undefined;

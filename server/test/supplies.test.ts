@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { catalog, Game } from '../src/game.ts';
+import { oldFarms } from './helpers.ts';
 
 const avatar = { skin: '#d9a37a', hair: '#2b1d17', shirt: '#e2574c' };
 const code = (c: string) => ({ code: c });
 
 function setup() {
   const clock = { t: 1_800_000_000_000 };
-  const game = new Game(':memory:', () => clock.t);
+  const game = oldFarms(new Game(':memory:', () => clock.t));
   game.weather.fixed = 'sunny';
   const token = '1'.padStart(64, '0');
   game.register(token, { name: 'Tala', avatar });

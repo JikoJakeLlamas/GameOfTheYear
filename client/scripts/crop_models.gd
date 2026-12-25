@@ -10,25 +10,39 @@ static var _leaves: Foliage  # the painted leaves of the crop being made
 static var _big := 1.0  # how much its plants swell afterwards
 
 
+static var _pulled := {}  # crop -> the ripe plant without earth
+
+
+static func pulled(crop: String) -> ArrayMesh:
+	if not _pulled.has(crop):
+		_pulled[crop] = _stage(crop, 3, false)
+	return _pulled[crop]
+
+
 static func stages(crop: String) -> Array[ArrayMesh]:
 	var meshes: Array[ArrayMesh] = []
 	for stage in 4:
-		var kit := MeshKit.new()
-		_leaves = Foliage.new(stage + 1)
-		_big = 1.45 if stage == 3 else 1.3 if stage == 2 else 1.0
-		_soil(kit)
-		var spots: Array[Vector2] = [Vector2(-0.23, -0.24), Vector2(-0.23, 0.24), Vector2(0.23, -0.24), Vector2(0.23, 0.24)]
-		if crop in ["watermelon", "kalabasa", "grapes"]:
-			spots = [Vector2.ZERO]  # it needs the whole tile
-		elif crop in ["sunflower", "orchid"]:
-			spots = [Vector2(-0.22, -0.16), Vector2(0.22, 0.16)]
-		for spot in spots:
-			var first := kit.size_now()
-			_plant(kit, crop, stage, Vector3(spot.x, 0.14, spot.y))
-			if stage > 1:
-				kit.swell(first, Vector3(spot.x, 0.14, spot.y), _big)
-		meshes.append(kit.build() if _leaves._verts.is_empty() else _leaves.build(kit, 0.1, 0.17))
+		meshes.append(_stage(crop, stage))
 	return meshes
+
+
+static func _stage(crop: String, stage: int, earth := true) -> ArrayMesh:
+	var kit := MeshKit.new()
+	_leaves = Foliage.new(stage + 1)
+	_big = 1.45 if stage == 3 else 1.3 if stage == 2 else 1.0
+	if earth:
+		_soil(kit)
+	var spots: Array[Vector2] = [Vector2(-0.23, -0.24), Vector2(-0.23, 0.24), Vector2(0.23, -0.24), Vector2(0.23, 0.24)]
+	if crop in ["watermelon", "kalabasa", "grapes"]:
+		spots = [Vector2.ZERO]  # it needs the whole tile
+	elif crop in ["sunflower", "orchid"]:
+		spots = [Vector2(-0.22, -0.16), Vector2(0.22, 0.16)]
+	for spot in spots:
+		var first := kit.size_now()
+		_plant(kit, crop, stage, Vector3(spot.x, 0.14, spot.y))
+		if stage > 1:
+			kit.swell(first, Vector3(spot.x, 0.14, spot.y), _big)
+	return kit.build() if _leaves._verts.is_empty() else _leaves.build(kit, 0.1, 0.17)
 
 
 ## Painted leaves around `at`: how wide and tall together they are, and where their middle is.

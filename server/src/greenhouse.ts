@@ -1,14 +1,14 @@
 import { catalog, type Game, GameError, type Params } from './game.ts';
 
 export type GreenhouseCatalog = {
-  /** The first step repairs it, the next ones make it bigger. pots: how many it has then. */
+  /** The Construction Company builds the first step, the next ones make it bigger. pots: how many it has then. */
   steps: { name: string; price: number; wood: number; pots: number }[];
   /** Only grow here. Neither weather nor bugs reach them. The price is for one pot. */
   plants: Record<string, { name: string; price: number; produce: string; yield: number; growSeconds: number }>;
 };
 
 export const GREENHOUSE_SCHEMA = `
-CREATE TABLE IF NOT EXISTS greenhouses ( -- only those that were repaired
+CREATE TABLE IF NOT EXISTS greenhouses ( -- only those that were built
   player_id INTEGER PRIMARY KEY REFERENCES players(id),
   step INTEGER NOT NULL
 ) STRICT;
@@ -32,7 +32,12 @@ export class Greenhouse {
     game.moreActions.cut_pots = (id) => this.cut(id);
   }
 
-  /** 0 while it still needs repair. */
+  /** The Construction Company built it. */
+  open(playerId: number) {
+    this.game.db.prepare('INSERT INTO greenhouses (player_id, step) VALUES (?, 1)').run(playerId);
+  }
+
+  /** 0 while there is none. */
   step(playerId: number) {
     return Number(this.game.db.prepare('SELECT step FROM greenhouses WHERE player_id = ?').get(playerId)?.step ?? 0);
   }
@@ -46,6 +51,7 @@ export class Greenhouse {
   private improve(playerId: number, p: Params) {
     const step = this.step(playerId) + 1;
     const next = catalog.greenhouse.steps[step - 1];
+    if (step === 1) throw new GameError(409, 'not_built');
     if (!next) throw new GameError(409, 'best_already');
     if (p.step !== step) throw new GameError(409, 'bad_request');
     this.game.takeItem(playerId, 'wood', next.wood);

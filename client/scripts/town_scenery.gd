@@ -19,6 +19,7 @@ const BUILDINGS := {
 	"vehicle": {"name": "Vehicle Shop", "rect": Rect2i(2, 23, 9, 4)},
 	"fishing": {"name": "Fishing Shop", "rect": Rect2i(41, 21, 6, 4)},
 	"fashion": {"name": "Clothing Shop", "rect": Rect2i(6, 36, 7, 4)},
+	"builder": {"name": "Construction", "rect": Rect2i(13, 36, 6, 4)},
 	"bazaar": {"name": "Players' Market", "rect": Rect2i(41, 36, 8, 4)},
 }
 const ROADS: Array[Rect2i] = [
@@ -27,7 +28,7 @@ const ROADS: Array[Rect2i] = [
 const PAVED: Array[Rect2i] = [
 	Rect2i(0, 6, 54, 2), Rect2i(0, 11, 54, 2), Rect2i(0, 17, 14, 3), Rect2i(17, 13, 20, 18),
 	Rect2i(13, 11, 1, 20), Rect2i(0, 27, 14, 4), Rect2i(40, 11, 1, 20), Rect2i(41, 17, 13, 2), Rect2i(41, 25, 6, 6),
-	Rect2i(47, 30, 7, 1), Rect2i(0, 34, 54, 1), Rect2i(3, 35, 2, 7), Rect2i(5, 40, 9, 2),
+	Rect2i(47, 30, 7, 1), Rect2i(0, 34, 54, 1), Rect2i(3, 35, 2, 7), Rect2i(5, 40, 15, 2),
 	Rect2i(38, 35, 2, 7), Rect2i(40, 40, 11, 2),
 ]
 ## Where the models of the Clothing Shop stand.
@@ -54,6 +55,9 @@ const FOR_SALE := Vector2i(4, 27)
 const KEEPER := Vector2i(33, 17)
 ## The craftsman, by the door of the Craft Shop.
 const CRAFTSMAN := Vector2i(43, 17)
+## The builder, by the door of the Construction Company, next to a barrow.
+const BUILDER := Vector2i(18, 40)
+const BARROW := Vector2i(13, 40)
 ## Who keeps an eye on the stalls of the Players' Market.
 const BAZAAR_KEEPER := Vector2i(49, 40)
 ## Puppies and kittens wait here for a home, next to who looks after them.
@@ -74,10 +78,10 @@ const TABLES: Array[Vector2i] = [Vector2i(1, 18), Vector2i(5, 18), Vector2i(8, 1
 const CARS := {Rect2i(1, 28, 3, 2): Color("#3f7fc4"), Rect2i(9, 28, 3, 2): Color("#d2552d")}
 const TREES: Array[Vector2i] = [
 	Vector2i(10, 3), Vector2i(42, 3), Vector2i(52, 3), Vector2i(0, 21), Vector2i(12, 21), Vector2i(17, 22), Vector2i(36, 22),
-	Vector2i(17, 28), Vector2i(36, 28), Vector2i(41, 29), Vector2i(1, 38), Vector2i(1, 43), Vector2i(16, 38), Vector2i(18, 41),
-	Vector2i(15, 36), Vector2i(33, 38), Vector2i(36, 38), Vector2i(51, 39), Vector2i(52, 42), Vector2i(52, 36),
+	Vector2i(17, 28), Vector2i(36, 28), Vector2i(41, 29), Vector2i(1, 38), Vector2i(1, 43),
+	Vector2i(33, 38), Vector2i(36, 38), Vector2i(51, 39), Vector2i(52, 42), Vector2i(52, 36),
 ]
-const BLOSSOMS: Array[Vector2i] = [Vector2i(20, 3), Vector2i(33, 3), Vector2i(0, 4), Vector2i(14, 43), Vector2i(35, 41)]
+const BLOSSOMS: Array[Vector2i] = [Vector2i(20, 3), Vector2i(33, 3), Vector2i(0, 4), Vector2i(35, 41)]
 const PLASTER := Color("#f4eee2", MeshKit.PLASTERED)
 const BLUE_ROOF := Color("#4a6d9c")
 
@@ -87,7 +91,7 @@ static func solid() -> Array:
 	var rects: Array = [FOUNTAIN, PET_PEN, STAGE] + BEDS + BENCHES + STALLS + CARS.keys()
 	for id: String in BUILDINGS:
 		rects.append(BUILDINGS[id]["rect"])
-	for tile in TABLES + MODELS + [VET, VET_TABLE, POSTMAN, CART, MAYOR, PODIUM, TELLER, PIGGY, DOCTOR, SCALE, MECHANIC, FOR_SALE, KEEPER, CRAFTSMAN, PET_KEEPER, BAZAAR_KEEPER, HOST]:
+	for tile in TABLES + MODELS + [VET, VET_TABLE, POSTMAN, CART, MAYOR, PODIUM, TELLER, PIGGY, DOCTOR, SCALE, MECHANIC, FOR_SALE, KEEPER, CRAFTSMAN, PET_KEEPER, BAZAAR_KEEPER, BUILDER, BARROW, HOST]:
 		rects.append(Rect2i(tile, Vector2i.ONE))
 	# The dock leads over the water, so the lake is cut around it.
 	rects.append(Rect2i(LAKE.position, Vector2i(LAKE.size.x, DOCK.position.y - LAKE.position.y)))
@@ -185,6 +189,39 @@ func _streets() -> void:
 	for x: float in [15.5, 38.5]:
 		for i in 4:
 			kit.tile(Vector3(x, 0.036, 17.4 + i * 0.62), Vector2(1.4, 0.17), Color.WHITE)
+	add_child(kit.node())
+
+
+## In front of the Construction Company: a barrow with sand, and a small crane that lifts beams over the roof.
+func _building_site() -> void:
+	var kit := MeshKit.new()
+	var yellow := Color("#f2b632")
+	var at := Vector3(BARROW.x + 0.5, 0, BARROW.y + 0.5)
+	kit.ring(at + Vector3(-0.34, 0.17, 0), 0.14, 0.05, Color("#2b2b30"), Vector3(PI / 2.0, 0, 0), 16)
+	kit.prism(at + Vector3(0.05, 0.36, 0), Vector3(0.78, 0.36, 0.54), Color("#c4402c"), Vector3(0, 0, PI))
+	kit.ball(at + Vector3(0.05, 0.53, 0), Vector3(0.62, 0.3, 0.44), Color("#e2c07c"), 12)
+	for side: float in [-1.0, 1.0]:
+		kit.pipe(at + Vector3(-0.34, 0.17, side * 0.1), at + Vector3(0.68, 0.44, side * 0.24), 0.025, WOOD.lightened(0.2))
+		kit.pipe(at + Vector3(0.28, 0.32, side * 0.2), at + Vector3(0.34, 0.0, side * 0.22), 0.025, IRON)
+	# The crane behind the shop.
+	var foot := Vector3(BUILDINGS["builder"]["rect"].end.x - 0.9, 0, BUILDINGS["builder"]["rect"].position.y + 0.5)
+	kit.box(foot + Vector3(0, 0.15, 0), Vector3(0.9, 0.3, 0.9), STONE)
+	for x: float in [-0.2, 0.2]:
+		for z: float in [-0.2, 0.2]:
+			kit.box(foot + Vector3(x, 2.9, z), Vector3(0.07, 5.4, 0.07), yellow)
+	for i in 9:
+		for side: float in [-1.0, 1.0]:
+			kit.box(foot + Vector3(0, 0.6 + i * 0.6, 0.2 * side), Vector3(0.62, 0.045, 0.045), yellow.darkened(0.1), Vector3(0, 0, 0.9 if i % 2 else -0.9))
+	kit.box(foot + Vector3(-0.1, 5.45, 0.32), Vector3(0.6, 0.6, 0.5), Color("#c4402c"))
+	kit.box(foot + Vector3(-0.1, 5.5, 0.58), Vector3(0.44, 0.34, 0.03), Color("#9fd3e6"))
+	for y: float in [5.75, 6.1]:
+		kit.box(foot + Vector3(-1.1, y, 0), Vector3(4.4, 0.07, 0.07), yellow)
+	for i in 11:
+		kit.box(foot + Vector3(-3.1 + i * 0.4, 5.92, 0), Vector3(0.5, 0.04, 0.05), yellow.darkened(0.1), Vector3(0, 0, 0.75 if i % 2 else -0.75))
+	kit.box(foot + Vector3(0.95, 5.8, 0), Vector3(0.5, 0.55, 0.5), STONE.darkened(0.15))
+	kit.pipe(foot + Vector3(-2.6, 5.75, 0), foot + Vector3(-2.6, 5.05, 0), 0.02, IRON)
+	for i in 3:
+		kit.box(foot + Vector3(-2.6, 4.95 - i * 0.02, -0.14 + i * 0.14), Vector3(1.3, 0.11, 0.12), WOOD.lightened(0.12 * i))
 	add_child(kit.node())
 
 
@@ -321,6 +358,17 @@ func _goods(kit: MeshKit, id: String, left: Vector3, right: Vector3) -> void:
 				var can := right + Vector3(-0.24 + i * 0.24, 0.12, 0.1 * (i % 2))
 				kit.tube(can, 0.1, 0.1, 0.22, Color("#c9ccd1"))
 				kit.tube(can + Vector3(0, 0.115, 0), 0.085, 0.085, 0.02, [Color("#e2574c"), Color("#3f8fd2"), Color("#ffc84a")][i])
+		"builder":
+			# Bricks in a neat pile, and planks with a cone.
+			for row in 4:
+				for i in 3:
+					kit.box(left + Vector3(-0.2 + i * 0.21 + 0.05 * (row % 2), 0.07 + row * 0.13, 0), Vector3(0.19, 0.115, 0.36), Color("#b5573c", MeshKit.STONY).darkened(0.07 * ((i + row) % 3)))
+			for i in 4:
+				kit.box(right + Vector3(0, 0.05 + (i / 2) * 0.1, -0.12 + 0.2 * (i % 2)), Vector3(0.7, 0.08, 0.17), Color("#d9ab6b", MeshKit.WOODEN).darkened(0.06 * i))
+			var cone := right + Vector3(0.05, 0.2, 0.02)
+			kit.box(cone + Vector3(0, 0.02, 0), Vector3(0.3, 0.04, 0.3), Color("#e8642c"))
+			kit.tube(cone + Vector3(0, 0.22, 0), 0.12, 0.02, 0.38, Color("#e8642c"), Vector3.ZERO, 14)
+			kit.tube(cone + Vector3(0, 0.2, 0), 0.1, 0.07, 0.09, Color.WHITE, Vector3.ZERO, 14)
 		"store":
 			_barrel(kit, left)
 			for i in 6:
@@ -416,6 +464,8 @@ func _shops() -> void:
 	add_child(_shop("restaurant", ROOF, Color("#e9cfa2"), red).node())
 	add_child(_shop("craft", SLATE, Color("#c99a63"), Color("#c9822e")).node())
 	add_child(_shop("home", ROOF, Color("#ddb67c"), green).node())
+	add_child(_shop("builder", ROOF, Color("#e8d3a8"), Color("#f0a92e")).node())
+	_building_site()
 	add_child(_shop("vehicle", BLUE_ROOF, Color("#eadfc9"), red).node())
 	var bicycle := VehicleModels.build("bicycle", Color("#2f6fc0"))
 	bicycle.position = Vector3(FOR_SALE.x + 0.5, 0, FOR_SALE.y + 0.5)

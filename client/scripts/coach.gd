@@ -61,9 +61,13 @@ func look() -> void:
 	if guide == null:
 		return
 	var step: String = guide["id"]
+	if hud.planning:
+		if step == "coop":
+			_at(hud._plan_layer.find_child("PlanNext", true, false))
+		return
 	if hud.is_modal_open():
 		_in_panel(step)
-	elif not game.avatar.is_walking() and hud.joystick.value == Vector2.ZERO:
+	elif not game.avatar.is_walking() and game.steering == Vector2.ZERO:
 		_in_world(step, int(guide["amount"]))
 
 
@@ -71,9 +75,16 @@ func look() -> void:
 
 func _in_panel(step: String) -> void:
 	var wanted: Array = {
-		"sell": ["sell_all_", "Tab_crops"], "greet": ["Say_"], "chicken": ["buy_chicken", "sell_all_", "Tab_animals"], "feed": ["Feed"],
+		"sell": ["sell_all_", "Tab_crops"], "greet": ["Say_"], "coop": ["PlaceIt", "BuyBuilding", "Pick_chicken", "Group_chicken", "Place_chicken"], "chicken": ["buy_chicken", "sell_all_", "Tab_animals"], "feed": ["Feed"],
 		"egg": ["Collect"], "craft": ["Make_1_"], "snack": ["eat_out_"], "tree": ["buy_1_calamansi_sapling", "sell_all_", "Tab_trees"], "build": ["Decorate"],
 	}.get(step, [])
+	if step == "coop":
+		if game.hud._modal.find_child("Group_chicken", true, false) == null:
+			wanted = ["Place_chicken"] if _waits() else ["sell_all_", "Tab_crops"]
+		elif game.hud._picked_building != "chicken":
+			wanted = ["Pick_chicken", "Group_chicken"]
+		else:
+			wanted = ["PlaceIt", "BuyBuilding"]
 	if step in ["plant", "harvest"] and _seeds().is_empty():
 		wanted = ["buy_5_tomato_seed", "buy_1_tomato_seed"]
 	if step == "feed" and game.hud.owned("feed") == 0:
@@ -82,7 +93,7 @@ func _in_panel(step: String) -> void:
 		wanted = ["buy_5_bait", "buy_1_bait"]
 	if step == "name":
 		var edit: LineEdit = _find("PetName")
-		wanted = ["PetName"] if edit and edit.text.strip_edges().is_empty() else ["Rename"]
+		wanted = ["PetName"] if edit and edit.text.strip_edges().is_empty() else ["Rename", "SayHello"]
 	if step == "tree" and game.hud.owned("calamansi_sapling") > 0:
 		wanted = []
 	for prefix: String in wanted:
@@ -91,7 +102,7 @@ func _in_panel(step: String) -> void:
 			_at(button)
 			return
 	# Done here. Panels that the player opened for something else are left alone.
-	for sign: String in ["Tab_crops", "PetName", "Feed", "TakeCrafts", "Decorate", "eat_out_", "buy_1_bait", "FriendCode", "Say_"]:
+	for sign: String in ["Group_chicken", "Orders", "Tab_crops", "PetName", "Feed", "TakeCrafts", "Decorate", "eat_out_", "buy_1_bait", "FriendCode", "Say_"]:
 		if _button(sign, false):
 			_at(_button("Close"))
 			return
@@ -135,6 +146,10 @@ func _in_world(step: String, done: int) -> void:
 	if step == "friend":
 		_on("Social")
 		return
+	if step == "coop" and not _waits() and game.place == game.town and int(game.state["coins"]) >= _coop_price():
+		var shop: Rect2i = TownScenery.BUILDINGS["builder"]["rect"]
+		_on_way(Vector3(shop.get_center().x + 0.5, 1.2, shop.end.y), game.town.door("builder"))
+		return
 	if game.place != game.farm:
 		_on("Farm" if game.place == game.town else "Town")
 		return
@@ -152,9 +167,18 @@ func _in_world(step: String, done: int) -> void:
 			for critter: Critter in game.herd.get_children():
 				if critter.kind == "llama":
 					_on_ground(critter.position + Vector3(0, 0.6, 0))
-					break
+					return
+			_harvest(99)
+			hud.guide_note = "Level %d of %d. Harvest crops, and a llama will move in." % [int(game.state["level"]["level"]), int(game.catalog["animals"]["llama"]["level"])]
 		"town":
 			_on("Town")
+		"coop":
+			if _waits():
+				_on("Build")
+			elif int(game.state["coins"]) >= _coop_price():
+				_on("Town")
+			else:
+				_earn(0)
 		"chicken":
 			_earn(int(game.catalog["animals"]["chicken"]["buyPrice"]))
 		"feed", "egg":
@@ -162,8 +186,8 @@ func _in_world(step: String, done: int) -> void:
 			if hens["hungry"] > 0 and hud.owned("feed") == 0:
 				_on("Shop")
 			elif hens["hungry"] > 0 or hens["ready"] > 0:
-				var pen: Rect2i = Scenery.PENS["chicken"]
-				_on_way(Vector3(pen.position.x + pen.size.x / 2.0, 0.3, pen.position.y + pen.size.y / 2.0), Scenery.gate("chicken"))
+				var pen: Rect2i = game.farm.places["chicken"]
+				_on_way(Vector3(pen.position.x + pen.size.x / 2.0, 0.3, pen.position.y + pen.size.y / 2.0), game.farm.front("chicken"))
 			else:
 				_wait("Ready in %s", minf(hens["next_grown"], minf(hens["next_ready"], hens["next_well"])))
 		"craft":
@@ -187,6 +211,15 @@ func _in_world(step: String, done: int) -> void:
 					_on("Build_path")
 				else:
 					_on_tile(_free_tile(hud.build_tool))
+
+
+## The coop is bought and has no place yet.
+func _waits() -> bool:
+	return "chicken" in game.farm.waiting
+
+
+func _coop_price() -> int:
+	return int(game.catalog["buildings"]["chicken"]["price"])
 
 
 func _can_make(item: String) -> bool:
@@ -214,7 +247,7 @@ func _plant() -> void:
 ## Picks what is ripe, and plants until enough is growing.
 func _harvest(more: int) -> void:
 	var now := game.now_ms()
-	if game.farm.nearest_ripe(game.avatar.position, now).x >= 0:
+	if game.farm.nearest_ripe(game.avatar.position, now) != Place.NONE:
 		_on("Harvest")
 	elif game.farm.plantings.size() < more and not (_seeds().is_empty() and not game.farm.plantings.is_empty()):
 		_plant()
@@ -272,7 +305,7 @@ func _free_tile(build := "") -> Vector2i:
 	for x in range(here.x - 6, here.x + 7):
 		for y in range(here.y - 4, here.y + 5):
 			var tile := Vector2i(x, y)
-			if game.farm.is_field(tile) and game.farm.planting_at(tile).is_empty():
+			if (game.farm.is_field(tile) if build.is_empty() else game.farm.is_land(tile)) and game.farm.planting_at(tile).is_empty():
 				tiles.append(tile)
 	tiles.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.distance_squared_to(here) < b.distance_squared_to(here))
 	for tile in tiles:
@@ -301,8 +334,8 @@ func _is_seen(at: Vector2) -> bool:
 
 
 func _on_tile(tile: Vector2i) -> void:
-	if tile.x >= 0:
-		_on_ground(game.farm.center(tile))
+	if tile != Place.NONE:
+		_on_way(game.farm.center(tile), tile)
 
 
 func _on_ground(at: Vector3) -> void:

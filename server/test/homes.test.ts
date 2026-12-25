@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { catalog, Game } from '../src/game.ts';
+import { oldFarms } from './helpers.ts';
 
 const code = (c: string) => ({ code: c });
 const { tiers } = catalog.house;
 
 function setup() {
   const clock = { t: 1_800_000_000_000 };
-  const game = new Game(':memory:', () => clock.t);
+  const game = oldFarms(new Game(':memory:', () => clock.t));
   const token = '1'.padStart(64, '0');
   game.register(token, { name: 'Tala', avatar: {} });
   const id = game.authenticate(token);

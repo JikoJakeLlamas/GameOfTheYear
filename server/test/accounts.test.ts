@@ -11,6 +11,7 @@ import { Accounts } from '../src/accounts.ts';
 import { Admin } from '../src/admin.ts';
 import { createFacebook } from '../src/facebook.ts';
 import { Game, hash } from '../src/game.ts';
+import { oldFarms } from './helpers.ts';
 import { createApp } from '../src/http.ts';
 
 const PROFILE = { name: 'Tala', avatar: { skin: '#d9a37a', hair: '#2b1d17', shirt: '#e2574c' } };
@@ -30,7 +31,7 @@ async function listen(server: Server) {
 function setup() {
   const clock = { t: 1_800_000_000_000 };
   const inbox: { email: string; code: string }[] = [];
-  const game = new Game(':memory:', () => clock.t);
+  const game = oldFarms(new Game(':memory:', () => clock.t));
   const mailer = { live: true, sendCode: async (email: string, c: string) => void inbox.push({ email, code: c }) };
   const accounts = new Accounts(game, mailer, null);
   const login = async (token: string, email = EMAIL, extra = {}) => {
@@ -172,7 +173,7 @@ test('logins from before accounts existed keep working, and stay signed out afte
     // Rebuild how version 0 stored a login.
     const db = new DatabaseSync(file);
     db.prepare('UPDATE players SET token_hash = ?').run(hash(PHONE));
-    db.exec('DROP TABLE sessions; ALTER TABLE furniture DROP COLUMN storey; ALTER TABLE players DROP COLUMN suspended_reason; ALTER TABLE players DROP COLUMN visits_open; ALTER TABLE players DROP COLUMN energy; ALTER TABLE players DROP COLUMN energy_at; ALTER TABLE players DROP COLUMN land; ALTER TABLE players DROP COLUMN wardrobe; ALTER TABLE plantings DROP COLUMN fertilized; ALTER TABLE plantings DROP COLUMN watered; ALTER TABLE plantings DROP COLUMN pest; ALTER TABLE plantings DROP COLUMN pest_at; ALTER TABLE animals DROP COLUMN fur; ALTER TABLE animals DROP COLUMN rest_until; PRAGMA user_version = 0');
+    db.exec('DROP TABLE sessions; DROP TABLE buildings; ALTER TABLE furniture DROP COLUMN storey; ALTER TABLE players DROP COLUMN suspended_reason; ALTER TABLE players DROP COLUMN visits_open; ALTER TABLE players DROP COLUMN energy; ALTER TABLE players DROP COLUMN energy_at; ALTER TABLE players DROP COLUMN land; ALTER TABLE players DROP COLUMN wardrobe; ALTER TABLE plantings DROP COLUMN fertilized; ALTER TABLE plantings DROP COLUMN watered; ALTER TABLE plantings DROP COLUMN pest; ALTER TABLE plantings DROP COLUMN pest_at; ALTER TABLE animals DROP COLUMN fur; ALTER TABLE animals DROP COLUMN rest_until; ' + ['points', 'settled'].map((c) => `ALTER TABLE players DROP COLUMN ${c};`).join('') + ' PRAGMA user_version = 0');
     db.close();
     game = new Game(file, () => 2000);
     game.authenticate(PHONE);

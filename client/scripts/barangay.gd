@@ -7,6 +7,7 @@ const CAPTAIN_LOOK := {"body": "man", "skin": "#b57a50", "hair": "#8d8d96", "sty
 
 var beds: Array[Rect2i] = []
 var plots := {}  # tile -> what grows there
+var _goods := {}  # crop -> what it gives
 var bed_crops: Array = []  # what each bed grows this week
 var total := 0
 var _goals: Array
@@ -28,6 +29,8 @@ func build(catalog: Dictionary) -> void:
 	_scenery.build(beds)
 	add_child(_scenery)
 	_crops.build(catalog["barangay"]["crops"])
+	for crop: String in catalog["crops"]:
+		_goods[crop] = catalog["crops"][crop]["produce"]
 	add_child(_crops)
 	var soil := MultiMeshInstance3D.new()
 	soil.multimesh = MultiMesh.new()
@@ -76,10 +79,14 @@ func show_field(field: Dictionary, now_ms: float) -> void:
 
 
 ## One tile changed, because somebody worked there. Whoever is here sees the water.
-func change(news: Dictionary, now_ms: float) -> void:
+## farmer: who did it, when that is the player.
+func change(news: Dictionary, now_ms: float, farmer: Node3D = null) -> void:
 	var tile := Vector2i(int(news["x"]), int(news["y"]))
 	var plot: Variant = news["plot"]
+	var before: Dictionary = plots.get(tile, {})
 	if plot == null:
+		if not before.is_empty():
+			FieldFx.harvest(self, center(tile), _crops.ripe_mesh(before["crop"]), _goods[before["crop"]], 3, farmer)
 		plots.erase(tile)
 	else:
 		if plot["watered"] and plots.has(tile) and not plots[tile]["watered"]:
@@ -89,6 +96,9 @@ func change(news: Dictionary, now_ms: float) -> void:
 		plots[tile] = plot
 	_set_total(int(news["total"]))
 	refresh(now_ms)
+	if plot != null and before.is_empty():
+		FieldFx.plant(self, center(tile), farmer.position if farmer else center(tile))
+		_crops.pop(tile)
 
 
 func _set_total(vegetables: int) -> void:
@@ -133,7 +143,7 @@ func next_job(from: Vector3, now_ms: float) -> Vector2i:
 	for job: String in ["harvest", "plant", "water"]:
 		if not found[job].is_empty():
 			return _nearest(from, found[job])
-	return Vector2i(-1, -1)
+	return Place.NONE
 
 
 ## True for a tap on the hall, the board, the crates or the captain.

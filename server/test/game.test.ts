@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { catalog, dealsOf, Game } from '../src/game.ts';
 import { createApp } from '../src/http.ts';
+import { oldFarms } from './helpers.ts';
 
 const TOKEN = 'a'.repeat(64);
 const PROFILE = { name: 'Llama Fan', avatar: { skin: '#d9a37a', hair: '#2b1d17', shirt: '#e2574c' } };
@@ -17,7 +18,7 @@ const code = (c: string) => ({ code: c });
 
 function setup() {
   const clock = { t: 1_000_000 };
-  const game = new Game(':memory:', () => clock.t);
+  const game = oldFarms(new Game(':memory:', () => clock.t));
   game.weather.fixed = 'sunny';
   game.register(TOKEN, PROFILE);
   const id = game.authenticate(TOKEN);
@@ -58,8 +59,9 @@ test('invalid trades change nothing', () => {
 
 test('planting respects the plot, buildings and occupied tiles', () => {
   const { act } = setup();
-  for (const [x, y] of [[-1, 0], [20, 5], [2, 1], [13, 1], [1.5, 2]])
+  for (const [x, y] of [[-9, 0], [23, 8], [2, 1], [13, 1], [1.5, 2]])
     assert.throws(() => act('plant', { x, y, crop: 'tomato' }), code('bad_tile'));
+  for (const [x, y] of [[-1, 0], [20, 5], [0, 20]]) assert.throws(() => act('plant', { x, y, crop: 'tomato' }), code('not_field'));
   act('plant', { x: 0, y: 0, crop: 'tomato' });
   assert.throws(() => act('plant', { x: 0, y: 0, crop: 'tomato' }), code('tile_occupied'));
 });
@@ -81,12 +83,12 @@ test('players have separate farms', () => {
 test('balance and crops survive a server restart', () => {
   const dir = mkdtempSync(join(tmpdir(), 'llama-'));
   try {
-    let game = new Game(join(dir, 't.db'), () => 1);
+    let game = oldFarms(new Game(join(dir, 't.db'), () => 1));
     game.register(TOKEN, PROFILE);
     game.act(game.authenticate(TOKEN), 'plant', { x: 8, y: 8, crop: 'tomato', requestId: rid() });
     game.act(game.authenticate(TOKEN), 'buy', { item: 'tomato_seed', qty: 1, requestId: rid() });
     game.close();
-    game = new Game(join(dir, 't.db'), () => 1 + FIVE_MIN);
+    game = oldFarms(new Game(join(dir, 't.db'), () => 1 + FIVE_MIN));
     const state = game.act(game.authenticate(TOKEN), 'harvest', { x: 8, y: 8, requestId: rid() }).state;
     assert.equal(state.coins, 18);
     assert.equal(state.inventory.tomato, 2);
@@ -365,7 +367,7 @@ test('more land gives room to the south, one step at a time', () => {
   const { act, game, id } = setup();
   const beyond = { x: 5, y: catalog.land[0].rows };
   assert.equal(game.state(id).land, 1);
-  assert.throws(() => act('plant', { ...beyond, crop: 'tomato' }), code('bad_tile'));
+  assert.throws(() => act('plant', { ...beyond, crop: 'tomato' }), code('not_field'));
   assert.throws(() => act('expand_land', { land: 2 }), code('not_enough_coins'));
   game.db.prepare('UPDATE players SET coins = ?').run(catalog.land.reduce((sum, l) => sum + l.price, 0));
   for (const land of [1, 3, '2', null]) assert.throws(() => act('expand_land', { land }), code('bad_request'));
@@ -375,8 +377,8 @@ test('more land gives room to the south, one step at a time', () => {
   assert.equal(again.state.land, 2);
   assert.throws(() => act('expand_land', { land: 2 }), code('bad_request'));
   act('plant', { ...beyond, crop: 'tomato' });
-  assert.throws(() => act('plant', { x: 5, y: catalog.land[1].rows, crop: 'tomato' }), code('bad_tile'));
-  assert.throws(() => act('plant', { x: catalog.farm.size, y: 21, crop: 'tomato' }), code('bad_tile'));
+  assert.throws(() => act('plant', { x: 5, y: catalog.land[1].rows, crop: 'tomato' }), code('not_field'));
+  assert.throws(() => act('plant', { x: catalog.farm.size, y: 21, crop: 'tomato' }), code('not_field'));
   for (let land = 3; land <= catalog.land.length; land++) act('expand_land', { land });
   assert.equal(game.state(id).coins, 0);
   assert.throws(() => act('expand_land', { land: catalog.land.length + 1 }), code('no_more_land'));
@@ -516,14 +518,14 @@ test('players from before the llama gift get exactly one at start-up', () => {
   const dir = mkdtempSync(join(tmpdir(), 'llama-'));
   try {
     const file = join(dir, 't.db');
-    let game = new Game(file, () => 1);
+    let game = oldFarms(new Game(file, () => 1));
     game.register(TOKEN, PROFILE);
     game.close();
     const db = new DatabaseSync(file);
     db.exec('DELETE FROM animals');
     db.close();
     for (let i = 0; i < 2; i++) {
-      game = new Game(file, () => 5000 + i);
+      game = oldFarms(new Game(file, () => 5000 + i));
       const { animals } = game.state(game.authenticate(TOKEN));
       assert.deepEqual(animals.map((a) => [a.kind, a.bornAt]), [['llama', 5000]]);
       game.close();

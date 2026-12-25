@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { catalog, Game } from '../src/game.ts';
+import { oldFarms } from './helpers.ts';
 
 const avatar = { skin: '#d9a37a', hair: '#2b1d17', shirt: '#e2574c' };
 const code = (c: string) => ({ code: c });
@@ -8,7 +9,7 @@ const { kinds, colors, paintPrice } = catalog.vehicles;
 const [red, blue] = colors as [string, string];
 
 function setup() {
-  const game = new Game(':memory:');
+  const game = oldFarms(new Game(':memory:'));
   const token = '1'.padStart(64, '0');
   game.register(token, { name: 'Tala', avatar });
   const id = game.authenticate(token);

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { WebSocket } from 'ws';
 import { catalog, Game } from '../src/game.ts';
 import { createApp } from '../src/http.ts';
+import { oldFarms } from './helpers.ts';
 
 const avatar = { skin: '#d9a37a', hair: '#2b1d17', shirt: '#e2574c' };
 const code = (c: string) => ({ code: c });
@@ -14,7 +15,7 @@ const tiles = beds.flatMap((b) => Array.from({ length: b.w * b.h }, (_, i) => ({
 
 function setup() {
   const clock = { t: Date.UTC(2027, 2, 2, 2) }; // a Tuesday morning
-  const game = new Game(':memory:', () => clock.t);
+  const game = oldFarms(new Game(':memory:', () => clock.t));
   game.weather.fixed = 'sunny';
   game.festivals.fixed = null;
   let n = 0;
@@ -122,7 +123,7 @@ test('beds do not overlap and grow known things', () => {
 });
 
 test('those who are there see each other work, apart from those in town', async () => {
-  const game = new Game(':memory:');
+  const game = oldFarms(new Game(':memory:'));
   const app = createApp(game, {});
   app.listen(0, '127.0.0.1');
   await once(app, 'listening');

@@ -153,7 +153,7 @@
     "birdbath": { "name": "Birdbath" }
   },
   "animals": {
-    "llama": { "name": "Llama", "plural": "Llamas", "gift": true, "max": 1, "growSeconds": 259200, "feed": 2, "produce": "wool", "produceSeconds": 14400 },
+    "llama": { "name": "Llama", "plural": "Llamas", "gift": true, "level": 5, "max": 1, "growSeconds": 259200, "feed": 2, "produce": "wool", "produceSeconds": 14400 },
     "chicken": { "name": "Chicken", "plural": "Chickens", "buyPrice": 40, "max": 8, "perBarn": 2, "growSeconds": 600, "feed": 1, "produce": "egg", "produceSeconds": 600 },
     "cow": { "name": "Cow", "plural": "Cows", "buyPrice": 200, "max": 4, "perBarn": 1, "growSeconds": 1800, "feed": 3, "produce": "milk", "produceSeconds": 1800 },
     "duck": { "name": "Duck", "plural": "Ducks", "buyPrice": 90, "max": 6, "perBarn": 1, "growSeconds": 1200, "feed": 2, "produce": "duck_egg", "produceSeconds": 1200 },
@@ -288,10 +288,38 @@
       }
     }
   },
-  "farm": {
-    "size": 20,
-    "house": { "x": 2, "y": 1, "w": 5, "h": 4 },
-    "market": { "x": 13, "y": 1, "w": 4, "h": 2 }
+  "farm": { "size": 20, "yard": { "x": -8, "y": -6, "w": 69, "h": 31 }, "gate": { "x": 8, "y": 21, "w": 8, "h": 5 } },
+  "levels": {
+    "step": 10, "most": 50,
+    "points": { "plant": 1, "harvest": 3, "pick": 3, "plant_tree": 5, "feed": 2, "collect": 3, "buy_animal": 5, "breed": 5, "craft": 3, "reel": 3, "gather": 2, "tend": 1, "help": 1, "deliver": 6, "buy_building": 10, "fill_pots": 2, "cut_pots": 4, "improve": 15, "grow_house": 20, "grow_greenhouse": 15 }
+  },
+  "buildings": {
+    "house": { "name": "House", "w": 5, "h": 4, "front": "south", "start": { "x": 7, "y": 2 }, "old": { "x": 2, "y": 1 } },
+    "field": { "name": "Field", "w": 12, "h": 8, "start": { "x": 4, "y": 10 } },
+    "market": { "name": "Market stall", "w": 4, "h": 2, "front": "south", "start": { "x": 3, "y": 22 }, "old": { "x": 13, "y": 1 } },
+    "mailbox": { "name": "Mailbox", "w": 1, "h": 1, "front": "south", "start": { "x": 1, "y": 23 }, "old": { "x": -1, "y": 4 } },
+    "orders": { "name": "Order board", "w": 2, "h": 1, "front": "south", "start": { "x": -2, "y": 23 }, "old": { "x": -3, "y": 4 } },
+    "chicken": { "name": "Chicken coop", "w": 8, "h": 5, "front": "west", "price": 30, "text": "Home for up to 8 chickens", "old": { "x": 23, "y": 7 } },
+    "cow": { "name": "Cow barn", "w": 10, "h": 7, "front": "west", "price": 120, "text": "Home for up to 4 cows", "old": { "x": 23, "y": 13 } },
+    "duck": { "name": "Duck pond", "w": 8, "h": 7, "front": "west", "price": 60, "text": "Home for up to 6 ducks", "old": { "x": 41, "y": -3 } },
+    "goat": { "name": "Goat shed", "w": 8, "h": 7, "front": "west", "price": 160, "text": "Home for up to 4 goats", "old": { "x": 41, "y": 5 } },
+    "pig": { "name": "Pig sty", "w": 8, "h": 7, "front": "west", "price": 220, "text": "Home for up to 4 pigs", "old": { "x": 41, "y": 13 } },
+    "sheep": { "name": "Sheep fold", "w": 9, "h": 7, "front": "west", "price": 140, "text": "Home for up to 4 sheep", "old": { "x": 52, "y": -3 } },
+    "bunny": { "name": "Rabbit garden", "w": 9, "h": 7, "front": "west", "price": 180, "text": "Home for up to 5 rabbits", "old": { "x": 52, "y": 5 } },
+    "horse": { "name": "Horse stable", "w": 9, "h": 7, "front": "west", "price": 500, "text": "Home for up to 3 horses", "old": { "x": 52, "y": 13 } },
+    "barn": { "name": "Red barn", "w": 8, "h": 7, "front": "south", "price": 300, "wood": 10, "text": "Room for one more animal in every home, and two more chickens", "old": { "x": 21, "y": -1 } },
+    "greenhouse": { "name": "Greenhouse", "w": 5, "h": 6, "front": "south", "price": 800, "wood": 20, "text": "Grows flowers and grapes in any weather", "old": { "x": 32, "y": 0 } },
+    "shed": { "name": "Tool shed", "w": 5, "h": 4, "front": "south", "price": 120, "wood": 4, "text": "Crates, sacks and firewood under a roof", "old": { "x": -8, "y": 0 } },
+    "well": { "name": "Stone well", "w": 2, "h": 2, "front": "south", "price": 150, "text": "With a bucket on a rope", "old": { "x": -5, "y": 5 } },
+    "windmill": { "name": "Windmill", "w": 3, "h": 3, "price": 900, "wood": 10, "text": "Turns faster when the wind blows", "old": { "x": -7, "y": -6 } },
+    "pond": { "name": "Fish pond", "w": 6, "h": 6, "price": 400, "text": "Water lilies, a small pier and two ducks", "old": { "x": -8, "y": 13 } },
+    "gazebo": { "name": "Gazebo", "w": 3, "h": 3, "front": "south", "price": 500, "wood": 10, "text": "A round roof for a rest in the shade", "old": { "x": -8, "y": 8 } },
+    "pergola": { "name": "Pergola", "w": 4, "h": 3, "front": "south", "price": 350, "wood": 8, "text": "A bench under purple flowers", "old": { "x": 33, "y": 8 } },
+    "hives": { "name": "Beehives", "w": 4, "h": 1, "price": 250, "wood": 4, "text": "Three hives in a row", "old": { "x": -8, "y": 20 } },
+    "trophies": { "name": "Trophy stand", "w": 2, "h": 1, "front": "south", "price": 60, "wood": 2, "text": "Shows the cups that you win", "old": { "x": -2, "y": 1 } },
+    "sunflowers": { "name": "Sunflower bed", "w": 3, "h": 2, "price": 80, "text": "Tall and yellow", "old": { "x": 34, "y": 12 } },
+    "lavender": { "name": "Lavender bed", "w": 3, "h": 2, "price": 80, "text": "Soft and purple", "old": { "x": 34, "y": 15 } },
+    "tulips": { "name": "Tulip bed", "w": 3, "h": 2, "price": 80, "text": "Red, white, pink and yellow", "old": { "x": 34, "y": 18 } }
   },
   "decor": {
     "path": { "price": 2, "solid": false },
@@ -338,7 +366,7 @@
   },
   "greenhouse": {
     "steps": [
-      { "name": "Repaired greenhouse", "price": 800, "wood": 20, "pots": 6 },
+      { "name": "Greenhouse", "price": 800, "wood": 20, "pots": 6 },
       { "name": "Big greenhouse", "price": 3000, "wood": 40, "pots": 12 },
       { "name": "Garden palace", "price": 8000, "wood": 60, "pots": 18 }
     ],
@@ -351,7 +379,7 @@
   },
   "ranch": {
     "barn": [
-      { "name": "Old barn", "price": 0, "wood": 0, "more": 0 },
+      { "name": "Red barn", "price": 300, "wood": 10, "more": 0 },
       { "name": "Big barn", "price": 1500, "wood": 30, "more": 1 },
       { "name": "Grand barn", "price": 6000, "wood": 60, "more": 2 }
     ],
@@ -405,9 +433,9 @@
       { "id": "plant", "text": "Plant 3 crops", "tip": "Pick a seed at the bottom, then tap your field.", "event": "plant", "qty": 3, "reward": { "coins": 5 } },
       { "id": "harvest", "text": "Harvest 6 crops", "tip": "Tomatoes take 5 minutes. Then press Harvest.", "event": "harvest", "qty": 6, "reward": { "items": { "tomato_seed": 5 } } },
       { "id": "sell", "text": "Sell 6 crops", "tip": "Press Shop to visit the market.", "event": "sell", "qty": 6, "reward": { "coins": 10 } },
-      { "id": "name", "text": "Name your llama", "tip": "Tap the llama that follows you.", "event": "rename", "qty": 1, "reward": { "items": { "feed": 5 } } },
       { "id": "town", "text": "Visit the town", "tip": "Press Town, or walk out of the gate.", "event": "visit", "qty": 1, "reward": { "coins": 10 } },
       { "id": "greet", "text": "Say something in town", "tip": "Press Greet while you are in town.", "event": "greet", "qty": 1, "reward": { "coins": 10 } },
+      { "id": "coop", "text": "Build a chicken coop", "tip": "Buy it at the Construction Company in town.", "event": "place_building", "of": "chicken", "qty": 1, "reward": { "coins": 20 } },
       { "id": "chicken", "text": "Get a chicken", "tip": "Buy a baby at the market, under Animals.", "event": "own", "of": "chicken", "qty": 1, "reward": { "items": { "feed": 10 } } },
       { "id": "feed", "text": "Feed a chicken", "tip": "It grows up in 10 minutes. Then tap its pen.", "event": "feed", "of": "chicken", "qty": 1, "reward": { "coins": 10 } },
       { "id": "egg", "text": "Collect an egg", "tip": "Tap the chicken pen 10 minutes after feeding.", "event": "collect", "of": "egg", "qty": 1, "reward": { "coins": 20 } },
@@ -416,7 +444,8 @@
       { "id": "fish", "text": "Catch a fish", "tip": "Press Fish in town. Tap when the float dips.", "event": "reel", "qty": 1, "reward": { "coins": 20 } },
       { "id": "tree", "text": "Plant a fruit tree", "tip": "Buy a sapling at the market, under Trees.", "event": "plant_tree", "qty": 1, "reward": { "coins": 20 } },
       { "id": "build", "text": "Decorate your farm", "tip": "Press Build, then Decorate the farm.", "event": "place_decor", "qty": 1, "reward": { "coins": 15 } },
-      { "id": "friend", "text": "Look for friends", "tip": "Press Social to see your friend code.", "event": "meet", "qty": 1, "reward": { "coins": 20 } }
+      { "id": "friend", "text": "Look for friends", "tip": "Press Social to see your friend code.", "event": "meet", "qty": 1, "reward": { "coins": 20 } },
+      { "id": "name", "text": "Name your llama", "tip": "A llama moves in at level 5. Farm work gives you points.", "event": "rename", "qty": 1, "reward": { "items": { "feed": 5 } } }
     ],
     "daily": [
       { "id": "deliver", "text": "Deliver 10 goods to the town", "event": "deliver", "qty": 10, "reward": { "coins": 20 } },

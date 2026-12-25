@@ -1,9 +1,10 @@
 // Throwaway in-memory servers for the client end-to-end test, one per scenario so their clocks are independent.
 // POST /test/skip?ms=N moves a server's clock forward.
 // GET /test/suspend suspends everyone. GET /test/code answers with the last emailed code. /test/fb plays the part of Facebook.
-// GET /test/rich gives everyone 500 coins, /test/coins?to=30 that many, /test/give?item=corn&qty=5 those, /test/pantry 10 of everything recipes need, /test/tired 20 energy. /test/graduate finishes everyone's first quests, /test/license gives everyone the pet travel license and two paid puppies and kittens. /test/sick makes everyone's bought animals ill, /test/bugs puts a snail on every growing crop, /test/fur?kind=cow&fur=brown+black colors everyone's first animal of a kind, /test/show fills the Animal Show and its stage, /test/album fills everyone's fish page and counts 150 caught fish. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
+// GET /test/rich gives everyone 500 coins, /test/coins?to=30 that many, /test/points?to=199 so much for levels, /test/give?item=corn&qty=5 those, /test/pantry 10 of everything recipes need, /test/tired 20 energy. /test/graduate finishes everyone's first quests, /test/license gives everyone the pet travel license and two paid puppies and kittens. /test/sick makes everyone's bought animals ill, /test/bugs puts a snail on every growing crop, /test/fur?kind=cow&fur=brown+black colors everyone's first animal of a kind, /test/show fills the Animal Show and its stage, /test/album fills everyone's fish page and counts 150 caught fish. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
 // GET /test/visitor?at=barangay brings them to the barangay farm instead, and /test/harvested?total=499 sets what was brought in this week.
 // No festival is held until /test/festival?id= starts one.
+// Every farm starts as one from before players could choose places, with a barn and all homes for animals, until /test/newcomers asks for farms as real new players get them.
 // The weather stays sunny until /test/weather?kind= changes it.
 // GET /test/ready and /test/done answer once every test window has asked: windows that open or close move the focus,
 // which cancels a click in another window.
@@ -11,6 +12,7 @@ import { createFacebook } from '../src/facebook.ts';
 import { catalog, Game } from '../src/game.ts';
 import { createApp } from '../src/http.ts';
 import { WebSocket } from 'ws';
+import { oldFarms } from './helpers.ts';
 
 const ports = process.argv.slice(2).map(Number);
 const waiting: Record<string, { end(body: string): void }[]> = { '/test/ready': [], '/test/done': [] };
@@ -26,6 +28,8 @@ for (const port of ports) {
   const publicUrl = `http://127.0.0.1:${port}`;
   const fake = `${publicUrl}/test/fb`;
   const game = new Game(':memory:', () => Date.now() + shift + skipped);
+  const begin = game.layout.begin;
+  oldFarms(game);
   game.weather.fixed = 'sunny';
   game.festivals.fixed = null; // the tests must not depend on the date
   const app = createApp(game, {
@@ -41,6 +45,10 @@ for (const port of ports) {
       return;
     }
     const url = new URL(req.url ?? '/', publicUrl);
+    if (url.pathname === '/test/newcomers') {
+      game.layout.begin = begin;
+      return res.end('{}');
+    }
     if (url.pathname === '/test/suspend') {
       game.db.exec("UPDATE players SET suspended_reason = 'Testing the suspend screen'");
       return res.end('{}');
@@ -84,6 +92,10 @@ for (const port of ports) {
     }
     if (url.pathname === '/test/coins') {
       game.db.prepare('UPDATE players SET coins = ?, rev = rev + 1').run(Number(url.searchParams.get('to')));
+      return res.end('{}');
+    }
+    if (url.pathname === '/test/points') {
+      game.db.prepare('UPDATE players SET points = ?, rev = rev + 1').run(Number(url.searchParams.get('to')));
       return res.end('{}');
     }
     if (url.pathname === '/test/give') {

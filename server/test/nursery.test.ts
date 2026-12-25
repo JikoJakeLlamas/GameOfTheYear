@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { catalog, Game } from '../src/game.ts';
+import { oldFarms } from './helpers.ts';
 
 const code = (c: string) => ({ code: c });
 const { nursery, animals } = catalog;
@@ -8,7 +9,7 @@ const { nursery, animals } = catalog;
 function setup() {
   const clock = { t: 1_800_000_000_000 };
   const luck = { next: [] as number[] };
-  const game = new Game(':memory:', () => clock.t);
+  const game = oldFarms(new Game(':memory:', () => clock.t));
   game.random = () => luck.next.shift() ?? 0.99;
   const player = (n: string) => {
     const token = n.padStart(64, '0');

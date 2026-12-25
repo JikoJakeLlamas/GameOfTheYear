@@ -17,7 +17,7 @@ const BROAD := {"man": 0.03, "woman": -0.017}
 const HEAD_SIZE := 0.92  # a person is about five heads tall
 const TALL := {"man": 1.035, "woman": 0.965}
 ## How long each of these moves takes. The endless ones last until the person walks.
-const ACTS := {"clap": 2.6, "bow": 1.7, "heart": 3.0, "cheer": 2.4, "dance": 4.4, "sit": INF, "pose": INF}
+const ACTS := {"clap": 2.6, "bow": 1.7, "heart": 3.0, "cheer": 2.4, "dance": 4.4, "sit": INF, "pose": INF, "sow": 1.1, "pull": 1.05}
 const ARM_REST := 0.35  # how far from hanging straight down the arms were sculpted
 const FACE_AREA := Rect2(-0.17, 1.36, 0.34, 0.34)  # what the pictures in face_*.res cover
 ## What a part looks like up close, for person.gdshader. The prints are for shirts.
@@ -241,7 +241,7 @@ func is_walking() -> bool:
 	return not _path.is_empty()
 
 
-## Moves directly, for the joystick. `can_stand` says whether a point is walkable.
+## Moves directly, towards the finger or by the keys. `can_stand` says whether a point is walkable.
 func steer(direction: Vector2, delta: float, can_stand: Callable) -> void:
 	_path.clear()
 	_steering = true
@@ -260,7 +260,7 @@ func _process(delta: float) -> void:
 	if _act and (_steering or position != before or _act_for > ACTS[_act] - 0.3):
 		_end_act()
 	_act_for += delta
-	_act_weight = move_toward(_act_weight, 0.0 if _act.is_empty() else 1.0, delta / 0.3)
+	_act_weight = move_toward(_act_weight, 0.0 if _act.is_empty() else 1.0, delta / (0.12 if _act in ["sow", "pull"] else 0.3))
 	_steering = false
 	if _vehicle:
 		_roll(delta)
@@ -441,6 +441,31 @@ func _pose_act() -> void:
 				var step := maxf(0.0, -sin(beat) * side)
 				turns[THIGH_L if side > 0.0 else THIGH_R] = Vector3(-0.55 * step, 0, side * 0.08)
 				turns[SHIN_L if side > 0.0 else SHIN_R] = Vector3(0.85 * step + 0.08, 0, 0)
+		"sow":  # bends down and scatters seeds with one hand
+			var down := smoothstep(0.0, 0.22, t)
+			var throw := sin(minf(t, 0.8) * 17.0) * 0.28
+			hips = Vector3(0, -0.24 * down, -0.1 * down)
+			turns[HIPS] = Vector3(0.1 * down, 0, 0)
+			turns[SPINE] = Vector3(0.62 * down, 0.16 * throw, 0)
+			turns[HEAD] = Vector3(0.1 * down, 0, 0)
+			turns[ARM_R] = Vector3(-0.75 * down, throw * 0.6, -(0.2 - ARM_REST + throw * 0.5))
+			turns[FOREARM_R] = Vector3(-0.35, throw, 0)
+			turns[ARM_L] = Vector3(-0.3 * down, 0, 0.35 - ARM_REST)
+			turns[FOREARM_L] = Vector3(-1.1 * down, -0.4, 0)
+			for side: float in [1.0, -1.0]:
+				turns[THIGH_L if side > 0.0 else THIGH_R] = Vector3(-0.85 * down, side * 0.12, 0)
+				turns[SHIN_L if side > 0.0 else SHIN_R] = Vector3(1.15 * down, 0, 0)
+		"pull":  # both hands down, a hard pull, and up in the air with it
+			var down := smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.24, 0.42, t))
+			var up := smoothstep(0.26, 0.46, t)
+			hips = Vector3(0, -0.26 * down + sin(clampf((t - 0.28) / 0.3, 0.0, 1.0) * PI) * 0.16, -0.12 * down)
+			turns[SPINE] = Vector3(0.75 * down - 0.12 * up, 0, 0)
+			turns[HEAD] = Vector3(0.1 * down - chin_up - 0.08 * up, 0, 0)
+			for side: float in [1.0, -1.0]:
+				turns[ARM_L if side > 0.0 else ARM_R] = Vector3(-0.8 * down - 0.2 * up, 0, side * (0.12 + 2.3 * up - ARM_REST))
+				turns[FOREARM_L if side > 0.0 else FOREARM_R] = Vector3(-0.2 * down, 0, side * 0.35 * up)
+				turns[THIGH_L if side > 0.0 else THIGH_R] = Vector3(-0.9 * down, side * 0.14, 0)
+				turns[SHIN_L if side > 0.0 else SHIN_R] = Vector3(1.2 * down, 0, 0)
 	var weight := smoothstep(0.0, 1.0, _act_weight)
 	if not _vehicle:
 		_bones.set_bone_pose_position(HIPS, _bones.get_bone_pose_position(HIPS).lerp(JOINTS[HIPS][0] + hips, weight))

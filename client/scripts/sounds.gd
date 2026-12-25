@@ -4,9 +4,13 @@ extends Node
 
 const SONGS := {"farm": -17.0, "town": -18.0, "christmas": -18.0}
 const LOOPS := {"rain": -13.0, "wind": -17.0, "water": -19.0, "crickets": -27.0}
+const CRICKETS_EVERY := 60.0  # seconds. They sing for a while, and then it is quiet.
+const CRICKETS_FOR := 9.0
 const VOICES := 10
 const QUIET := -60.0
 const HEARING := 15.0  # tiles
+const TALK_LEAST := 45.0  # seconds between animals that say something by themselves, wherever they are
+const TALK_MOST := 80.0
 
 static var it: Sounds
 static var settings_file := "user://settings.cfg"
@@ -24,7 +28,9 @@ var _loops := {}
 var _song := "farm"
 var _settings := ConfigFile.new()
 var _animal_wait := 0.0
-var _bird_wait := 5.0
+var _talk_wait := randf_range(8.0, 25.0)
+var _bird_wait := randf_range(20.0, 50.0)
+var _cricket_time := 0.0
 
 
 ## Safe to call from anywhere, also before the game has sound.
@@ -33,10 +39,13 @@ static func play(sound: String, volume := 0.0, pitch_change := 0.04) -> void:
 		it._play(sound, volume, pitch_change)
 
 
-## An animal's own voice, softer from far away. Two animals never talk at the very same moment.
-static func animal(look: String, growth: float, distance: float) -> void:
-	if not is_instance_valid(it) or it._animal_wait > 0.0 or distance > HEARING:
+## An animal's own voice, softer from far away. All animals together say something only about once a minute,
+## unless the player asked for it.
+static func animal(look: String, growth: float, distance: float, asked := false) -> void:
+	if not is_instance_valid(it) or it._animal_wait > 0.0 or distance > HEARING or (not asked and it._talk_wait > 0.0):
 		return
+	if not asked:
+		it._talk_wait = randf_range(TALK_LEAST, TALK_MOST)
 	it._animal_wait = 0.7
 	var volume := -5.0 - distance * 1.0
 	# The young have higher voices.
@@ -146,14 +155,16 @@ func _play(sound: String, volume: float, pitch_change: float, pitch := 1.0) -> v
 
 func _process(delta: float) -> void:
 	_animal_wait -= delta
+	_talk_wait -= delta
+	_cricket_time += delta
 	for song: String in _songs:
 		_fade(_songs[song], (SONGS[song] - 4.0 * night) if song == _song else QUIET, delta)
-	var levels := {"rain": rain, "wind": wind, "water": water, "crickets": night * (1.0 - rain)}
+	var levels := {"rain": rain, "wind": wind, "water": water, "crickets": night * (1.0 - rain) if fmod(_cricket_time, CRICKETS_EVERY) < CRICKETS_FOR else 0.0}
 	for sound: String in _loops:
 		_fade(_loops[sound], LOOPS[sound] + linear_to_db(levels[sound]) if outside and levels[sound] > 0.02 else QUIET, delta)
 	_bird_wait -= delta
 	if _bird_wait <= 0.0:
-		_bird_wait = randf_range(6.0, 16.0)
+		_bird_wait = randf_range(45.0, 90.0)
 		if outside and night < 0.3 and rain < 0.1:
 			_play(["bird_1", "bird_2"].pick_random(), randf_range(-24.0, -17.0), 0.12)
 

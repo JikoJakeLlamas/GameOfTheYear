@@ -5,6 +5,7 @@ import { Friends } from '../src/friends.ts';
 import { catalog, Game } from '../src/game.ts';
 import { createApp } from '../src/http.ts';
 import { Post } from '../src/post.ts';
+import { oldFarms } from './helpers.ts';
 
 const avatar = { skin: '#d9a37a', hair: '#2b1d17', shirt: '#e2574c' };
 const code = (c: string) => ({ code: c });
@@ -13,7 +14,7 @@ const { perDay, most, mailbox } = catalog.post;
 
 function setup() {
   const clock = { t: 1_800_000_000_000 };
-  const game = new Game(':memory:', () => clock.t);
+  const game = oldFarms(new Game(':memory:', () => clock.t));
   const friends = new Friends(game);
   const post = new Post(game, friends);
   let made = 0;
@@ -134,7 +135,7 @@ test('hiding someone removes unopened gifts, and erasing an account leaves no na
 });
 
 test('http: the post office needs a login and never shows player ids', async () => {
-  const game = new Game(':memory:');
+  const game = oldFarms(new Game(':memory:'));
   const app = createApp(game).listen(0, '127.0.0.1');
   await new Promise((r) => app.once('listening', r));
   const base = `http://127.0.0.1:${(app.address() as AddressInfo).port}/v1`;

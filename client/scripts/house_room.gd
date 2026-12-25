@@ -195,7 +195,7 @@ func piece_at(from: Vector3, direction: Vector3) -> Dictionary:
 
 ## A free tile next to a piece that the player can walk to, or (-1, -1).
 func beside(piece: Dictionary, from: Vector3) -> Vector2i:
-	var best := Vector2i(-1, -1)
+	var best := NONE
 	var shortest := 999
 	var tiles := area(piece)
 	for x in range(tiles.position.x - 1, tiles.end.x + 1):

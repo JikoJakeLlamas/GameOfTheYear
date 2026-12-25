@@ -2,6 +2,8 @@ class_name Place
 extends Node3D
 ## Somewhere the player can walk: tiles, paths and the way out.
 
+const NONE := Vector2i(-999, -999)  # no tile
+
 var title := ""
 var exit: Rect2i  # stepping here leads to the other place
 var arrival: Vector2i  # where players appear
@@ -48,9 +50,9 @@ func hits_building(rect: Rect2i, from: Vector3, direction: Vector3, tall := 2.4)
 	return bounds.intersects_ray(from, direction) != null
 
 
-## The tile closest to a point, or (-1, -1) when there are none.
+## The tile closest to a point, or NONE when there are none.
 func _nearest(from: Vector3, tiles: Array[Vector2i]) -> Vector2i:
-	var best := Vector2i(-1, -1)
+	var best := NONE
 	var best_distance := INF
 	for tile in tiles:
 		var distance := from.distance_squared_to(center(tile))
@@ -58,6 +60,17 @@ func _nearest(from: Vector3, tiles: Array[Vector2i]) -> Vector2i:
 			best = tile
 			best_distance = distance
 	return best
+
+
+## Where somebody can stand who is suddenly in the way.
+func nearest_open(from: Vector3) -> Vector3:
+	var here := tile_at(from)
+	var tiles: Array[Vector2i] = []
+	for x in range(here.x - 9, here.x + 10):
+		for y in range(here.y - 9, here.y + 10):
+			if is_open(Vector2i(x, y)):
+				tiles.append(Vector2i(x, y))
+	return from if tiles.is_empty() else center(_nearest(from, tiles))
 
 
 func path(from: Vector3, to: Vector2i) -> PackedVector3Array:

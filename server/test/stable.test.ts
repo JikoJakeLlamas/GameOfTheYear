@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { catalog, Game } from '../src/game.ts';
+import { oldFarms } from './helpers.ts';
 
 const code = (c: string) => ({ code: c });
 const { coats, coatPrice, clothPrice } = catalog.horses;
@@ -8,7 +9,7 @@ const HOUR = 3_600_000;
 
 function setup() {
   const clock = { t: Date.parse('2027-02-01T02:00:00Z') };
-  const game = new Game(':memory:', () => clock.t);
+  const game = oldFarms(new Game(':memory:', () => clock.t));
   const token = '1'.padStart(64, '0');
   game.register(token, { name: 'Tala', avatar: { skin: '#d9a37a', hair: '#2b1d17', shirt: '#e2574c' } });
   const id = game.authenticate(token);

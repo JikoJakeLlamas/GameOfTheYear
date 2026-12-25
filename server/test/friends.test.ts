@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { Friends, MAX_FRIENDS } from '../src/friends.ts';
 import { Game } from '../src/game.ts';
 import { createApp } from '../src/http.ts';
+import { oldFarms } from './helpers.ts';
 
 const avatar = { skin: '#d9a37a', hair: '#2b1d17', shirt: '#e2574c' };
 const code = (c: string) => ({ code: c });
@@ -11,7 +12,7 @@ const DAY = 86_400_000;
 
 function setup() {
   const clock = { t: 1_800_000_000_000 };
-  const game = new Game(':memory:', () => clock.t);
+  const game = oldFarms(new Game(':memory:', () => clock.t));
   const friends = new Friends(game);
   const join = (n: number, name = `Player ${n}`) => {
     const token = n.toString(16).padStart(64, '0');
@@ -98,7 +99,7 @@ test('hidden players cannot ask, lists have a limit, and erasing leaves nothing'
 });
 
 test('http: friends need a login, and answers never contain player ids', async () => {
-  const game = new Game(':memory:');
+  const game = oldFarms(new Game(':memory:'));
   const app = createApp(game).listen(0, '127.0.0.1');
   await new Promise((r) => app.once('listening', r));
   const base = `http://127.0.0.1:${(app.address() as AddressInfo).port}/v1`;
@@ -115,7 +116,7 @@ test('http: friends need a login, and answers never contain player ids', async (
     const { id } = (await call(1, '/friends')).data.requests[0];
     const accepted = await call(1, '/friends/accept', { id });
     assert.deepEqual(accepted.data.friends, [{ id, name: 'Player 2', status: 'online', helps: true }]);
-    assert.deepEqual(Object.keys((await call(2, '/friends/farm', { id })).data.farm).sort(), ['animals', 'decor', 'hearted', 'house', 'land', 'mayHelp', 'name', 'pets', 'plantings', 'ranch', 'room', 'trees', 'trophies']);
+    assert.deepEqual(Object.keys((await call(2, '/friends/farm', { id })).data.farm).sort(), ['animals', 'decor', 'hearted', 'house', 'land', 'layout', 'mayHelp', 'name', 'pets', 'plantings', 'ranch', 'room', 'trees', 'trophies']);
     assert.equal((await call(2, '/friends/farm', { id: 'x' })).status, 400);
   } finally {
     app.town.close();

@@ -37,6 +37,7 @@ const DOCTOR_LOOK := {"body": "man", "skin": "#d9a37a", "hair": "#8d8d96", "styl
 const MECHANIC_LOOK := {"body": "woman", "skin": "#d9a37a", "hair": "#6b3f22", "style": "ponytail", "outfit": "overalls", "shirt": "#d63f31", "pants": "#3c5488", "shoes": "boots", "hat": "bandana", "accent": "#f0b63a"}
 const KEEPER_LOOK := {"body": "woman", "skin": "#b57a50", "hair": "#2b1d17", "style": "bun", "outfit": "skirt", "shirt": "#3c9a52", "pants": "#7a5a3c", "shoes": "sandals", "shoe_color": "#8a5630", "print": "checks", "accent": "#f0c14b", "extra": "earrings"}
 const CRAFTSMAN_LOOK := {"body": "man", "skin": "#b57a50", "hair": "#8d8d96", "style": "short", "outfit": "overalls", "shirt": "#e58a3c", "pants": "#7a5a3c", "shoes": "boots", "hat": "bandana", "accent": "#c4402c", "extra": "beard"}
+const BUILDER_LOOK := {"body": "woman", "skin": "#7c4d32", "hair": "#2b1d17", "style": "bun", "outfit": "overalls", "shirt": "#f0b63a", "pants": "#3c5488", "shoes": "boots", "hat": "cap", "accent": "#f0c14b"}
 const BAZAAR_LOOK := {"body": "man", "skin": "#b57a50", "hair": "#2b1d17", "style": "curly", "outfit": "jeans", "shirt": "#3c9a52", "print": "checks", "pants": "#7a5a3c", "shoes": "boots", "hat": "straw", "accent": "#f0b63a"}
 const PET_KEEPER_LOOK := {"body": "woman", "skin": "#d9a37a", "hair": "#6b3f22", "style": "twinbuns", "outfit": "overalls", "shirt": "#e88ab0", "pants": "#3c5488", "shoes": "sneakers", "shoe_color": "#f3ead8", "lips": "#e0795a", "accent": "#f0c14b"}
 const HOST_LOOK := {"body": "man", "skin": "#b57a50", "hair": "#2b1d17", "style": "swept", "outfit": "jeans", "shirt": "#8a63c8", "pants": "#2c3440", "shoes": "boots", "hat": "cap", "accent": "#f0c14b", "extra": "scarf"}
@@ -79,7 +80,7 @@ func build(catalog: Dictionary) -> void:
 		model.set_process(false)  # they stand still
 		add_child(model)
 		_models.append(model)
-	for keeper: Array in [["DrAna", TownScenery.VET, 0.35, VET_LOOK], ["Pedring", TownScenery.POSTMAN, 0.2, POSTMAN_LOOK], ["MayorRosa", TownScenery.MAYOR, 0.2, MAYOR_LOOK], ["Ramon", TownScenery.TELLER, 0.2, TELLER_LOOK], ["DocBen", TownScenery.DOCTOR, 0.2, DOCTOR_LOOK], ["Joy", TownScenery.MECHANIC, 0.2, MECHANIC_LOOK], ["Nita", TownScenery.KEEPER, 0.2, KEEPER_LOOK], ["Tonyo", TownScenery.CRAFTSMAN, 0.2, CRAFTSMAN_LOOK], ["Lea", TownScenery.PET_KEEPER, 0.2, PET_KEEPER_LOOK], ["Kardo", TownScenery.BAZAAR_KEEPER, -0.2, BAZAAR_LOOK], ["Gab", TownScenery.HOST, 0.0, HOST_LOOK]]:
+	for keeper: Array in [["DrAna", TownScenery.VET, 0.35, VET_LOOK], ["Pedring", TownScenery.POSTMAN, 0.2, POSTMAN_LOOK], ["MayorRosa", TownScenery.MAYOR, 0.2, MAYOR_LOOK], ["Ramon", TownScenery.TELLER, 0.2, TELLER_LOOK], ["DocBen", TownScenery.DOCTOR, 0.2, DOCTOR_LOOK], ["Joy", TownScenery.MECHANIC, 0.2, MECHANIC_LOOK], ["Nita", TownScenery.KEEPER, 0.2, KEEPER_LOOK], ["Tonyo", TownScenery.CRAFTSMAN, 0.2, CRAFTSMAN_LOOK], ["Mila", TownScenery.BUILDER, -0.2, BUILDER_LOOK], ["Lea", TownScenery.PET_KEEPER, 0.2, PET_KEEPER_LOOK], ["Kardo", TownScenery.BAZAAR_KEEPER, -0.2, BAZAAR_LOOK], ["Gab", TownScenery.HOST, 0.0, HOST_LOOK]]:
 		var worker := Avatar.new()
 		worker.name = keeper[0]
 		worker.position = center(keeper[1])

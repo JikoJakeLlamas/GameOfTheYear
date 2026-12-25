@@ -36,7 +36,7 @@ func _process(delta: float) -> void:
 	_next_call -= delta
 	if _next_call > 0.0:
 		return
-	_next_call = randf_range(3.5, 9.0)
+	_next_call = randf_range(4.0, 9.0)  # Sounds lets one through about once a minute
 	var near := (_critters.values() + _pets.values()).filter(func(c: Critter) -> bool: return c.visible and c.position.distance_to(_avatar.position) < Sounds.HEARING)
 	if not near.is_empty():
 		(near.pick_random() as Critter).call_out()
@@ -52,12 +52,12 @@ func set_animals(animals: Array) -> void:
 			critter.player = _avatar
 			critter.quiet = _visiting
 			if _visiting or Scenery.PENS.has(critter.kind):
-				critter.pen = Scenery.roam(critter.kind) if Scenery.PENS.has(critter.kind) else Rect2(3, 5.4, 14, 1.0)
-				if critter.kind == "duck":
-					critter.pool = Scenery.POOL
+				critter.pen = _farm.roam(critter.kind)
+				if critter.kind == "duck" and _farm.places.has("duck"):
+					critter.pool = _farm.pool()
 				critter.position = Vector3(randf_range(critter.pen.position.x, critter.pen.end.x), 0, randf_range(critter.pen.position.y, critter.pen.end.y))
 			else:
-				critter.pen = Rect2(3, 5.4, 14, 1.0)  # when it does not follow
+				critter.pen = _farm.yard()  # when it does not follow
 				critter.follow = _avatar
 				critter.can_stand = _place.can_stand
 				critter.position = _avatar.position + Vector3(-1.5, 0, 0.3)
@@ -86,7 +86,7 @@ func set_pets(pets: Array) -> void:
 			pet.player = _avatar
 			pet.quiet = _visiting
 			pet.heel = HEEL
-			pet.pen = Rect2(2.5, 5.5, 12.0, 1.2)
+			pet.pen = _farm.yard()
 			add_child(pet)
 			_pets[id] = pet
 		var one: Critter = _pets[id]
@@ -108,6 +108,18 @@ func _settle(pet: Critter) -> void:
 		pet.can_stand = Callable()
 		pet.position = Vector3(randf_range(pet.pen.position.x, pet.pen.end.x), 0, randf_range(pet.pen.position.y, pet.pen.end.y))
 	pet._goal = pet.position
+
+
+## Everybody goes along when the house or a home of animals moves.
+func find_homes() -> void:
+	for one: Critter in _critters.values() + _pets.values():
+		var home := _farm.roam(one.kind) if Scenery.PENS.has(one.kind) else _farm.yard()
+		if one.pen != home:
+			one.pen = home
+			if one.kind == "duck" and _farm.places.has("duck"):
+				one.pool = _farm.pool()
+			if one.follow == null:
+				_settle(one)
 
 
 func pet(id: int) -> Critter:
@@ -162,14 +174,14 @@ func refresh(now_ms: float) -> void:
 		one.refresh(now_ms, "")
 
 
-## The free-roaming animal under a tap, or null.
+## The llama, dog or cat under a tap, also one that stays at home, or null. Animals with a home of their own are tapped there.
 func pet_at(from: Vector3, direction: Vector3) -> Critter:
 	for one: Critter in _pets.values():
 		var chest := one.position + Vector3(0, 0.45, 0)
 		if one.visible and Geometry3D.get_closest_point_to_segment(chest, from, from + direction * 80.0).distance_to(chest) < 0.5:
 			return one
 	for critter: Critter in _critters.values():
-		if critter.follow and critter.visible:
+		if critter.visible and not Scenery.PENS.has(critter.kind):
 			var middle := critter.position + Vector3(0, 0.7, 0)
 			if Geometry3D.get_closest_point_to_segment(middle, from, from + direction * 80.0).distance_to(middle) < 0.75:
 				return critter

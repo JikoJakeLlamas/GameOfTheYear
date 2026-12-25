@@ -152,7 +152,7 @@ func refresh(now_ms: float, produce: String) -> void:
 		icon = "" if quiet else "sick"
 	elif was_sick:  # so happy to feel well again
 		_start(_habits["greet"])
-		call_out()
+		call_out(true)
 		_show_heart()
 	_bubble.visible = not icon.is_empty()
 	if _bubble.visible:
@@ -197,13 +197,13 @@ func _notice_player() -> void:
 ## Does something at once, because the player asked.
 func perform(what: String) -> void:
 	_start(what)
-	call_out()
+	call_out(true)
 	_show_heart()
 
 
-## Makes its own kind of sound.
-func call_out() -> void:
-	Sounds.animal(_look, growth(_seen_at), position.distance_to(player.position))
+## Makes its own kind of sound. asked: because of something the player did.
+func call_out(asked := false) -> void:
+	Sounds.animal(_look, growth(_seen_at), position.distance_to(player.position), asked)
 
 
 func _choose_action(delta: float) -> void:

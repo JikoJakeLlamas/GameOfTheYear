@@ -7,6 +7,7 @@ import { Admin } from '../src/admin.ts';
 import { Game } from '../src/game.ts';
 import { createApp } from '../src/http.ts';
 import { CAPACITY } from '../src/town.ts';
+import { oldFarms } from './helpers.ts';
 
 type Message = Record<string, any>;
 const avatar = { skin: '#d9a37a', hair: '#2b1d17', shirt: '#e2574c' };
@@ -15,7 +16,7 @@ const apps: ReturnType<typeof createApp>[] = [];
 after(() => apps.forEach((a) => (a.town.close(), a.closeAllConnections(), a.close())));
 
 async function setup() {
-  const game = new Game(':memory:');
+  const game = oldFarms(new Game(':memory:'));
   const app = createApp(game, { adminRemote: false });
   apps.push(app);
   app.listen(0, '127.0.0.1');
@@ -158,7 +159,7 @@ test('visitors see the farm but nothing private, and only while the owner allows
   act('place_decor', { kind: 'fence', x: 6, y: 9 });
   a.send({ t: 'visit', id: b.welcome.you });
   const { farm } = await a.next('farm');
-  assert.deepEqual(Object.keys(farm).sort(), ['animals', 'decor', 'hearted', 'house', 'land', 'mayHelp', 'name', 'pets', 'plantings', 'ranch', 'room', 'trees', 'trophies']);
+  assert.deepEqual(Object.keys(farm).sort(), ['animals', 'decor', 'hearted', 'house', 'land', 'layout', 'mayHelp', 'name', 'pets', 'plantings', 'ranch', 'room', 'trees', 'trophies']);
   assert.equal(farm.name, 'Player 2');
   assert.equal(farm.plantings.length, 1);
   assert.deepEqual(farm.decor, [{ x: 6, y: 9, kind: 'fence' }]);

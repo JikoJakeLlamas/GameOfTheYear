@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { catalog, Game } from '../src/game.ts';
+import { oldFarms } from './helpers.ts';
 
 const avatar = { skin: '#d9a37a', hair: '#2b1d17', shirt: '#e2574c' };
 const code = (c: string) => ({ code: c });
@@ -9,7 +10,7 @@ const worth = catalog.items.tomato!.sellPrice!;
 
 function setup(names = ['Tala', 'Kiko', 'Ben']) {
   const clock = { t: Date.UTC(2027, 2, 10, 2) }; // no festival
-  const game = new Game(':memory:', () => clock.t);
+  const game = oldFarms(new Game(':memory:', () => clock.t));
   let n = 0;
   const graduate = game.db.prepare('INSERT OR REPLACE INTO quest_progress SELECT ?, 0, ?, ?, 1');
   const people = names.map((name, i) => {

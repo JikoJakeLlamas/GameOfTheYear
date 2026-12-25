@@ -1,29 +1,34 @@
 class_name Scenery
 extends Landscape
-## Everything around the plantable field: ground, buildings, fence and plants. Decoration only.
+## The farm: ground, fence, plants, and every building the player owns. Only what is seen.
 
 const YARD := Rect2i(-9, -7, 71, 33)
 const FIRST_ROWS := 20  # of the field. Everything south of it moves when the land grows.
 const SALE := Vector2i(14, 23)
-const MAILBOX := Vector2i(-1, 4)
-## Solid scenery, all outside the plantable field.
-const SOLID := {
-	"silo": Rect2i(21, -1, 2, 2), "barn": Rect2i(23, -1, 6, 5), "greenhouse": Rect2i(32, 0, 5, 6),
-	"shed": Rect2i(-8, 0, 5, 4), "windmill": Rect2i(-7, -6, 3, 3), "well": Rect2i(-5, 5, 2, 2),
-	"pond": Rect2i(-8, 13, 6, 6), "hay": Rect2i(23, 5, 3, 1),
-	"gazebo": Rect2i(-8, 8, 3, 3), "hives": Rect2i(-8, 20, 4, 1), "pergola": Rect2i(33, 8, 4, 3),
-	"trophies": Rect2i(-2, 1, 2, 1), "orders": Rect2i(20, 2, 2, 1),
+## Where each building is drawn. It then moves as a whole to where the player put it.
+const DRAWN := {
+	"house": Rect2i(2, 1, 5, 4), "market": Rect2i(13, 1, 4, 2), "mailbox": Rect2i(-1, 4, 1, 1), "orders": Rect2i(20, 2, 2, 1),
+	"barn": Rect2i(21, -1, 8, 7), "greenhouse": Rect2i(32, 0, 5, 6),
+	"shed": Rect2i(-8, 0, 5, 4), "windmill": Rect2i(-7, -6, 3, 3), "well": Rect2i(-5, 5, 2, 2), "pond": Rect2i(-8, 13, 6, 6),
+	"gazebo": Rect2i(-8, 8, 3, 3), "hives": Rect2i(-8, 20, 4, 1), "pergola": Rect2i(33, 8, 4, 3), "trophies": Rect2i(-2, 1, 2, 1),
 	"sunflowers": Rect2i(34, 12, 3, 2), "lavender": Rect2i(34, 15, 3, 2), "tulips": Rect2i(34, 18, 3, 2),
-}
-## Homes of penned animals. Players tend them from the gate on the west side.
-const PENS := {
 	"chicken": Rect2i(23, 7, 8, 5), "cow": Rect2i(23, 13, 10, 7),
 	"duck": Rect2i(41, -3, 8, 7), "goat": Rect2i(41, 5, 8, 7), "pig": Rect2i(41, 13, 8, 7),
 	"sheep": Rect2i(52, -3, 9, 7), "bunny": Rect2i(52, 5, 9, 7), "horse": Rect2i(52, 13, 9, 7),
 }
-const POOL := Vector3(45.3, 1.55, 1.3)  # the ducks' own water: middle in x and z, radius in y
+## Homes of animals. Players tend them from the gate on the west side.
+const PENS: Array[String] = ["chicken", "cow", "duck", "goat", "pig", "sheep", "bunny", "horse"]
+## What stands on the ground of the barn.
+const SILO := Rect2i(21, -1, 2, 2)
+const BARN := Rect2i(23, -1, 6, 5)
+const HAY := Rect2i(23, 5, 3, 1)
+## A path leads from the gate of the farm to each of these.
+const VISITED: Array[String] = ["house", "market", "barn", "greenhouse", "shed", "gazebo", "pergola", "chicken", "cow", "duck", "goat", "pig", "sheep", "bunny", "horse"]
+const POOL := Vector3(45.3, 1.55, 1.3)  # the ducks' own water where it is drawn: middle in x and z, radius in y
 const TREES: Array[Vector2i] = [Vector2i(40, 23), Vector2i(48, 24), Vector2i(40, -6), Vector2i(0, -5), Vector2i(12, -5), Vector2i(18, -5), Vector2i(2, 23), Vector2i(-6, 22), Vector2i(37, 8), Vector2i(37, 21), Vector2i(27, 22), Vector2i(51, -6), Vector2i(60, -6), Vector2i(53, 23), Vector2i(60, 24)]
 const BLOSSOMS: Array[Vector2i] = [Vector2i(44, 23), Vector2i(9, -4), Vector2i(-3, 21), Vector2i(17, 23), Vector2i(56, 23), Vector2i(56, -5)]
+## Little groves in the open meadow. They make way for what is built there.
+const GROVES: Array[Vector2i] = [Vector2i(25, 3), Vector2i(27, 2), Vector2i(26, 5), Vector2i(33, 14), Vector2i(35, 15), Vector2i(45, 4), Vector2i(47, 5), Vector2i(46, 7), Vector2i(55, 12), Vector2i(57, 11), Vector2i(43, 16), Vector2i(29, 19), Vector2i(-6, 1), Vector2i(-7, 3), Vector2i(-6, 13), Vector2i(57, 2)]
 
 var _rotor: Node3D
 var _wheel: Node3D
@@ -31,50 +36,202 @@ var _trophies: Node3D
 var _flag: Node3D  # on the mailbox, up when a gift waits
 var _letter: Node3D
 var _house_node: MeshInstance3D
-var _house_at: Rect2i
-var _ranch: Array[Node3D] = []  # the barn and the fences
+var _border: Node3D  # the fence around the farm
 static var wind_speed := 0.3  # how fast the windmill turns
 var _more := 0  # rows added to the field
+var _settled := true
+var _field := Rect2i()
+var _places := {}  # what stands on the farm -> its tiles
+var _built := {}  # the same -> what is drawn there
+var _ways: Array[PackedVector2Array] = []  # the paths, piece by piece
+var _way_tiles := {}  # and what they cover
+var _ranch_look := {"barn": 1, "fence": 1, "greenhouse": 1}
+var _won := []
 
 
-func build(house: Rect2i, market: Rect2i, rows := FIRST_ROWS, for_sale := false) -> void:
+## places: what stands on the farm -> its tiles. field: where crops grow on the first land, or empty when they may grow everywhere.
+## settled: false while the player still looks for a place for the house.
+func build(places: Dictionary, field := Rect2i(), rows := FIRST_ROWS, for_sale := false, settled := true) -> void:
+	_settled = settled
+	_field = field
+	_places = places
 	painted = true
 	_random.seed = 11
 	_more = rows - FIRST_ROWS
-	_farm_ground(house)
-	_house_at = house
+	if settled:
+		_find_ways()
+	_farm_ground()
+	for kind: String in places:
+		if kind != "house":
+			_raise(kind)
 	paint_house({"roof": ROOF.to_html(false), "walls": WALL.to_html(false), "tier": 1, "doneAt": null})
-	_market(market)
-	_barn()
-	_greenhouse()
-	_small_buildings()
-	_mailbox()
-	_order_board()
-	_trophy_stand()
-	_pond()
-	_garden()
 	_countryside()
 	_fence()
-	_pens()
-	show_ranch({"barn": 1, "fence": 1})
-	_plants(house)
+	show_ranch(_ranch_look)
+	_plants()
 	_light_pools()
-	for id: String in SOLID:
-		if id != "pond":
-			_feet.append(Rect2(SOLID[id]).grow(-0.1))
-	_feet.append(Rect2(house).grow_side(SIDE_BOTTOM, -0.3))
-	_feet.append(Rect2(market))
+	for kind: String in places:
+		if kind == "barn":
+			for part: Rect2i in [SILO, BARN, HAY]:
+				_feet.append(Rect2(Rect2i(part.position + shift(kind), part.size)).grow(-0.1))
+		elif kind == "house":
+			if settled:
+				_feet.append(Rect2(places[kind]).grow_side(SIDE_BOTTOM, -0.3))
+		elif kind != "pond" and not kind in PENS:
+			_feet.append(Rect2(places[kind]).grow(-0.1))
 	_contact(0.02)
 	if for_sale:
 		_sale_sign()
+
+
+## How far a building stands from where it is drawn.
+func shift(kind: String) -> Vector2i:
+	return _places[kind].position - DRAWN[kind].position
+
+
+## Draws a building and puts it in its place. Anything it was before goes away.
+func _raise(kind: String) -> void:
+	if _built.has(kind):
+		_built[kind].free()
+	var holder := Node3D.new()
+	_built[kind] = holder
+	_into = holder
+	match kind:
+		"market":
+			_market(DRAWN[kind])
+		"mailbox":
+			_mailbox()
+		"orders":
+			_order_board()
+		"barn":
+			var barn := barn_model(int(_ranch_look["barn"]))
+			barn.position = _middle(BARN)
+			holder.add_child(barn)
+			holder.add_child(_silo())
+		"greenhouse":
+			_greenhouse()
+			holder.add_child(_greenhouse_front(int(_ranch_look["greenhouse"])))
+		"shed":
+			_shed()
+		"well":
+			_well()
+		"windmill":
+			_windmill()
+		"trophies":
+			_trophy_stand()
+			show_trophies(_won)
+		"pond":
+			_pond()
+		"gazebo":
+			_gazebo()
+		"hives":
+			_hives()
+		"pergola":
+			_pergola()
+		"sunflowers", "lavender", "tulips":
+			var flowers := MeshKit.new()
+			_flower_bed(flowers, DRAWN[kind], kind)
+			var bed := flowers.node()
+			bed.material_override = MeshKit.windy(0.08, 0.35)
+			holder.add_child(bed)
+		_:
+			_pen(kind, int(_ranch_look["fence"]))
+	_into = self
+	add_child(holder)
+	var by := shift(kind)
+	holder.position = Vector3(by.x, 0, by.y)
+
+
+## Shows a building somewhere else while the player looks for a place. It may be a new one.
+func move(kind: String, to: Rect2i) -> void:
+	_places[kind] = to
+	if kind == "house":
+		_house_node.position = _middle(to)
+		return
+	if not _built.has(kind):
+		_raise(kind)
+	_built[kind].position = Vector3(shift(kind).x, 0, shift(kind).y)
+
+
+## Takes away a building that was only tried out.
+func drop(kind: String) -> void:
+	_places.erase(kind)
+	if _built.has(kind):
+		_built[kind].free()
+		_built.erase(kind)
+		if kind == "windmill":
+			_rotor = null
+
+
+## A picture of one building, for the shop. The house has its own.
+static func model(kind: String) -> Node3D:
+	var alone := Scenery.new()
+	alone.process_mode = Node.PROCESS_MODE_DISABLED
+	alone._random.seed = 11
+	alone._places = {kind: DRAWN[kind]}
+	alone._raise(kind)
+	var middle := _middle(DRAWN[kind])
+	alone.position = -middle
+	var holder := Node3D.new()
+	holder.add_child(alone)
+	return holder
+
+
+## In front of the door or the gate, where a player stands. Pens open to the west, everything else to the south.
+static func front(kind: String, at: Rect2i) -> Vector2i:
+	if kind in PENS:
+		return Vector2i(at.position.x - 1, at.position.y + at.size.y / 2)
+	return Vector2i(at.position.x + at.size.x / 2 + (1 if kind == "barn" else 0), at.end.y)
+
+
+## The easiest way from the gate to every door. Later ways join the earlier ones.
+func _find_ways() -> void:
+	var grid := AStarGrid2D.new()
+	grid.region = yard(FIRST_ROWS + _more)
+	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	grid.update()
+	# Crops may grow here, so paths rather go around it.
+	grid.fill_weight_scale_region(Rect2i(0, 6, 20, FIRST_ROWS + _more - 6) if not _field.has_area() else Rect2i(0, FIRST_ROWS, 20, _more), 4.0)
+	if _field.has_area():
+		grid.fill_solid_region(_field)
+	for kind: String in _places:
+		grid.fill_solid_region(_places[kind])
+	for tile: Vector2i in trees(FIRST_ROWS + _more, taken())[0] + trees(FIRST_ROWS + _more, taken())[1]:
+		grid.set_point_solid(tile)
+	var plaza := Vector2i(10, 22 + _more)
+	for kind in VISITED:
+		if not _places.has(kind):
+			continue
+		var tiles := grid.get_id_path(plaza, front(kind, _places[kind]))
+		if tiles.is_empty():
+			continue
+		var from := tiles[0]
+		for i in range(1, tiles.size()):
+			for near: Vector2i in [Vector2i.ZERO, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+				_way_tiles[tiles[i] + near] = true
+			if i == tiles.size() - 1 or tiles[i + 1] - tiles[i] != tiles[i] - tiles[i - 1]:
+				var half := Vector2(0.5, 0.5)
+				_ways.append([Vector2(from) + half, Vector2(tiles[i]) + half] as PackedVector2Array)
+				from = tiles[i]
+		for tile in tiles:
+			grid.set_point_weight_scale(tile, 0.4)
+
+
+## Everything that has a place, with the side people come from. Trees keep clear of it.
+func taken() -> Array[Rect2i]:
+	var list: Array[Rect2i] = [_field]
+	for kind: String in _places:
+		list.append((_places[kind] as Rect2i).grow_side(SIDE_LEFT if kind in PENS else SIDE_BOTTOM, 1))
+	return list
 
 
 static func yard(rows: int) -> Rect2i:
 	return YARD.grow_side(SIDE_BOTTOM, rows - FIRST_ROWS)
 
 
-## [green trees, blossom trees] for a field of this many rows. Added land gets groves on both sides.
-static func trees(rows: int) -> Array:
+## [green trees, blossom trees] for a field of this many rows. Added land gets groves on both sides. None stand where something is.
+static func trees(rows: int, used: Array[Rect2i]) -> Array:
 	var more := rows - FIRST_ROWS
 	var lists := []
 	for list: Array[Vector2i] in [TREES, BLOSSOMS]:
@@ -85,7 +242,10 @@ static func trees(rows: int) -> Array:
 	for y in range(22, FIRST_ROWS + more, 3):
 		lists[y % 2].append(Vector2i(25 + (y * 5) % 11, y))
 		lists[1 - y % 2].append(Vector2i(-7 + y % 4, y))
-	return lists
+	for i in GROVES.size():
+		if not used.any(func(rect: Rect2i) -> bool: return rect.grow(1).has_point(GROVES[i])):
+			lists[1 if i % 4 == 3 else 0].append(GROVES[i])
+	return lists.map(func(list: Array) -> Array: return list.filter(func(tile: Vector2i) -> bool: return not used.any(func(rect: Rect2i) -> bool: return rect.has_point(tile))))
 
 
 func _sale_sign() -> void:
@@ -98,36 +258,27 @@ func _sale_sign() -> void:
 	add_child(kit.node())
 
 
-## Where a player stands to look after a pen.
-static func gate(kind: String) -> Vector2i:
-	var pen: Rect2i = PENS[kind]
-	return Vector2i(pen.position.x - 1, pen.position.y + pen.size.y / 2)
-
-
-## Where penned animals wander, away from the fence and what stands at the back.
-static func roam(kind: String) -> Rect2:
-	var room := Rect2(PENS[kind]).grow(-1.0)
-	return room.grow_side(SIDE_TOP, -1.4) if PENS[kind].position.x > 40 else room
+## Where animals wander in their home, away from the fence and what stands at the back.
+static func roam(kind: String, at: Rect2i) -> Rect2:
+	var room := Rect2(at).grow(-1.0)
+	return room if kind in ["chicken", "cow"] else room.grow_side(SIDE_TOP, -1.4)
 
 
 func _process(delta: float) -> void:
-	_rotor.rotate_z(delta * wind_speed)
+	if _rotor:
+		_rotor.rotate_z(delta * wind_speed)
 	_wheel.rotate_x(delta * 0.6)
 
 
-func _farm_ground(house: Rect2i) -> void:
-	var door := Vector2(house.position.x + house.size.x / 2.0, house.end.y)
-	var paths: Array[PackedVector2Array] = [
-		[Vector2(10, 34 + _more), Vector2(10, 21.6 + _more)], [Vector2(-1.6, 21.4 + _more), Vector2(21.6, 21.4 + _more)],
-		[Vector2(-1.4, 21.4 + _more), Vector2(-1.4, 5.8)], [Vector2(21.6, 21.4 + _more), Vector2(21.6, 5.0)],
-		[Vector2(-1.4, 5.8), Vector2(21.6, 5.4)],
-		[Vector2(21.6, 5.0), Vector2(26, 4.8)], [Vector2(-40, 30 + _more), Vector2(92, 30 + _more)],
-		[Vector2(26, 4.8), Vector2(31, 6.3)], [Vector2(31, 6.3), Vector2(39.6, 6.3)], [Vector2(39.6, 0.2), Vector2(39.6, 16.6)],
-		[Vector2(39.6, 12.5), Vector2(50.6, 12.5)], [Vector2(50.6, 0.2), Vector2(50.6, 16.6)],
-	]
-	# Flat stones from the door, along the yard in front of the house, and around the plaza at the gate.
-	var paved: Array[PackedVector2Array] = [[door - Vector2(0.9, 0.2), door + Vector2(-0.9, 0.9)], [door + Vector2(0.9, -0.2), door + Vector2(0.9, 0.9)],
-		[Vector2(8.6, 22 + _more), Vector2(11.4, 22 + _more)], [Vector2(10, 23.0 + _more), Vector2(10, 27 + _more)]]
+func _farm_ground() -> void:
+	var paths: Array[PackedVector2Array] = [[Vector2(10, 34 + _more), Vector2(10, 21.6 + _more)], [Vector2(-40, 30 + _more), Vector2(92, 30 + _more)]]
+	paths.append_array(_ways)
+	# Flat stones around the plaza at the gate, and in front of the house.
+	var paved: Array[PackedVector2Array] = [[Vector2(8.6, 22 + _more), Vector2(11.4, 22 + _more)], [Vector2(10, 23.0 + _more), Vector2(10, 27 + _more)]]
+	if _settled:
+		var house: Rect2i = _places["house"]
+		var door := Vector2(house.position.x + house.size.x / 2.0, house.end.y)
+		paved.append_array([[door - Vector2(0.9, 0.2), door + Vector2(-0.9, 0.9)], [door + Vector2(0.9, -0.2), door + Vector2(0.9, 0.9)]])
 	_ground(Rect2(-40, -32, 132, 72 + _more), 0.5, paths, paved)
 	var kit := MeshKit.new()
 	# A round plaza where the paths meet, with flowers around it.
@@ -150,7 +301,7 @@ func paint_house(look: Dictionary) -> void:
 		_house_node.queue_free()
 	var tier := int(look["tier"])
 	_house_node = house_model(Color(look["roof"]), Color(look["walls"]), tier, look["doneAt"] != null)
-	_house_node.position = _middle(_house_at)
+	_house_node.position = _middle(_places["house"])
 	add_child(_house_node)
 	_house_node.add_child(_smoke(grown(Vector3(-1.6, 4.5 + STOREYS[tier - 1], -0.75))))
 
@@ -439,7 +590,7 @@ func _market(rect: Rect2i) -> void:
 	kit.ball(who + Vector3(0, 1.68, -0.05), Vector3(0.4, 0.33, 0.38), Color("#3a2a22", MeshKit.FUR), 10)
 	kit.tube(who + Vector3(0, 1.79, 0), 0.32, 0.3, 0.04, Color("#e8c46b"))
 	kit.tube(who + Vector3(0, 1.88, 0), 0.18, 0.15, 0.15, Color("#e8c46b"))
-	add_child(kit.node())
+	_into.add_child(kit.node())
 
 
 static func barn_model(step := 1) -> MeshInstance3D:
@@ -548,11 +699,12 @@ static func _barn_finery(kit: MeshKit, front: Vector3, tall_by: float, step: int
 		kit.prism(at - Vector3(0, 0.12, 0), Vector3(0.2, 0.22, 0.02), [Color("#ffd23c"), Color("#5fa8d8"), Color("#fff7ea"), Color("#8fcf5a")][i % 4], Vector3(0, 0, PI))
 
 
-func _barn() -> void:
+## What stands beside the barn, once there is one.
+func _silo() -> MeshInstance3D:
 	var red := Color("#b3302a", MeshKit.WOODEN)
 	var trim := TRIM
 	var kit := MeshKit.new()
-	var silo := _middle(SOLID["silo"])
+	var silo := _middle(SILO)
 	kit.tube(silo + Vector3(0, 0.12, 0), 1.0, 0.98, 0.26, STONE)
 	kit.tube(silo + Vector3(0, 2.4, 0), 0.92, 0.92, 4.8, red.lightened(0.05))
 	for i in 5:
@@ -567,13 +719,13 @@ func _barn() -> void:
 	for i in 12:
 		kit.box(silo + Vector3(0, 0.6 + i * 0.35, 0.98), Vector3(0.32, 0.05, 0.05), Color("#dfe4e8"))
 	for spot: Array in [[-0.95, 0.31, 0.0], [0.0, 0.31, 0.06], [0.95, 0.31, 0.0], [-0.45, 0.88, 0.05]]:
-		_hay(kit, _middle(SOLID["hay"]) + Vector3(spot[0], spot[1], 0), spot[2])
+		_hay(kit, _middle(HAY) + Vector3(spot[0], spot[1], 0), spot[2])
 	# A fork leans on the pile.
-	var fork := _middle(SOLID["hay"]) + Vector3(0.65, 0.62, 0.3)
+	var fork := _middle(HAY) + Vector3(0.65, 0.62, 0.3)
 	kit.box(fork, Vector3(0.05, 1.3, 0.05), WOOD.lightened(0.2), Vector3(-0.2, 0, 0.35))
 	for x: float in [-0.09, 0.0, 0.09]:
 		kit.box(fork + Vector3(-0.26 + x, 0.76, -0.16), Vector3(0.025, 0.3, 0.025), IRON, Vector3(-0.2, 0, 0.35))
-	add_child(kit.node())
+	return kit.node()
 
 
 func _hay(kit: MeshKit, at: Vector3, turn: float) -> void:
@@ -586,7 +738,7 @@ func _hay(kit: MeshKit, at: Vector3, turn: float) -> void:
 
 
 func _greenhouse() -> void:
-	var c := _middle(SOLID["greenhouse"])
+	var c := _middle(DRAWN["greenhouse"])
 	var frame := MeshKit.new()
 	var white := Color("#eef4f4")
 	frame.box(c + Vector3(0, 0.15, 0), Vector3(4.3, 0.3, 5.0), STONE)
@@ -615,7 +767,7 @@ func _greenhouse() -> void:
 		_planter(frame, c + Vector3(side * 1.05, 0, 2.75), 0.95)
 		for z: float in [-1.8, -0.6, 0.6, 1.8]:
 			frame.slab(c + Vector3(0, 0, z), Vector2(side * 2.1, 2.05), Vector2(0, 3.2), 0.04, white, 0.0, 0.05)
-	add_child(frame.node())
+	_into.add_child(frame.node())
 	var glass := MeshKit.new()
 	for side: float in [-1.0, 1.0]:
 		glass.slab(c, Vector2(side * 2.1, 2.05), Vector2(0, 3.2), 4.8, Color.WHITE, 0.0, 0.03)
@@ -627,12 +779,12 @@ func _greenhouse() -> void:
 	material.roughness = 0.1
 	panes.material_override = material
 	panes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(panes)
+	_into.add_child(panes)
 
 
-func _small_buildings() -> void:
+func _shed() -> void:
 	var kit := MeshKit.new()
-	var shed := _middle(SOLID["shed"])
+	var shed := _middle(DRAWN["shed"])
 	for x: float in [-2.0, 0.0, 2.0]:
 		for z: float in [-1.4, 1.4]:
 			kit.box(shed + Vector3(x, 1.05, z), Vector3(0.18, 2.1, 0.18), WOOD)
@@ -655,7 +807,12 @@ func _small_buildings() -> void:
 			var log := shed + Vector3(2.38, 0.14 + row * 0.22, -0.75 + i * 0.25 + row * 0.12)
 			kit.tube(log, 0.12, 0.12, 0.7, DARK_WOOD.lightened(0.1), Vector3(0, 0, PI / 2.0), 8)
 			kit.tube(log + Vector3(0.01, 0, 0), 0.09, 0.09, 0.71, Color("#e3bd86"), Vector3(0, 0, PI / 2.0), 8)
-	var well := _middle(SOLID["well"])
+	_into.add_child(kit.node())
+
+
+func _well() -> void:
+	var kit := MeshKit.new()
+	var well := _middle(DRAWN["well"])
 	kit.tube(well + Vector3(0, 0.32, 0), 0.66, 0.62, 0.62, STONE.darkened(0.2))
 	for row in 3:
 		for i in 11:
@@ -670,7 +827,12 @@ func _small_buildings() -> void:
 	for side: float in [-0.62, 0.62]:
 		kit.box(well + Vector3(side, 1.0, 0), Vector3(0.12, 1.9, 0.12), WOOD)
 	kit.roof(well + Vector3(0, 1.85, 0), 1.5, 0.7, 1.7, ROOF, WOOD, PI / 2.0)
-	var mill := _middle(SOLID["windmill"])
+	_into.add_child(kit.node())
+
+
+func _windmill() -> void:
+	var kit := MeshKit.new()
+	var mill := _middle(DRAWN["windmill"])
 	for x: float in [-1.0, 1.0]:
 		for z: float in [-1.0, 1.0]:
 			kit.box(mill + Vector3(x * 0.55, 2.1, z * 0.55), Vector3(0.14, 4.3, 0.14), WOOD, Vector3(-z * 0.13, 0, x * 0.13))
@@ -679,7 +841,7 @@ func _small_buildings() -> void:
 		for lean: float in [-1.0, 1.0]:
 			kit.box(mill + Vector3(0, y - 0.5, 0.78 - y * 0.12), Vector3(0.06, 1.5 - y * 0.1, 0.05), WOOD.lightened(0.12), Vector3(-0.13, 0, lean * (0.86 - y * 0.05)))
 	kit.box(mill + Vector3(0, 4.3, 0), Vector3(0.5, 0.4, 0.9), DARK_WOOD)
-	add_child(kit.node())
+	_into.add_child(kit.node())
 	var blades := MeshKit.new()
 	for i in 8:
 		var turn := TAU * i / 8.0
@@ -688,13 +850,13 @@ func _small_buildings() -> void:
 	blades.ball(Vector3.ZERO, Vector3.ONE * 0.35, DARK_WOOD, 8)
 	_rotor = blades.node()
 	_rotor.position = mill + Vector3(0, 4.3, 0.55)
-	add_child(_rotor)
+	_into.add_child(_rotor)
 
 
 ## Two steps with a red runner, for the cups this farm has won.
 func _trophy_stand() -> void:
 	var kit := MeshKit.new()
-	var at := _middle(SOLID["trophies"])
+	var at := _middle(DRAWN["trophies"])
 	for step: Array in [[0.4, 0.24, 0.46], [0.8, -0.2, 0.42]]:
 		var top: float = step[0]
 		kit.box(at + Vector3(0, top / 2.0, step[1]), Vector3(1.92, top, step[2]), WOOD)
@@ -709,29 +871,33 @@ func _trophy_stand() -> void:
 	kit.box(at + Vector3(0, 0.2, 0.495), Vector3(0.62, 0.15, 0.02), DARK_WOOD.lightened(0.05))
 	for i in 3:
 		kit.ball(at + Vector3(-0.18 + i * 0.18, 0.2, 0.51), Vector3(0.09, 0.09, 0.03), Color("#ffd873"), 8)
-	add_child(kit.node())
+	_into.add_child(kit.node())
 
 
+## The cups this farm has won, once there is a stand for them.
 func show_trophies(list: Array) -> void:
-	if _trophies:
+	_won = list
+	if not _built.has("trophies"):
+		return
+	if is_instance_valid(_trophies):
 		_trophies.free()
-		_trophies = null
+	_trophies = null
 	if not list.is_empty():
 		_trophies = TrophyModels.on_stand(list)
-		_trophies.position = _middle(SOLID["trophies"])
-		add_child(_trophies)
+		_trophies.position = _middle(DRAWN["trophies"])
+		_built["trophies"].add_child(_trophies)
 
 
 ## A round-topped box on a post, with a small flower bed at its foot.
 func _order_board() -> void:
 	var kit := MeshKit.new()
-	Cargo.board(kit, _middle(SOLID["orders"]))
-	add_child(kit.node())
+	Cargo.board(kit, _middle(DRAWN["orders"]))
+	_into.add_child(kit.node())
 
 
 func _mailbox() -> void:
 	var kit := MeshKit.new()
-	var at := Vector3(MAILBOX.x + 0.5, 0, MAILBOX.y + 0.5)
+	var at := _middle(DRAWN["mailbox"])
 	var blue := Color("#3f78c8")
 	for i in 7:
 		var turn := TAU * i / 7.0
@@ -759,13 +925,13 @@ func _mailbox() -> void:
 		kit.ball(at + Vector3(side * 0.032, 1.215, 0.39), Vector3(0.085, 0.08, 0.025), Color("#e2574c"), 9)
 	kit.prism(at + Vector3(0, 1.17, 0.39), Vector3(0.12, 0.07, 0.022), Color("#e2574c"), Vector3(0, 0, PI))
 	kit.tube(at + Vector3(0.24, 1.2, 0.05), 0.035, 0.035, 0.04, Color("#f0c14b"), Vector3(0, 0, PI / 2.0), 10)
-	add_child(kit.node())
+	_into.add_child(kit.node())
 	var flag := MeshKit.new()
 	flag.box(Vector3(0, 0.17, 0), Vector3(0.025, 0.38, 0.04), Color("#c4402c"))
 	flag.box(Vector3(0.1, 0.32, 0), Vector3(0.22, 0.15, 0.03), Color("#e2382c"))
 	_flag = flag.node()
 	_flag.position = at + Vector3(0.27, 1.2, 0.05)
-	add_child(_flag)
+	_into.add_child(_flag)
 	# A gift on top, tied with a ribbon.
 	var letter := MeshKit.new()
 	letter.box(Vector3(0, 0.13, 0), Vector3(0.34, 0.26, 0.34), Color("#fff3da"))
@@ -778,7 +944,7 @@ func _mailbox() -> void:
 	_letter = letter.node()
 	_letter.position = at + Vector3(0, 1.44, 0)
 	_letter.rotation.y = 0.35
-	add_child(_letter)
+	_into.add_child(_letter)
 	show_mail(false)
 
 
@@ -788,7 +954,7 @@ func show_mail(waiting: bool) -> void:
 
 
 func _pond() -> void:
-	var c := _middle(SOLID["pond"])
+	var c := _middle(DRAWN["pond"])
 	var kit := MeshKit.new()
 	_pool(c + Vector3(0, 0.035, 0), Vector2(5.6, 5.4))
 	for i in 22:
@@ -825,15 +991,14 @@ func _pond() -> void:
 		model.position = c + duck[1]
 		model.rotation.y = PI / 2.0
 		model.scale = Vector3.ONE * 1.1
-		add_child(model)
-	add_child(kit.node())
+		_into.add_child(model)
+	_into.add_child(kit.node())
 
 
-## Gazebo, pergola, beehives and beds of flowers.
-func _garden() -> void:
+func _gazebo() -> void:
 	var kit := MeshKit.new()
 	var white := Color("#f7f3ea", MeshKit.WOODEN)
-	var c := _middle(SOLID["gazebo"])
+	var c := _middle(DRAWN["gazebo"])
 	kit.tube(c + Vector3(0, 0.12, 0), 1.45, 1.4, 0.24, STONE, Vector3.ZERO, 8)
 	kit.tube(c + Vector3(0, 0.27, 0), 1.25, 1.25, 0.06, Color("#d9c7a5", MeshKit.WOODEN), Vector3.ZERO, 8)
 	for i in 8:
@@ -856,10 +1021,14 @@ func _garden() -> void:
 	kit.ball(c + Vector3(0, 2.95, 0), Vector3(0.18, 0.3, 0.18), Color("#f0c14b"), 8)
 	kit.ring(c + Vector3(0, 0.62, 0), 0.62, 0.05, WOOD.lightened(0.2), Vector3.ZERO, 12)
 	_planter(kit, c + Vector3(0, 0.25, 0), 0.9)
+	_into.add_child(kit.node())
 
-	# Beehives on stands.
+
+## On stands.
+func _hives() -> void:
+	var kit := MeshKit.new()
 	for i in 3:
-		var hive := _middle(SOLID["hives"]) + Vector3(-1.2 + i * 1.2, 0, 0)
+		var hive := _middle(DRAWN["hives"]) + Vector3(-1.2 + i * 1.2, 0, 0)
 		for x: float in [-0.25, 0.25]:
 			kit.box(hive + Vector3(x, 0.1, 0), Vector3(0.09, 0.2, 0.5), DARK_WOOD)
 		for k in 3:
@@ -867,9 +1036,13 @@ func _garden() -> void:
 			kit.box(hive + Vector3(0, 0.35 + k * 0.27, 0.29), Vector3(0.2, 0.05, 0.03), DARK_WOOD)
 		kit.box(hive + Vector3(0, 1.04, 0), Vector3(0.76, 0.1, 0.68), Color("#c98d3e", MeshKit.WOODEN))
 		kit.box(hive + Vector3(0, 0.24, 0.32), Vector3(0.36, 0.04, 0.12), WOOD)
+	_into.add_child(kit.node())
 
-	# Pergola with wisteria and a bench.
-	c = _middle(SOLID["pergola"])
+
+## With wisteria and a bench.
+func _pergola() -> void:
+	var kit := MeshKit.new()
+	var c := _middle(DRAWN["pergola"])
 	for x: float in [-1.6, 1.6]:
 		for z: float in [-1.0, 1.0]:
 			kit.box(c + Vector3(x, 1.1, z), Vector3(0.18, 2.2, 0.18), WOOD)
@@ -891,14 +1064,7 @@ func _garden() -> void:
 		var tint := Color("#9b7ae0").lightened(0.14 * (i % 3))
 		for k in 3:
 			kit.ball(at + Vector3(0.12 * (i % 2), -0.14 - k * 0.17, 0.14), Vector3(0.34 - k * 0.08, 0.27, 0.32 - k * 0.08), Color(tint, MeshKit.LEAFY), 6)
-	add_child(kit.node())
-
-	var flowers := MeshKit.new()
-	for id: String in ["sunflowers", "lavender", "tulips"]:
-		_flower_bed(flowers, SOLID[id], id)
-	var beds := flowers.node()
-	beds.material_override = MeshKit.windy(0.08, 0.35)
-	add_child(beds)
+	_into.add_child(kit.node())
 
 
 func _flower_bed(kit: MeshKit, bed: Rect2i, kind: String) -> void:
@@ -975,28 +1141,39 @@ func _fence() -> void:
 	var b := Vector2(yard(FIRST_ROWS + _more).end)
 	var kit := MeshKit.new()
 	_arch(kit, Vector3(10, 0, b.y), "Town")
-	for at: Vector3 in [Vector3(-2.4, 0, 6.8), Vector3(20.6, 0, 6.8), Vector3(-2.4, 0, 20 + _more), Vector3(22.6, 0, 20 + _more), Vector3(38.3, 0, 5.0), Vector3(40.3, 0, 11.6), Vector3(51.4, 0, 4.5), Vector3(51.4, 0, 12.5)]:
-		_lamp(kit, at)
-	if _more >= 10:
-		for x: float in [-2.4, 22.6]:
-			_lamp(kit, Vector3(x, 0, 21))
+	var lamps: Array[Vector2] = [Vector2(7.2, 23.6 + _more), Vector2(12.8, 23.6 + _more)]
+	for kind: String in VISITED:
+		if _places.has(kind) and (kind != "house" or _settled):
+			var door := Vector2(front(kind, _places[kind]))
+			lamps.append_array([door + Vector2(0.5, -1.3), door + Vector2(0.5, 2.3)] if kind in PENS else [door + Vector2(-1.4, 0.35), door + Vector2(2.4, 0.35)])
+	for at in lamps:
+		if not _is_used(at.x, at.y):
+			_lamp(kit, Vector3(at.x, 0, at.y))
 	add_child(kit.node())
 
 
-## Tall grass and wild flowers where nobody walks: along the paths, the fence and the walls.
+## Tall grass and wild flowers where nobody walks: along the field, the fence and the walls.
 func _wild_edges() -> void:
 	var spots: Array = [[], [], [], []]
-	var south := FIRST_ROWS + _more
+	var b := Rect2(yard(FIRST_ROWS + _more)).grow(-0.6)
 	var lines := [
-		[Vector2(-0.35, 7.4), Vector2(-0.35, south + 0.2)], [Vector2(20.45, 7.4), Vector2(20.45, south + 0.2)], [Vector2(-8.4, 24.6 + _more), Vector2(7.6, 24.6 + _more)],
-		[Vector2(12.4, 24.6 + _more), Vector2(38, 24.6 + _more)], [Vector2(-8.4, -5.4), Vector2(38, -5.4)], [Vector2(0, 4.3), Vector2(1.7, 4.3)], [Vector2(7.6, 4.3), Vector2(12.6, 4.3)],
-		[Vector2(17.4, 4.3), Vector2(20.5, 4.2)], [Vector2(-3, 22.9 + _more), Vector2(6, 22.9 + _more)], [Vector2(13.8, 22.9 + _more), Vector2(23, 22.9 + _more)],
-		[Vector2(2.2, 0.7), Vector2(6.8, 0.7)], [Vector2(-30, 27.6 + _more), Vector2(6, 27.8 + _more)], [Vector2(14, 27.8 + _more), Vector2(50, 27.6 + _more)],
+		[Vector2(b.position.x, b.end.y - 0.8), Vector2(7.6, b.end.y - 0.8)], [Vector2(12.4, b.end.y - 0.8), Vector2(b.end.x, b.end.y - 0.8)],
+		[Vector2(b.position.x, -5.4), Vector2(b.end.x, -5.4)], [Vector2(-30, 27.6 + _more), Vector2(6, 27.8 + _more)], [Vector2(14, 27.8 + _more), Vector2(50, 27.6 + _more)],
 	]
+	var around: Array[Rect2] = []
+	if _settled:
+		if _field.has_area():
+			around.append(Rect2(_field).grow(0.55))
+		for kind: String in _places:
+			around.append(Rect2(_places[kind]).grow(0.3))
+	for area in around:
+		lines.append_array([[area.position, Vector2(area.end.x, area.position.y)], [Vector2(area.position.x, area.end.y), area.end], [area.position, Vector2(area.position.x, area.end.y)], [Vector2(area.end.x, area.position.y), area.end]])
 	for line: Array in lines:
 		var long: float = line[0].distance_to(line[1])
 		for i in int(long * 1.5):
 			var at: Vector2 = line[0].lerp(line[1], _random.randf()) + Vector2(_random.randf_range(-0.3, 0.3), _random.randf_range(-0.35, 0.35))
+			if _is_used(at.x, at.y):
+				continue
 			spots[0 if i % 5 < 3 else 1 + _random.randi() % 3].append(Vector3(at.x, 0, at.y))
 	for i in 4:
 		var places: Array[Vector3] = []
@@ -1004,27 +1181,24 @@ func _wild_edges() -> void:
 		_scatter(_wild([Color.TRANSPARENT, Color("#f7f1f4"), Color("#f3c84a"), Color("#b58ae0")][i]), places, 0.75, 1.3, null, false)
 
 
-## The barn and all fences, as good as the owner made them.
+## The barn, the homes of the animals and all fences, as good as the owner made them.
 func show_ranch(ranch: Dictionary) -> void:
-	for old: Node3D in _ranch:
-		old.free()
-	var barn := barn_model(int(ranch["barn"]))
-	barn.position = _middle(SOLID["barn"])
-	_ranch = [barn, _all_fences(int(ranch["fence"])), _greenhouse_front(int(ranch.get("greenhouse", 0)))]
-	for part: Node3D in _ranch:
-		add_child(part)
+	var before := _ranch_look
+	_ranch_look = {"barn": maxi(1, int(ranch["barn"])), "fence": int(ranch["fence"]), "greenhouse": maxi(1, int(ranch.get("greenhouse", 1)))}
+	if _border == null or before["fence"] != _ranch_look["fence"]:
+		if _border:
+			_border.free()
+		_border = _outer_fence(int(_ranch_look["fence"]))
+		add_child(_border)
+	for kind: String in _built.keys():
+		if (kind in PENS and before["fence"] != _ranch_look["fence"]) or (kind in ["barn", "greenhouse"] and before[kind] != _ranch_look[kind]):
+			_raise(kind)
 
 
-## What stands in front of the greenhouse: boards over the door, or more and more flowers.
+## What grows around the door of the greenhouse: more and more flowers.
 func _greenhouse_front(step: int) -> MeshInstance3D:
 	var kit := MeshKit.new()
-	var door := _middle(SOLID["greenhouse"]) + Vector3(0, 0, 2.46)
-	if step == 0:
-		for lean: float in [-0.75, 0.75]:
-			kit.box(door + Vector3(0, 1.15, 0.03 + lean * 0.03), Vector3(1.75, 0.2, 0.06), WOOD, Vector3(0, 0, lean))
-			for end: float in [-1.0, 1.0]:
-				kit.ball(door + Vector3(cos(lean) * 0.75 * end, 1.15 + sin(lean) * 0.75 * end, 0.09), Vector3.ONE * 0.06, IRON, 8)
-		return kit.node()
+	var door := _middle(DRAWN["greenhouse"]) + Vector3(0, 0, 2.46)
 	# A round arch over the door with roses on it.
 	for side: float in [-1.0, 1.0]:
 		kit.box(door + Vector3(side * 0.72, 0.95, 0.12), Vector3(0.09, 1.9, 0.09), Color("#f4f8f6", MeshKit.WOODEN))
@@ -1050,7 +1224,7 @@ func _greenhouse_front(step: int) -> MeshInstance3D:
 	return kit.node()
 
 
-func _all_fences(step: int) -> MeshInstance3D:
+func _outer_fence(step: int) -> MeshInstance3D:
 	var kit := MeshKit.new()
 	var a := Vector2(YARD.position)
 	var b := Vector2(yard(FIRST_ROWS + _more).end)
@@ -1060,15 +1234,6 @@ func _all_fences(step: int) -> MeshInstance3D:
 	]
 	for run in runs:
 		fence(kit, run[0], run[1], 0.8, step)
-	for kind: String in PENS:
-		var pen := Rect2(PENS[kind])
-		var entry := gate(kind).y + 0.5
-		for run: PackedVector2Array in [
-			[pen.position, Vector2(pen.end.x, pen.position.y)], [Vector2(pen.end.x, pen.position.y), pen.end],
-			[Vector2(pen.position.x, pen.end.y), pen.end], [pen.position, Vector2(pen.position.x, entry - 0.8)],
-			[Vector2(pen.position.x, entry + 0.8), Vector2(pen.position.x, pen.end.y)],
-		] as Array[PackedVector2Array]:
-			fence(kit, run[0], run[1], 0.7, step)
 	return kit.node()
 
 
@@ -1114,37 +1279,64 @@ static func fence(kit: MeshKit, from: Vector2, to: Vector2, height: float, step:
 	kit.box(middle + Vector3(0, height * 0.88, 0), Vector3(maxf(along.x * length, 0.09), 0.1, maxf(along.y * length, 0.09)), DARK_WOOD)
 
 
-func _pens() -> void:
+## The home of one kind of animal: gate, trough and shelter, inside its fence.
+func _pen(kind: String, step: int) -> void:
+	var random := RandomNumberGenerator.new()
+	random.seed = 11 + PENS.find(kind)
 	var kit := MeshKit.new()
-	for kind: String in PENS:
-		var pen := Rect2(PENS[kind])
-		var entry := gate(kind).y + 0.5
-		if kind in ["chicken", "pig"]:
-			kit.box(Vector3(pen.get_center().x, 0.012, pen.get_center().y), Vector3(pen.size.x, 0.03, pen.size.y), Color("#a87e4e" if kind == "chicken" else "#9a7048", MeshKit.SCUFFED))
-		# Low white gate, so the opening reads as the way in.
-		for y: float in [0.25, 0.5]:
-			kit.box(Vector3(pen.position.x, y, entry), Vector3(0.08, 0.1, 1.6), TRIM)
-		kit.box(Vector3(pen.position.x, 0.4, entry), Vector3(0.07, 0.09, 1.55), TRIM, Vector3(0.3, 0, 0))
-		for z: float in [-0.82, 0.82]:
-			kit.box(Vector3(pen.position.x, 0.5, entry + z), Vector3(0.2, 1.0, 0.2), TRIM)
-			kit.ball(Vector3(pen.position.x, 1.04, entry + z), Vector3.ONE * 0.2, Color("#e2574c"), 8)
-		var trough := Vector3(pen.end.x - 1.6, 0, pen.end.y - 0.7)
-		kit.box(trough + Vector3(0, 0.24, 0), Vector3(1.4, 0.26, 0.5), WOOD)
-		for x: float in [-0.6, 0.6]:
-			kit.box(trough + Vector3(x, 0.16, 0), Vector3(0.12, 0.32, 0.6), DARK_WOOD)
-		kit.box(trough + Vector3(0, 0.35, 0), Vector3(1.25, 0.06, 0.36), Color("#e0b647"))
-		for i in 16:
-			kit.leaf(trough + Vector3(-0.55 + i * 0.073, 0.36, 0.1 * (i % 3 - 1)), Vector3(0.06 * (i % 3 - 1), 0.13, 0.07), 0.06, Color("#f0cd66"))
-		var tub := Vector3(pen.position.x + 1.2, 0, pen.end.y - 0.8)
-		kit.tube(tub + Vector3(0, 0.15, 0), 0.4, 0.44, 0.3, Color("#8d979f"))
-		kit.tube(tub + Vector3(0, 0.3, 0), 0.38, 0.38, 0.02, Color("#5cc3dd"))
-		kit.ring(tub + Vector3(0, 0.3, 0), 0.42, 0.035, Color("#b4bdc4"))
-		for i in 26:
-			var at := Vector3(_random.randf_range(pen.position.x + 0.5, pen.end.x - 0.5), 0.03, _random.randf_range(pen.position.y + 0.5, pen.end.y - 0.5))
-			var turn := _random.randf() * TAU
-			kit.leaf(at, Vector3(cos(turn) * 0.24, 0.03, sin(turn) * 0.24), 0.06, Color("#e6c566") if kind in ["chicken", "pig"] else Color("#a5d05c"))
-	# Coop, at the back of the chicken pen.
-	var coop := Vector3(PENS["chicken"].end.x - 1.5, 0, PENS["chicken"].position.y + 1.1)
+	var pen := Rect2(DRAWN[kind])
+	var entry := front(kind, DRAWN[kind]).y + 0.5
+	if kind in ["chicken", "pig"]:
+		kit.box(Vector3(pen.get_center().x, 0.012, pen.get_center().y), Vector3(pen.size.x, 0.03, pen.size.y), Color("#a87e4e" if kind == "chicken" else "#9a7048", MeshKit.SCUFFED))
+	# Low white gate, so the opening reads as the way in.
+	for y: float in [0.25, 0.5]:
+		kit.box(Vector3(pen.position.x, y, entry), Vector3(0.08, 0.1, 1.6), TRIM)
+	kit.box(Vector3(pen.position.x, 0.4, entry), Vector3(0.07, 0.09, 1.55), TRIM, Vector3(0.3, 0, 0))
+	for z: float in [-0.82, 0.82]:
+		kit.box(Vector3(pen.position.x, 0.5, entry + z), Vector3(0.2, 1.0, 0.2), TRIM)
+		kit.ball(Vector3(pen.position.x, 1.04, entry + z), Vector3.ONE * 0.2, Color("#e2574c"), 8)
+	var trough := Vector3(pen.end.x - 1.6, 0, pen.end.y - 0.7)
+	kit.box(trough + Vector3(0, 0.24, 0), Vector3(1.4, 0.26, 0.5), WOOD)
+	for x: float in [-0.6, 0.6]:
+		kit.box(trough + Vector3(x, 0.16, 0), Vector3(0.12, 0.32, 0.6), DARK_WOOD)
+	kit.box(trough + Vector3(0, 0.35, 0), Vector3(1.25, 0.06, 0.36), Color("#e0b647"))
+	for i in 16:
+		kit.leaf(trough + Vector3(-0.55 + i * 0.073, 0.36, 0.1 * (i % 3 - 1)), Vector3(0.06 * (i % 3 - 1), 0.13, 0.07), 0.06, Color("#f0cd66"))
+	var tub := Vector3(pen.position.x + 1.2, 0, pen.end.y - 0.8)
+	kit.tube(tub + Vector3(0, 0.15, 0), 0.4, 0.44, 0.3, Color("#8d979f"))
+	kit.tube(tub + Vector3(0, 0.3, 0), 0.38, 0.38, 0.02, Color("#5cc3dd"))
+	kit.ring(tub + Vector3(0, 0.3, 0), 0.42, 0.035, Color("#b4bdc4"))
+	for i in 26:
+		var at := Vector3(random.randf_range(pen.position.x + 0.5, pen.end.x - 0.5), 0.03, random.randf_range(pen.position.y + 0.5, pen.end.y - 0.5))
+		var turn := random.randf() * TAU
+		kit.leaf(at, Vector3(cos(turn) * 0.24, 0.03, sin(turn) * 0.24), 0.06, Color("#e6c566") if kind in ["chicken", "pig"] else Color("#a5d05c"))
+	for run: PackedVector2Array in [
+		[pen.position, Vector2(pen.end.x, pen.position.y)], [Vector2(pen.end.x, pen.position.y), pen.end],
+		[Vector2(pen.position.x, pen.end.y), pen.end], [pen.position, Vector2(pen.position.x, entry - 0.8)],
+		[Vector2(pen.position.x, entry + 0.8), Vector2(pen.position.x, pen.end.y)],
+	] as Array[PackedVector2Array]:
+		fence(kit, run[0], run[1], 0.7, step)
+	match kind:
+		"chicken":
+			_coop(kit)
+		"duck":
+			_duck_home(kit)
+		"goat":
+			_goat_home(kit)
+		"pig":
+			_pig_home(kit)
+		"sheep":
+			_sheep_home(kit)
+		"bunny":
+			_bunny_home(kit)
+		"horse":
+			_stable(kit)
+	_into.add_child(kit.node())
+
+
+## At the back of the chicken pen.
+func _coop(kit: MeshKit) -> void:
+	var coop := Vector3(DRAWN["chicken"].end.x - 1.5, 0, DRAWN["chicken"].position.y + 1.1)
 	kit.box(coop + Vector3(0, 0.85, 0), Vector3(1.9, 1.1, 1.3), WOOD.lightened(0.08))
 	for i in 5:
 		kit.box(coop + Vector3(0, 0.42 + i * 0.22, 0.65), Vector3(1.92, 0.2, 0.05), Color("#e9c27f", MeshKit.WOODEN).darkened(0.05 * (i % 2)))
@@ -1160,13 +1352,14 @@ func _pens() -> void:
 	kit.box(coop + Vector3(0, 0.75, 0.66), Vector3(0.5, 0.65, 0.04), DARK_WOOD)
 	kit.box(coop + Vector3(0, 0.22, 1.0), Vector3(0.42, 0.05, 0.85), WOOD, Vector3(0.5, 0, 0))
 	kit.roof(coop + Vector3(0, 1.4, 0), 2.1, 0.8, 1.7, ROOF, WOOD)
-	_duck_home(kit)
-	_goat_home(kit)
-	_pig_home(kit)
-	_sheep_home(kit)
-	_bunny_home(kit)
-	_stable(kit)
-	add_child(kit.node())
+
+
+## Whether something stands here or crops grow here, so that nothing wild does.
+func _is_used(x: float, y: float) -> bool:
+	var at := Vector2(x, y)
+	if _way_tiles.has(Vector2i(floori(x), floori(y))) or (_field.has_area() and _settled and Rect2(_field).grow(0.3).has_point(at)):
+		return true
+	return _places.keys().any(func(kind: String) -> bool: return (kind != "house" or _settled) and Rect2(_places[kind]).has_point(at))
 
 
 ## A little blue-roofed house by the ducks' own pool.
@@ -1186,7 +1379,7 @@ func _duck_home(kit: MeshKit) -> void:
 			for k in 7:
 				kit.leaf(pad + Vector3(0, 0.01, 0), Vector3(cos(k * 0.9) * 0.12, 0.09, sin(k * 0.9) * 0.12), 0.08, Color("#f7a8c8") if i else Color("#fff4f7"))
 			kit.ball(pad + Vector3(0, 0.05, 0), Vector3.ONE * 0.07, Color("#ffd23c"), 6)
-	var home := Vector3(PENS["duck"].end.x - 1.4, 0, PENS["duck"].position.y + 0.95)
+	var home := Vector3(DRAWN["duck"].end.x - 1.4, 0, DRAWN["duck"].position.y + 0.95)
 	kit.box(home + Vector3(0, 0.62, 0), Vector3(1.6, 0.9, 1.15), Color("#f3ead8", MeshKit.WOODEN))
 	for i in 4:
 		kit.box(home + Vector3(0, 0.3 + i * 0.21, 0.58), Vector3(1.62, 0.18, 0.04), Color("#f3ead8", MeshKit.WOODEN).darkened(0.06 * (i % 2)))
@@ -1205,7 +1398,7 @@ func _duck_home(kit: MeshKit) -> void:
 
 ## An open shelter with a hay rack, and logs to climb.
 func _goat_home(kit: MeshKit) -> void:
-	var at := Vector3(PENS["goat"].end.x - 1.9, 0, PENS["goat"].position.y + 1.05)
+	var at := Vector3(DRAWN["goat"].end.x - 1.9, 0, DRAWN["goat"].position.y + 1.05)
 	for x: float in [-1.35, 1.35]:
 		for z: float in [-0.7, 0.75]:
 			kit.box(at + Vector3(x, 0.8, z), Vector3(0.16, 1.6 if z < 0.0 else 1.75, 0.16), DARK_WOOD)
@@ -1221,7 +1414,7 @@ func _goat_home(kit: MeshKit) -> void:
 	kit.box(at + Vector3(0, 0.72, -0.52), Vector3(1.5, 0.4, 0.22), Color("#e0b647", MeshKit.BARK))
 	for i in 24:
 		kit.leaf(at + Vector3(-0.72 + i * 0.063, 0.86, -0.5 + 0.06 * (i % 3)), Vector3(0.08 * (i % 3 - 1), 0.15, 0.08 * (i % 2)), 0.05, Color("#f0cd66").darkened(0.08 * (i % 2)))
-	var logs := Vector3(PENS["goat"].position.x + 1.7, 0, PENS["goat"].position.y + 1.1)
+	var logs := Vector3(DRAWN["goat"].position.x + 1.7, 0, DRAWN["goat"].position.y + 1.1)
 	for log: Array in [[-0.5, 0.42, 0.34], [0.12, 0.72, 0.36], [0.72, 0.28, 0.32]]:
 		var spot := logs + Vector3(log[0], 0, 0.12 * sin(log[0] * 9.0))
 		kit.tube(spot + Vector3(0, log[1] / 2.0, 0), log[2] + 0.03, log[2], log[1], Color(DARK_WOOD.lightened(0.08), MeshKit.BARK), Vector3.ZERO, 14)
@@ -1232,7 +1425,7 @@ func _goat_home(kit: MeshKit) -> void:
 
 ## A stone sty with a round door, and a puddle of mud.
 func _pig_home(kit: MeshKit) -> void:
-	var at := Vector3(PENS["pig"].end.x - 1.6, 0, PENS["pig"].position.y + 1.0)
+	var at := Vector3(DRAWN["pig"].end.x - 1.6, 0, DRAWN["pig"].position.y + 1.0)
 	kit.box(at + Vector3(0, 0.5, 0), Vector3(2.2, 1.0, 1.3), STONE.darkened(0.1))
 	for row in 4:
 		for i in 6:
@@ -1244,7 +1437,7 @@ func _pig_home(kit: MeshKit) -> void:
 		var turn := PI * i / 6.0
 		kit.box(at + Vector3(cos(turn) * 0.45, 0.62 + sin(turn) * 0.25, 0.7), Vector3(0.2, 0.17, 0.12), STONE.lightened(0.12), Vector3(0, 0, turn + PI / 2.0))
 	kit.roof(at + Vector3(0, 1.0, 0), 1.6, 0.6, 2.5, Color("#a5623c"), WOOD, PI / 2.0)
-	var mud := Vector3(PENS["pig"].position.x + 3.7, 0, PENS["pig"].end.y - 2.7)
+	var mud := Vector3(DRAWN["pig"].position.x + 3.7, 0, DRAWN["pig"].end.y - 2.7)
 	for blob: Array in [[0.0, 0.0, 2.9, 1.9], [0.9, 0.35, 1.7, 1.3], [-0.95, -0.3, 1.6, 1.2]]:
 		kit.ball(mud + Vector3(blob[0], 0.02, blob[1]), Vector3(blob[2], 0.07, blob[3]), Color("#6b4529"), 20)
 	for blob: Array in [[0.1, 0.05, 1.7, 1.0], [0.95, 0.4, 0.8, 0.5]]:
@@ -1253,7 +1446,7 @@ func _pig_home(kit: MeshKit) -> void:
 		var turn := i * 0.7
 		kit.ball(mud + Vector3(cos(turn) * 1.55, 0.03, sin(turn) * 1.02), Vector3(0.3, 0.12, 0.22), Color("#5c3a22"), 7)
 	# A crate of apples and a rubbing post.
-	var crate := Vector3(PENS["pig"].position.x + 1.3, 0, PENS["pig"].position.y + 0.9)
+	var crate := Vector3(DRAWN["pig"].position.x + 1.3, 0, DRAWN["pig"].position.y + 0.9)
 	kit.box(crate + Vector3(0, 0.22, 0), Vector3(0.9, 0.42, 0.62), DARK_WOOD)
 	for y: float in [0.12, 0.33]:
 		kit.box(crate + Vector3(0, y, 0.32), Vector3(0.94, 0.15, 0.05), WOOD.lightened(0.12))
@@ -1265,7 +1458,7 @@ func _pig_home(kit: MeshKit) -> void:
 
 ## A red shelter with straw, and baskets full of fleece beside it.
 func _sheep_home(kit: MeshKit) -> void:
-	var at := Vector3(PENS["sheep"].end.x - 2.0, 0, PENS["sheep"].position.y + 1.05)
+	var at := Vector3(DRAWN["sheep"].end.x - 2.0, 0, DRAWN["sheep"].position.y + 1.05)
 	var red := Color("#a83a2e", MeshKit.WOODEN)
 	for i in 8:
 		kit.box(at + Vector3(0, 0.16 + i * 0.18, -0.7), Vector3(2.9, 0.17, 0.08), red.darkened(0.06 * (i % 3)))
@@ -1297,7 +1490,7 @@ func _sheep_home(kit: MeshKit) -> void:
 
 ## A hutch on legs, a carrot patch, and a log to hop through.
 func _bunny_home(kit: MeshKit) -> void:
-	var at := Vector3(PENS["bunny"].end.x - 2.1, 0, PENS["bunny"].position.y + 1.0)
+	var at := Vector3(DRAWN["bunny"].end.x - 2.1, 0, DRAWN["bunny"].position.y + 1.0)
 	var blue := Color("#5f9fb0", MeshKit.WOODEN)
 	for x: float in [-1.3, 1.3]:
 		for z: float in [-0.45, 0.45]:
@@ -1323,7 +1516,7 @@ func _bunny_home(kit: MeshKit) -> void:
 	kit.roof(at + Vector3(0, 1.24, 0), 1.5, 0.5, 3.0, Color("#d9744a"), TRIM, PI / 2.0)
 	_flower_box(kit, at + Vector3(0.55, 0.42, 0.58), 1.1)
 	# Carrots of their own, a few already pulled out.
-	var bed := Vector3(PENS["bunny"].position.x + 2.0, 0, PENS["bunny"].position.y + 1.0)
+	var bed := Vector3(DRAWN["bunny"].position.x + 2.0, 0, DRAWN["bunny"].position.y + 1.0)
 	kit.box(bed + Vector3(0, 0.1, 0), Vector3(2.3, 0.2, 1.1), WOOD.darkened(0.1))
 	kit.box(bed + Vector3(0, 0.16, 0), Vector3(2.14, 0.14, 0.94), Color("#6d4428", MeshKit.SCUFFED))
 	for i in 12:
@@ -1335,7 +1528,7 @@ func _bunny_home(kit: MeshKit) -> void:
 	for i in 3:
 		var spot := bed + Vector3(-0.3 + i * 0.42, 0.06, 0.78 + 0.06 * (i % 2))
 		kit.tube(spot, 0.008, 0.055, 0.26, Color("#f28a2c"), Vector3(PI / 2.0, 0.6 + i * 0.7, 0), 10)
-	var log := Vector3(PENS["bunny"].position.x + 4.5, 0.24, PENS["bunny"].position.y + 3.6)
+	var log := Vector3(DRAWN["bunny"].position.x + 4.5, 0.24, DRAWN["bunny"].position.y + 3.6)
 	kit.tube(log, 0.32, 0.3, 1.5, Color(DARK_WOOD.lightened(0.1), MeshKit.BARK), Vector3(0, 0.35, PI / 2.0), 18)
 	var along := Basis(Vector3.UP, 0.35).x
 	for side: float in [-1.0, 1.0]:
@@ -1347,7 +1540,7 @@ func _bunny_home(kit: MeshKit) -> void:
 
 ## A stable with two half doors, hay, and a pole to jump over.
 func _stable(kit: MeshKit) -> void:
-	var at := Vector3(PENS["horse"].end.x - 2.3, 0, PENS["horse"].position.y + 0.95)
+	var at := Vector3(DRAWN["horse"].end.x - 2.3, 0, DRAWN["horse"].position.y + 0.95)
 	kit.box(at + Vector3(0, 0.95, -0.1), Vector3(3.5, 1.9, 1.1), Color("#3d2a1e"))
 	for i in 15:
 		var x := -1.72 + i * 0.246
@@ -1379,7 +1572,7 @@ func _stable(kit: MeshKit) -> void:
 		for i in 12:
 			kit.leaf(spot + Vector3(-0.4 + i * 0.07, 0.25, 0.22 - 0.1 * (i % 3)), Vector3(0.09 * (i % 3 - 1), 0.08, 0.1), 0.045, Color("#f0cd66"))
 	# The jump, in red and white.
-	var jump := Vector3(PENS["horse"].position.x + 3.9, 0, PENS["horse"].position.y + 4.1)
+	var jump := Vector3(DRAWN["horse"].position.x + 3.9, 0, DRAWN["horse"].position.y + 4.1)
 	for side: float in [-1.0, 1.0]:
 		kit.box(jump + Vector3(side * 0.95, 0.42, 0), Vector3(0.14, 0.84, 0.14), TRIM)
 		kit.box(jump + Vector3(side * 0.95, 0.05, 0), Vector3(0.18, 0.1, 0.7), TRIM)
@@ -1389,13 +1582,13 @@ func _stable(kit: MeshKit) -> void:
 			kit.tube(jump + Vector3(-0.8 + i * 0.266, y, 0.09), 0.045, 0.045, 0.266, Color("#d9402f") if i % 2 else Color("#fff8ec"), Vector3(0, 0, PI / 2.0), 10)
 
 
-func _plants(house: Rect2i) -> void:
+func _plants() -> void:
 	var greens: Array[Vector3] = []
 	var pines: Array[Vector3] = []
 	var bushes: Array[Vector3] = []
 	var flowers: Array[Vector3] = []
 	var yard := Rect2(yard(FIRST_ROWS + _more))
-	var planted := trees(FIRST_ROWS + _more)
+	var planted := trees(FIRST_ROWS + _more, taken())
 	for tile: Vector2i in planted[0]:
 		greens.append(Vector3(tile.x + 0.5, 0, tile.y + 0.5))
 	# Woods outside the fence, leaving the road clear.
@@ -1416,7 +1609,7 @@ func _plants(house: Rect2i) -> void:
 	for i in 78 + _more * 2:
 		var side := i % 3
 		var along := _random.randf()
-		var at := [Vector2(lerpf(-8, 37, along), 24.8 + _more), Vector2(-8.3, lerpf(5, 24 + _more, along)), Vector2(37.2, lerpf(5, 24 + _more, along))][side] as Vector2
+		var at := [Vector2(lerpf(-8, 60, along), 24.8 + _more), Vector2(-8.3, lerpf(5, 24 + _more, along)), Vector2(61.2, lerpf(-5, 24 + _more, along))][side] as Vector2
 		if absf(at.x - 10.0) > 2.4:
 			flowers.append(Vector3(at.x + _random.randf_range(-0.4, 0.4), 0, at.y + _random.randf_range(-0.6, 0.6)))
 	var blossoms: Array[Vector3] = []
@@ -1439,8 +1632,13 @@ func _plants(house: Rect2i) -> void:
 		bloom[i / 2 % 3].append(flowers[i])
 		flowers.remove_at(i)
 	var south := 22.9 + _more
-	for spot: Array in [[7.5, south, 0], [6.5, south + 0.3, 1], [12.5, south, 1], [12.4, south + 0.9, 2], [13.5, south + 0.3, 0], [7.6, south + 0.9, 2], [-2.9, 4.6, 0], [-3.6, 5.0, 1], [22.9, 4.2, 2], [0.8, 3.9, 0], [0.7, 2.9, 1], [8.1, 4.0, 2], [8.3, 3.0, 0], [12.2, 2.6, 1], [31.4, 4.5, 0], [31.3, 5.4, 1]]:
-		bloom[spot[2]].append(Vector3(spot[0], 0, spot[1]))
+	var corners := [[7.5, south, 0], [6.5, south + 0.3, 1], [12.5, south, 1], [12.4, south + 0.9, 2], [13.5, south + 0.3, 0], [7.6, south + 0.9, 2]]
+	if _settled:  # beside the house too
+		var walls := Rect2(_places["house"])
+		corners.append_array([[walls.position.x - 0.6, walls.end.y - 0.4, 0], [walls.position.x - 0.7, walls.end.y - 1.5, 1], [walls.end.x + 0.6, walls.end.y - 0.4, 2], [walls.end.x + 0.7, walls.end.y - 1.5, 0]])
+	for spot: Array in corners:
+		if not _is_used(spot[0], spot[1]):
+			bloom[spot[2]].append(Vector3(spot[0], 0, spot[1]))
 	var colors: Array[Color] = [Color("#f07fb4"), Color("#a987e0"), Color("#f6f0f4")]
 	for i in 3:
 		var spots: Array[Vector3] = []
@@ -1449,10 +1647,9 @@ func _plants(house: Rect2i) -> void:
 		_stands_at(spots, 0.8)
 	_scatter(_flower_patch(), flowers, 0.8, 1.3, MeshKit.windy(0.3, 0.05))
 	var slim: Array[Vector3] = []
-	for x: float in [-1.0, 20.6, 22.0, 31.0]:
-		slim.append(Vector3(x, 0, -2.0))
-	for z in range(0, 7, 3):
-		slim.append(Vector3(37.7, 0, z))
+	for x: float in [-4.0, 6.0, 21.0, 31.0, 45.0]:
+		if not _is_used(x, -5.6):
+			slim.append(Vector3(x, 0, -5.6))
 	_scatter(_cypress(), slim, 0.95, 1.2, MeshKit.windy(0.1, 0.4))
 	_stands_at(slim, 0.8)
 	_stands_at(greens, 1.1)
@@ -1460,12 +1657,17 @@ func _plants(house: Rect2i) -> void:
 	_stands_at(pines, 1.3)
 	_stands_at(bushes, 1.0)
 	var low: Array = [[], [], [], []]
-	var covered: Array = SOLID.values() + [PENS["chicken"], PENS["pig"], house, Rect2i(43, -1, 5, 5), Rect2i(41, -3, 8, 2), Rect2i(41, 5, 8, 2), Rect2i(52, -3, 9, 2), Rect2i(52, 5, 9, 2), Rect2i(52, 13, 9, 2)]
+	# Grass grows in most homes of animals, but not under their roofs.
+	var covered: Array[Rect2i] = []
+	for kind: String in _places:
+		var area: Rect2i = _places[kind]
+		if kind == "duck":
+			covered.append(Rect2i(area.position + Vector2i(2, 2), Vector2i(5, 5)))
+		covered.append(Rect2i(area.position, Vector2i(area.size.x, 2)) if kind in PENS and not kind in ["chicken", "pig"] else area)
 	for i in 1650 + _more * 46:
 		var spot := Vector3(_random.randf_range(-8.5, 61.5), 0, _random.randf_range(-6.5, 25.5 + _more))
-		var on_path := absf(spot.z - 5.6) < 1.2 or absf(spot.z - 21.4 - _more) < 1.2 or absf(spot.x + 1.4) < 1.2 or absf(spot.x - 21.6) < 1.2 or ((absf(spot.x - 39.6) < 1.2 or absf(spot.x - 50.6) < 1.2) and spot.z < 17.5) or (absf(spot.z - 12.5) < 0.9 and spot.x > 39.0 and spot.x < 51.0) or (absf(spot.z - 6.3) < 1.0 and spot.x > 26.0 and spot.x < 40.0)
 		var tile := Vector2i(floori(spot.x), floori(spot.z))
-		if on_path or covered.any(func(rect: Rect2i) -> bool: return rect.has_point(tile)):
+		if _way_tiles.has(tile) or (_field.has_area() and _settled and Rect2(_field).grow(0.3).has_point(Vector2(spot.x, spot.z))) or covered.any(func(rect: Rect2i) -> bool: return rect.has_point(tile)):
 			continue
 		var in_field := Rect2(0, 0, 20, FIRST_ROWS + _more).has_point(Vector2(spot.x, spot.z))
 		if i % 18 == 2 and i % 4:

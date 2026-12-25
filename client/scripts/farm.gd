@@ -3,9 +3,18 @@ extends Place
 ## The player's plot: crops, walkable tiles and paths. Never decides game outcomes.
 
 const TREE_SIZE := 1.35
+const PLAN_GOOD := Color(0.55, 1.0, 0.45, 0.5)
+const PLAN_BAD := Color(1.0, 0.25, 0.2, 0.55)
+const MAP_COLORS := {"house": Scenery.ROOF, "market": Color("#f1b13c"), "pond": Color("#48acc6"), "greenhouse": Color("#d5eef5"), "barn": Color("#a02a24"), "sunflowers": Color("#ffc928"), "lavender": Color("#8a63d8"), "tulips": Color("#f48fb1")}
 const YOUNG_FROM := 0.3  # a sapling is a young tree after this part of its growing
 
-var size := 20  # tiles from west to east
+var size := 20  # tiles from west to east of bought land
+var places := {}  # what stands here -> its tiles. The field is not in it.
+var waiting: Array[String] = []  # bought, but without a place yet
+var ground := Rect2i()  # where things can be put
+var gate_way := Rect2i()  # stays free
+var field := Rect2i()  # where crops grow on the first land. Empty on old farms, where they grow everywhere.
+var settled := true  # false until the player chose where the house and the field go
 var rows := 0  # and from north to south. More land adds rows.
 var land := 0
 var mail := false:  # a gift waits in the mailbox
@@ -19,9 +28,10 @@ var trophies := []:
 			_scenery.show_trophies(value)
 var for_sale := false  # a sign offers more land
 var _land_tiers: Array
-var house: Rect2i
+var house: Rect2i:
+	get:
+		return places["house"]
 var house_tall := 3.4  # for taps
-var market: Rect2i
 var plantings: Array = []
 var crops := CropField.new()
 var decor := {}  # tile -> kind
@@ -34,16 +44,22 @@ var _paint := ""
 var _ranch := ""
 var _decor_layers := {}  # mesh name -> MultiMesh
 var _overlay: MeshInstance3D
+var _grid_everywhere := false
+var _plan: MeshInstance3D  # under what the player is finding a place for
+var _layout := ""
+var _buildings: Dictionary  # what the server says about each kind
+var _yard: Rect2i  # the ground of a farm without more land
+var _gate: Rect2i
+var _field_tiles := {}
 
 
-func build(catalog: Dictionary, first_land := 1) -> void:
+func build(catalog: Dictionary, first_land: int, layout: Dictionary) -> void:
 	size = int(catalog["farm"]["size"])
-	house = _rect(catalog["farm"]["house"])
-	market = _rect(catalog["farm"]["market"])
+	_buildings = catalog["buildings"]
+	_yard = _rect(catalog["farm"]["yard"])
+	_gate = _rect(catalog["farm"]["gate"])
 	title = "My Farm"
-	waters = [Vector3(-5, 0, 16), Vector3(Scenery.POOL.x, 0, Scenery.POOL.z)]
 	_land_tiers = catalog["land"]
-	set_land(first_land)
 	for kind: String in catalog["decor"]:
 		_solid_kinds[kind] = catalog["decor"][kind]["solid"]
 	for part: String in DecorModels.PARTS + ["lamplight"]:
@@ -57,6 +73,8 @@ func build(catalog: Dictionary, first_land := 1) -> void:
 		_decor_layers[part] = holder.multimesh
 	add_child(crops)
 	crops.build(catalog["crops"].keys(), true)
+	_plan = _sheet(Vector2.ONE, PLAN_GOOD)
+	set_land(first_land, layout)
 	_solid_kinds["tree"] = true
 	for kind: String in catalog["trees"]:
 		_tree_layers[kind] = []
@@ -77,17 +95,31 @@ func build(catalog: Dictionary, first_land := 1) -> void:
 	((_overlay.mesh as PlaneMesh).material as StandardMaterial3D).albedo_texture = ImageTexture.create_from_image(line)
 
 
-## Lays out the farm for this much land. Call set_decor, set_trees and paint_house afterwards.
-func set_land(tier: int) -> void:
-	if tier == land:
+## Lays out the farm for this much land. Call set_decor, set_trees, paint_house and show_ranch afterwards.
+func set_land(tier: int, layout: Dictionary) -> void:
+	if tier == land and str(layout) == _layout:
 		return
 	land = tier
+	_layout = str(layout)
+	places = {}
+	waiting.clear()
+	field = Rect2i()
+	for kind: String in layout["places"]:
+		var at: Variant = layout["places"][kind]
+		if at == null:
+			waiting.append(kind)
+		elif kind == "field":
+			field = _area(kind, Vector2i(int(at["x"]), int(at["y"])))
+		else:
+			places[kind] = _area(kind, Vector2i(int(at["x"]), int(at["y"])))
+	settled = layout["settled"]
 	rows = int(_land_tiers[tier - 1]["rows"])
+	var more := rows - Scenery.FIRST_ROWS
+	ground = _yard.grow_side(SIDE_BOTTOM, more)
+	gate_way = Rect2i(_gate.position + Vector2i(0, more), _gate.size)
 	exit = Rect2i(8, rows + 5, 4, 1)
 	arrival = Vector2i(10, rows + 1)
 	var selling := for_sale and tier < _land_tiers.size()
-	var plants := Scenery.trees(rows)
-	_lay_out(Scenery.yard(rows), [house, market] + Scenery.SOLID.values() + Scenery.PENS.values(), plants[0] + plants[1] + [Scenery.MAILBOX] + ([_sale_tile()] if selling else []))
 	decor = {}
 	trees = {}
 	_paint = ""
@@ -95,16 +127,201 @@ func set_land(tier: int) -> void:
 	if _scenery:
 		_scenery.free()
 	_scenery = Scenery.new()
-	_scenery.build(house, market, rows, selling)
+	_scenery.build(places.duplicate(), field, rows, selling, settled)
 	add_child(_scenery)
+	var plants := Scenery.trees(rows, _scenery.taken())
+	_lay_out(Scenery.yard(rows), _solid(), plants[0] + plants[1] + ([_sale_tile()] if selling else []))
+	waters = []
+	if places.has("pond"):
+		waters.append(center(places["pond"].position + places["pond"].size / 2))
+	if places.has("duck"):
+		waters.append(pool())
+	_field_tiles = {}
+	for tile in _plowed(field, house):
+		_field_tiles[tile] = true
 	_scenery.show_mail(mail)
 	_scenery.show_trophies(trophies)
 	if _overlay == null:
-		_overlay = _sheet(Vector2(size, rows), Color(1, 1, 1, 0.35))
-	var sheet: PlaneMesh = _overlay.mesh
-	sheet.size = Vector2(size, rows)
-	(sheet.material as StandardMaterial3D).uv1_scale = Vector3(size, rows, 1)
-	_overlay.position = Vector3(size / 2.0, 0.04, rows / 2.0)
+		_overlay = _sheet(Vector2(1, 1), Color(1, 1, 1, 0.35))
+	crops.show_ground(_field_ground())
+	refresh_grid()
+
+
+## All tiles where crops can grow when the field lies here. Without a field that is all of the land.
+func _plowed(at: Rect2i, home: Rect2i) -> Array[Vector2i]:
+	var tiles: Array[Vector2i] = []
+	var first := Scenery.FIRST_ROWS if at.has_area() else 0
+	var bought := Rect2i(0, first, size, rows - first)
+	for area: Rect2i in [at, bought]:
+		for y in range(area.position.y, area.end.y):
+			for x in range(area.position.x, area.end.x):
+				var tile := Vector2i(x, y)
+				if (area == at or not at.has_point(tile)) and not home.has_point(tile) and not gate_way.has_point(tile) and not places.values().any(func(rect: Rect2i) -> bool: return rect != house and rect.has_point(tile)):
+					tiles.append(tile)
+	return tiles
+
+
+## What cannot be walked through.
+func _solid() -> Array:
+	var list := []
+	for kind: String in places:
+		if kind == "barn":
+			for part: Rect2i in [Scenery.SILO, Scenery.BARN, Scenery.HAY]:
+				list.append(Rect2i(part.position + _scenery.shift(kind), part.size))
+		else:
+			list.append(places[kind])
+	return list
+
+
+func _area(kind: String, at: Vector2i) -> Rect2i:
+	return Rect2i(at, Vector2i(int(_buildings[kind]["w"]), int(_buildings[kind]["h"])))
+
+
+## Lays the grid over the whole farm, or only over the field.
+func refresh_grid() -> void:
+	var area := field if field.has_area() and not _grid_everywhere else ground
+	_cover(_overlay, area, 0.14 if field.has_area() else 0.04)
+	((_overlay.mesh as PlaneMesh).material as StandardMaterial3D).uv1_scale = Vector3(area.size.x, area.size.y, 1)
+
+
+func _cover(sheet: MeshInstance3D, area: Rect2i, height: float) -> void:
+	(sheet.mesh as PlaneMesh).size = area.size
+	sheet.position = Vector3(area.position.x + area.size.x / 2.0, height, area.position.y + area.size.y / 2.0)
+
+
+# --- Finding a place ---
+
+## Where this building or the field stands, or would be tried first.
+func spot_of(kind: String) -> Vector2i:
+	return field.position if kind == "field" else places[kind].position if places.has(kind) else Vector2i.ZERO
+
+
+## Shows a building or the field somewhere else. good: whether it fits.
+func show_plan(kind: String, at: Vector2i, good: bool) -> void:
+	var area := _area(kind, at)
+	if kind == "field":
+		crops.show_ground(_plowed(area, house if settled else _scenery._places["house"]))
+		_cover(_plan, area.grow(1), 0.2)
+	else:
+		_scenery.move(kind, area)
+		_cover(_plan, _with_front(kind, area), 0.05)
+	((_plan.mesh as PlaneMesh).material as StandardMaterial3D).albedo_color = PLAN_GOOD if good else PLAN_BAD
+	if kind == "field":
+		((_plan.mesh as PlaneMesh).material as StandardMaterial3D).albedo_color.a = 0.3  # the brown earth shows through
+	_plan.visible = true
+
+
+## Everything back to how it is.
+func hide_plan(kind: String) -> void:
+	_plan.visible = false
+	if places.has(kind):
+		_scenery.move(kind, places[kind])
+	elif kind != "field":
+		_scenery.drop(kind)
+	crops.show_ground(_field_ground())
+
+
+## The plowed earth. A farm without a field of its own has none: there crops bring their own.
+func _field_ground() -> Array[Vector2i]:
+	if field.has_area() and settled:
+		return _plowed(field, house)
+	return []
+
+
+## With the side in front of it, which stays free.
+func _with_front(kind: String, area: Rect2i) -> Rect2i:
+	match _buildings[kind].get("front", ""):
+		"south":
+			return area.grow_side(SIDE_BOTTOM, 1)
+		"west":
+			return area.grow_side(SIDE_LEFT, 1)
+	return area
+
+
+## Why this cannot stand here, as an error name, or empty when it can. The same rules as on the server.
+## instead: other places for some buildings, such as a house that is not settled yet.
+func why_not_place(kind: String, at: Vector2i, instead := {}) -> String:
+	var body := _area(kind, at)
+	var whole := _with_front(kind, body)
+	if not ground.encloses(whole):
+		return "bad_tile"
+	if body.intersects(gate_way):
+		return "gate_in_way"
+	var others := places.duplicate()
+	if field.has_area():
+		others["field"] = field
+	for other: String in instead:
+		if instead[other] == null:
+			others.erase(other)
+		else:
+			others[other] = _area(other, instead[other])
+	for other: String in others:
+		if other != kind and (whole.intersects(others[other]) or body.intersects(_with_front(other, others[other]))):
+			return "too_close"
+	if kind != "field":
+		for tile: Vector2i in decor.keys() + trees.keys():
+			if whole.has_point(tile):
+				return "things_in_way"
+	for p: Dictionary in plantings:
+		var tile := Vector2i(int(p["x"]), int(p["y"]))
+		if kind == "field":
+			if not body.has_point(tile) and not Rect2i(0, Scenery.FIRST_ROWS, size, rows - Scenery.FIRST_ROWS).has_point(tile):
+				return "crops_outside"
+		elif whole.has_point(tile):
+			return "things_in_way"
+	return ""
+
+
+## The place closest to this one where it fits, or this one when there is none.
+func free_spot(kind: String, wish: Vector2i, instead := {}) -> Vector2i:
+	if why_not_place(kind, wish, instead).is_empty():
+		return wish
+	var best := wish
+	var best_distance := INF
+	for x in range(ground.position.x, ground.end.x):
+		for y in range(ground.position.y, ground.end.y):
+			var gap := Vector2(x, y).distance_squared_to(wish)
+			if gap < best_distance and why_not_place(kind, Vector2i(x, y), instead).is_empty():
+				best = Vector2i(x, y)
+				best_distance = gap
+	return best
+
+
+## Keeps a building inside the fence.
+func inside(kind: String, at: Vector2i) -> Vector2i:
+	var whole := _with_front(kind, _area(kind, at))
+	var moved := whole.position.clamp(ground.position, ground.end - whole.size)
+	return at + moved - whole.position
+
+
+func size_of(kind: String) -> Vector2i:
+	return _area(kind, Vector2i.ZERO).size
+
+
+## Where a player stands to use a building.
+func front(kind: String) -> Vector2i:
+	return Scenery.front(kind, places[kind])
+
+
+## In front of the door of the house.
+func doorstep() -> Vector2i:
+	return front("house")
+
+
+## Where the llama and the pets are when they do not follow anybody: in front of the house.
+func yard() -> Rect2:
+	return Rect2(house.position.x - 0.5, house.end.y + 0.4, 6.0, 0.9)
+
+
+## Where the animals of a kind walk around.
+func roam(kind: String) -> Rect2:
+	return Scenery.roam(kind, places[kind]) if places.has(kind) else yard()
+
+
+## The ducks' own water: middle in x and z, radius in y.
+func pool() -> Vector3:
+	var by := _scenery.shift("duck")
+	return Scenery.POOL + Vector3(by.x, 0, by.y)
 
 
 func _sale_tile() -> Vector2i:
@@ -115,26 +332,24 @@ func hits_sale_sign(from: Vector3, direction: Vector3) -> bool:
 	return for_sale and land < _land_tiers.size() and hits_building(Rect2i(_sale_tile() - Vector2i(1, 0), Vector2i(3, 1)), from, direction)
 
 
-func hits_mailbox(from: Vector3, direction: Vector3) -> bool:
-	return hits_building(Rect2i(Scenery.MAILBOX, Vector2i.ONE), from, direction)
+## Whether a tap is on this building. It may not be there at all.
+func hits(kind: String, from: Vector3, direction: Vector3, tall := 2.4) -> bool:
+	return places.has(kind) and hits_building(places[kind], from, direction, tall)
 
 
 ## What the minimap draws, bottom first: [area, color] pairs.
 func map_patches() -> Array:
 	var sand := Color("#d3ab70")
-	var patches := [
-		[Rect2(-1.8, 5, 23.8, 1.2), sand], [Rect2(-1.8, rows + 0.8, 23.8, 1.2), sand], [Rect2(-2, 5, 1.2, rows - 3), sand],
-		[Rect2(21, 5, 1.2, rows - 3), sand], [Rect2(9.4, rows + 2, 1.2, 12), sand],
-		[Rect2(22, 5.6, 18.2, 1.2), sand], [Rect2(39, 0, 1.2, 17), sand],
-		[Rect2(40, 12.0, 10, 1), sand], [Rect2(50, 0, 1.2, 17), sand],
-		[Rect2(house), Scenery.ROOF], [Rect2(market), Color("#f1b13c")],
-	]
-	for name_of: String in Scenery.SOLID:
-		var color: Color = {"pond": Color("#48acc6"), "greenhouse": Color("#d5eef5"), "barn": Color("#a02a24")}.get(name_of, Color(Scenery.DARK_WOOD, 1.0))
-		patches.append([Rect2(Scenery.SOLID[name_of]), color])
-	for kind: String in Scenery.PENS:
-		patches.append([Rect2(Scenery.PENS[kind]), Color("#b98d57")])
-	patches.append([Rect2(Scenery.POOL.x - 1.4, Scenery.POOL.z - 1.4, 2.8, 2.8), Color("#48acc6")])
+	var patches := []
+	for way in _scenery._ways:
+		patches.append([Rect2(way[0], Vector2.ZERO).expand(way[1]).grow(0.55), sand])
+	patches.append([Rect2(9.4, rows + 2, 1.2, 12), sand])
+	if field.has_area():
+		patches.append([Rect2(field), Color("#8a5733")])
+	for kind: String in places:
+		patches.append([Rect2(places[kind]), MAP_COLORS.get(kind, Color("#b98d57"))])
+	if places.has("duck"):
+		patches.append([Rect2(pool().x - 1.4, pool().z - 1.4, 2.8, 2.8), Color("#48acc6")])
 	for p: Dictionary in plantings:
 		patches.append([Rect2(p["x"], p["y"], 1, 1), Color("#7b4b2a")])
 	for tile: Vector2i in trees:
@@ -142,21 +357,29 @@ func map_patches() -> Array:
 	return patches
 
 
+## Whether crops can grow here.
 func is_field(tile: Vector2i) -> bool:
-	return Rect2i(0, 0, size, rows).has_point(tile) and is_open(tile) and not decor.has(tile)
+	return _field_tiles.has(tile) and is_land(tile)
 
 
-## The kind of animal whose pen covers this tile, or empty.
+## Whether something can be built here.
+func is_land(tile: Vector2i) -> bool:
+	return ground.has_point(tile) and not gate_way.has_point(tile) and is_open(tile) and not decor.has(tile)
+
+
+## The kind of animal whose home covers this tile, or empty.
 func pen_at(tile: Vector2i) -> String:
-	for kind: String in Scenery.PENS:
-		if Scenery.PENS[kind].has_point(tile):
+	for kind in Scenery.PENS:
+		if places.has(kind) and places[kind].has_point(tile):
 			return kind
 	return ""
 
 
-## Shows where crops can go while a seed is selected.
-func show_grid(shown: bool) -> void:
+## Shows where crops can go while a seed is selected, or where anything can be built.
+func show_grid(shown: bool, everywhere := false) -> void:
 	_overlay.visible = shown
+	_grid_everywhere = everywhere
+	refresh_grid()
 
 
 func planting_at(tile: Vector2i) -> Dictionary:
@@ -228,9 +451,9 @@ func set_trees(list: Array) -> void:
 	trees = fresh
 
 
-## The tree under a tap, or (-1, -1).
+## The tree under a tap, or NONE.
 func tree_under(from: Vector3, direction: Vector3) -> Vector2i:
-	var best := Vector2i(-1, -1)
+	var best := NONE
 	var best_distance := INF
 	for tile: Vector2i in trees:
 		var bounds := AABB(center(tile) + Vector3(-0.5, 0, -0.5), Vector3(1.0, 2.3, 1.0))
@@ -283,10 +506,12 @@ func _draw_trees(now_ms: float) -> void:
 
 ## Why nothing can be built here, as an error name, or empty when it can.
 func why_not_build(kind: String, tile: Vector2i, player_tile: Vector2i) -> String:
-	if not Rect2i(0, 0, size, rows).has_point(tile) or house.has_point(tile) or market.has_point(tile):
+	if not ground.has_point(tile) or gate_way.has_point(tile) or places.values().any(func(rect: Rect2i) -> bool: return rect.has_point(tile)):
 		return "outside_field"
 	if decor.has(tile) or trees.has(tile) or not planting_at(tile).is_empty():
 		return "tile_occupied"
+	if not is_open(tile):
+		return "tile_occupied"  # a tree of the meadow
 	if not _solid_kinds[kind]:
 		return ""
 	if tile == player_tile:
@@ -311,7 +536,7 @@ func _reachable() -> int:
 	return seen.size()
 
 
-## Nearest ripe crop or fruit, or (-1, -1).
+## Nearest ripe crop or fruit, or NONE.
 func nearest_ripe(from: Vector3, now_ms: float) -> Vector2i:
 	var tiles: Array[Vector2i] = []
 	for p: Dictionary in plantings:
@@ -323,7 +548,7 @@ func nearest_ripe(from: Vector3, now_ms: float) -> Vector2i:
 	return _nearest(from, tiles)
 
 
-## Nearest crop that still grows and was not watered, or (-1, -1).
+## Nearest crop that still grows and was not watered, or NONE.
 func nearest_dry(from: Vector3, now_ms: float) -> Vector2i:
 	var tiles: Array[Vector2i] = []
 	for p: Dictionary in plantings:
@@ -337,17 +562,15 @@ func bitten(now_ms: float) -> Array:
 	return plantings.filter(func(p: Dictionary) -> bool: return not CropField.pest_on(p, now_ms).is_empty())
 
 
-## Nearest empty field tile, or (-1, -1).
+## Nearest empty field tile, or NONE.
 func nearest_empty(from: Vector3) -> Vector2i:
 	var used := {}
 	for p: Dictionary in plantings:
 		used[Vector2i(int(p["x"]), int(p["y"]))] = true
 	var tiles: Array[Vector2i] = []
-	for x in size:
-		for y in rows:
-			var tile := Vector2i(x, y)
-			if is_field(tile) and not used.has(tile):
-				tiles.append(tile)
+	for tile: Vector2i in _field_tiles:
+		if is_field(tile) and not used.has(tile):
+			tiles.append(tile)
 	return _nearest(from, tiles)
 
 
