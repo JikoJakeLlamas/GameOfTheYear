@@ -148,7 +148,10 @@ func _send_place() -> void:
 
 func _connect_socket() -> void:
 	_socket = WebSocketPeer.new()
-	_socket.handshake_headers = PackedStringArray(["Authorization: Bearer " + _token])
+	if OS.has_feature("web"):
+		_socket.supported_protocols = PackedStringArray(["llama", _token])  # browsers allow no headers here
+	else:
+		_socket.handshake_headers = PackedStringArray(["Authorization: Bearer " + _token])
 	_socket.inbound_buffer_size = 256 * 1024  # a full farm must fit in one message
 	_connecting = 0.0
 	if _socket.connect_to_url(_url) != OK:

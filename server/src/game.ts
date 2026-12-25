@@ -94,6 +94,7 @@ export type Catalog = {
   quests: QuestCatalog;
   greetings: Record<string, { text: string; move: string }>;
   moves: Record<string, { name: string; stays?: boolean }>; // those that stay last until the player walks
+  hairstyles: Record<string, string[]>; // for each body, the free ones first. The first one is used when none was chosen.
   avatar: Record<string, string[]>; // what a player can choose for each part. The first one is used when none was chosen.
   bank: BankCatalog;
   health: HealthCatalog;
@@ -131,11 +132,15 @@ const plainAvatar = Object.fromEntries(Object.entries(catalog.avatar).map(([part
 
 const lookPrice = (part: string, choice: string) => catalog.wardrobePrices[part]?.[choice] ?? 0;
 
-/** What the Clothing Shop sells cheaper on this day, as "part:choice" -> price. The same for everyone. */
-export function dealsOf(day: number): Record<string, number> {
+/** What the Clothing Shop sells cheaper on this day, as "part:choice" -> price. Everyone with the same body gets the same. */
+export function dealsOf(day: number, body = 'man'): Record<string, number> {
   const pick = (parts: string[]) =>
     parts
-      .flatMap((part) => Object.keys(catalog.wardrobePrices[part]!).map((choice) => `${part}:${choice}`))
+      .flatMap((part) =>
+        Object.keys(catalog.wardrobePrices[part]!)
+          .filter((choice) => part !== 'style' || catalog.hairstyles[body]!.includes(choice))
+          .map((choice) => `${part}:${choice}`),
+      )
       .sort((a, b) => (hash(`${day}:${a}`) < hash(`${day}:${b}`) ? -1 : 1))[0]!;
   return Object.fromEntries(
     [['outfit'], ['print'], ['shoes'], ['hat', 'extra', 'style']].map((parts) => {
@@ -146,8 +151,9 @@ export function dealsOf(day: number): Record<string, number> {
   );
 }
 
-/** Older versions of the app send only some parts. The rest get the first choice. */
-function validAvatar(chosen: unknown): Record<string, string> {
+/** Older versions of the app send only some parts. The rest get the first choice.
+ *  Men and women have their own hairstyles, but hair somebody already wears stays allowed. */
+function validAvatar(chosen: unknown, worn: Record<string, string> = {}): Record<string, string> {
   if (!chosen || typeof chosen !== 'object') throw new GameError(400, 'bad_avatar');
   const avatar = { ...plainAvatar };
   for (const [part, options] of Object.entries(catalog.avatar)) {
@@ -156,6 +162,10 @@ function validAvatar(chosen: unknown): Record<string, string> {
     if (typeof value !== 'string' || !options.includes(value)) throw new GameError(400, 'bad_avatar');
     avatar[part] = value;
   }
+  const styles = catalog.hairstyles[avatar.body!]!;
+  if ((chosen as Params).style === undefined) avatar.style = styles[0]!;
+  const same = worn.body === avatar.body && worn.style === avatar.style;
+  if (!styles.includes(avatar.style!) && !same) throw new GameError(400, 'bad_avatar');
   return avatar;
 }
 const MAX_QTY = 999;
@@ -433,6 +443,7 @@ export class Game {
       this.db.exec(`ALTER TABLE animals ADD COLUMN fur TEXT NOT NULL DEFAULT 'plain plain'; -- the colors of coat and markings
         ALTER TABLE animals ADD COLUMN rest_until INTEGER NOT NULL DEFAULT 0; -- after having a baby
         PRAGMA user_version = 10;`);
+    if (Number(user_version) < 11) this.db.exec('ALTER TABLE furniture ADD COLUMN storey INTEGER NOT NULL DEFAULT 1; PRAGMA user_version = 11;'); // 2 is upstairs
   }
 
   /** The client makes the secret token, so repeating a lost registration returns the same player. */
@@ -470,7 +481,7 @@ export class Game {
   deletePlayer(id: number) {
     this.transaction(() => {
       for (const erase of this.beforeDelete) erase(id);
-      for (const table of ['pots', 'greenhouses', 'orders', 'houses', 'ranches', 'album', 'deeds', 'titles', 'festival_days', 'festival_stars', 'forest_spots', 'pets', 'workshops', 'recipes', 'vehicles', 'health', 'savings', 'rooms', 'furniture', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'horses', 'animals', 'inventory'])
+      for (const table of ['pots', 'greenhouses', 'orders', 'houses', 'ranches', 'album', 'deeds', 'titles', 'festival_days', 'festival_stars', 'forest_spots', 'pets', 'pet_rules', 'paid_goods', 'workshops', 'recipes', 'vehicles', 'health', 'savings', 'rooms', 'furniture', 'stairs', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'horses', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
       this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
@@ -508,6 +519,11 @@ export class Game {
     return id;
   }
 
+  private look(playerId: number): Record<string, string> {
+    const { avatar } = this.db.prepare('SELECT avatar FROM players WHERE id = ?').get(playerId)!;
+    return { ...plainAvatar, ...(JSON.parse(String(avatar)) as Record<string, string>) };
+  }
+
   state(playerId: number) {
     const p = this.db.prepare('SELECT name, avatar, wardrobe, coins, rev, visits_open, land FROM players WHERE id = ?').get(playerId)!;
     const inventory: Record<string, number> = {};
@@ -542,7 +558,7 @@ export class Game {
       animals,
       account,
       quests: this.quests.state(playerId),
-      deals: dealsOf(this.quests.today()),
+      deals: dealsOf(this.quests.today(), this.look(playerId).body),
       decor: this.db.prepare('SELECT x, y, kind FROM decor WHERE player_id = ? ORDER BY y, x').all(playerId).map((r) => ({ ...r })),
       trees: this.db
         .prepare('SELECT x, y, kind, planted_at AS plantedAt, grown_at AS grownAt, ready_at AS readyAt FROM trees WHERE player_id = ? ORDER BY y, x')
@@ -560,6 +576,7 @@ export class Game {
       ride: this.stable.look(playerId) ?? this.garage.riding(playerId),
       horse: this.stable.ridden(playerId)?.id ?? null,
       pets: this.pets.view(playerId),
+      petRules: this.pets.rules(playerId),
       forest: this.forest.view(playerId),
       festival: this.festivals.view(playerId),
       helpers: this.helpers.view(playerId),
@@ -776,7 +793,7 @@ export class Game {
   /** What visitors may see. No coins, bag, account or quests. Null when the owner does not want this visitor. */
   publicFarm(playerId: number, toFriend: boolean) {
     const { name, plantings, trees, animals, decor, house, ranch, room, land, visits, trophies, horse, greenhouse } = this.state(playerId);
-    return visits === 'everyone' || (visits === 'friends' && toFriend) ? { name, plantings, trees, animals: animals.filter((a) => a.id !== horse), decor, house, ranch: { ...ranch, greenhouse: greenhouse.step }, room: { walls: room.walls, floor: room.floor, furniture: room.furniture }, pets: this.pets.atHome(playerId), land, trophies: trophies.map(({ board, place }) => ({ board, place })) } : null;
+    return visits === 'everyone' || (visits === 'friends' && toFriend) ? { name, plantings, trees, animals: animals.filter((a) => a.id !== horse), decor, house, ranch: { ...ranch, greenhouse: greenhouse.step }, room: { walls: room.walls, floor: room.floor, furniture: room.furniture, upstairs: room.upstairs, stairs: room.stairs && { ...room.stairs, owned: [] } }, pets: this.pets.atHome(playerId), land, trophies: trophies.map(({ board, place }) => ({ board, place })) } : null;
   }
 
   private buildActions: Record<string, (playerId: number, p: Params) => object> = {
@@ -824,10 +841,11 @@ export class Game {
 
     /** Wears a look, and first buys whatever in it the player does not have yet. */
     dress: (id, p) => {
-      const avatar = validAvatar(p.avatar);
+      const worn = this.look(id);
+      const avatar = validAvatar(p.avatar, worn);
       const owned = JSON.parse(String(this.db.prepare('SELECT wardrobe FROM players WHERE id = ?').get(id)!.wardrobe)) as string[];
       const wanted = Object.entries(avatar).filter(([part, choice]) => lookPrice(part, choice) && !owned.includes(`${part}:${choice}`));
-      const deals = p.shop === true ? dealsOf(this.quests.today()) : {};
+      const deals = p.shop === true ? dealsOf(this.quests.today(), worn.body) : {};
       const cost = wanted.reduce((sum, [part, choice]) => sum + (deals[`${part}:${choice}`] ?? lookPrice(part, choice)), 0);
       if (p.price !== undefined && p.price !== cost) throw new GameError(409, 'price_changed'); // the player saw yesterday's deals
       if (cost) this.pay(id, cost);

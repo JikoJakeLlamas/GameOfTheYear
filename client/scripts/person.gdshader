@@ -7,6 +7,7 @@ uniform vec4 palette[17];
 uniform sampler2D detail : repeat_enable, filter_linear_mipmap;
 uniform sampler2DArray face : repeat_disable, filter_linear_mipmap;
 uniform vec3 print_color;
+uniform float broad; // how much further out the arms are than usual
 uniform bool gown = false; // the skirt has the same print as the top
 uniform vec3 iris;
 uniform vec3 lips;
@@ -39,8 +40,8 @@ void vertex() {
 // Around the body, or around an arm: x in meters along the cloth, y up.
 vec2 on_cloth() {
 	float x = abs(spot.x);
-	float middle = 0.152 + (1.222 - spot.y) * 0.365;
-	if (spot.y > 0.78 && x > 0.128 + (1.24 - spot.y) * 0.2) {
+	float middle = 0.152 + broad + (1.222 - spot.y) * 0.365;
+	if (spot.y > 0.78 && x > 0.128 + broad + (1.24 - spot.y) * 0.2) {
 		return vec2(atan(x - middle, spot.z) * 0.05, spot.y);
 	}
 	float waist = gown ? smoothstep(0.86, 0.97, spot.y) : 1.0; // flatter than a circle above it, a skirt below

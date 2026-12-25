@@ -251,7 +251,7 @@ func _hall() -> void:
 	for i in 9:
 		kit.ring(Vector3(c.x - 2.0 + i * 0.5, 4.4, c.z + 0.1), 0.175, 0.025, Color("#7a5a30"), Vector3(0, 0, PI / 2.0), 14)
 	FestivalModels.string(kit, Vector3(c.x - 3.9, 2.3, front + 1.0), Vector3(c.x + 3.9, 2.3, front + 1.0), 0.3, "fiesta", 20, 0.2)
-	_sign(kit, Vector3(c.x, 2.95, front + 1.0), "Barangay Hall")
+	_sign(kit, Vector3(c.x, 2.95, front + 1.0), "Community Hall")
 	_lamps.append(Vector3(c.x, 0, front + 1.5))
 	# The flag, on a pole with a round foot.
 	var pole := Vector3(23.95, 0, 5.6)
@@ -298,7 +298,7 @@ func _board() -> void:
 	bar.box(Vector3(BAR / 2.0, 0.14, 0.012), Vector3(BAR, 0.08, 0.02), Color("#b2e070"))
 	_fill = bar.node()
 	pivot.add_child(_fill)
-	_chalk("For the fiesta!", at + face * Vector3(0, 0.42, 0.12), tilt, 64, 0.0075)
+	_chalk("For the festival!", at + face * Vector3(0, 0.42, 0.12), tilt, 64, 0.0075)
 	_count = _chalk("", at + face * Vector3(0, -0.3, 0.2), tilt, 64, 0.0068)
 	_count.outline_size = 16
 	_count.outline_modulate = Color("#33241a")

@@ -39,6 +39,7 @@ signal trick_pressed(id: int, trick: String)
 signal ride_pressed(on: Dictionary)  # what the ride action wants: a kind of vehicle, a horse, or null to get off
 signal inside_pressed
 signal furniture_picked(kind: String)
+signal stairs_picked(design: String)
 signal arrange_pressed(what: String)  # turn, place, away or done
 signal ranks_pressed(board: String, who: String)
 signal show_pressed(page: int)  # of the animals in the Animal Show
@@ -236,16 +237,24 @@ func _fit_safe_area() -> void:
 	_play.offset_bottom = -maxf(window.y - safe.end.y, 0) * factor
 
 
+## How much of the screen the on-screen keyboard covers, from 0 to 1.
+func _keyboard_part() -> float:
+	if OS.has_feature("web"):
+		# window.keyboardPart is in tools/web/shell.html.
+		return float(JavaScriptBridge.get_interface("window").keyboardPart())
+	return DisplayServer.virtual_keyboard_get_height() / maxf(DisplayServer.window_get_size().y, 1.0)
+
+
 ## Lifts the open panel so the on-screen keyboard does not cover the text box.
 func _process(_delta: float) -> void:
 	if _modal == null or not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
 		return
 	var lift := 0.0
-	var keyboard := DisplayServer.virtual_keyboard_get_height()
 	var box := get_viewport().gui_get_focus_owner()
-	if keyboard > 0 and box is LineEdit:
+	var covered := _keyboard_part() if box is LineEdit else 0.0
+	if covered > 0.0:
 		var view := get_viewport().get_visible_rect().size.y
-		var top_of_keyboard := view - keyboard * view / maxf(DisplayServer.window_get_size().y, 1.0)
+		var top_of_keyboard := view * (1.0 - covered)
 		var bottom := box.get_global_rect().end.y - _modal.position.y
 		lift = maxf(bottom + 16.0 - top_of_keyboard, 0.0)
 	_modal.position.y = -lift
@@ -356,7 +365,8 @@ func show_email(back: Callable) -> void:
 	edit.name = "EmailEdit"
 	edit.placeholder_text = "name@example.com"
 	edit.max_length = 254
-	edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
+	if not OS.has_feature("web"):  # browsers do not let the engine move the cursor in these kinds of boxes
+		edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
 	edit.custom_minimum_size = Vector2(480, 58)
 	box.add_child(edit)
 	box.add_child(_button("SendCode", "Send code", func() -> void: email_entered.emit(edit.text.strip_edges()), GREEN))
@@ -372,7 +382,8 @@ func show_code(hint: String, back: Callable) -> void:
 	edit.placeholder_text = "6 digits"
 	edit.max_length = 7
 	edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	if not OS.has_feature("web"):
+		edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	edit.custom_minimum_size = Vector2(480, 58)
 	box.add_child(edit)
 	box.add_child(_button("Confirm", "Confirm", func() -> void: code_entered.emit(edit.text, false), GREEN))
@@ -499,6 +510,7 @@ func show_suspended(reason: String) -> void:
 
 func show_creator(catalog: Dictionary) -> void:
 	_in_shop = false
+	_catalog = catalog
 	var box := _open_panel("Create your farmer")
 	box.add_theme_constant_override("separation", 12)
 	var name_edit := LineEdit.new()
@@ -558,6 +570,8 @@ func _deal_rows(page: VBoxContainer, look: Dictionary, on_change: Callable) -> v
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 14)
 		var button := _choice("Deal_" + part, choice.capitalize() + {"print": " print", "style": " hair"}.get(part, ""), null, func() -> void:
+			if part == "style" and not choice in _catalog["hairstyles"][look["body"]]:
+				look["body"] = _state["avatar"]["body"]
 			look[part] = choice if look[part] != choice else (_state["avatar"][part] if _state["avatar"][part] != choice else _catalog["avatar"][part][0])
 			on_change.call())
 		button.custom_minimum_size = Vector2(190, 56)
@@ -572,7 +586,61 @@ const LOOK_TABS := {
 	"Face": ["body", "skin", "eyes", "freckles"], "Hair": ["style", "hair"], "Make-up": ["lips", "shadow", "blush", "lashes"],
 	"Clothes": ["outfit", "print", "shirt", "pants"], "Shoes": ["shoes", "shoe_color"], "Extras": ["hat", "extra", "accent"],
 }
+const HAIR_NAMES := {"short": "Short", "crew": "Crew cut", "parted": "Side part", "swept": "Swept back", "spiky": "Spiky", "undercut": "Undercut", "topknot": "Man bun", "locks": "Dreadlocks",
+	"halfup": "Half up", "twinbuns": "Twin buns", "sidebraid": "Side braid", "curls": "Long curls", "none": "No hair"}
 const LOOK_NAMES := {"style": "Hair", "hair": "Color", "shadow": "Eyes", "blush": "Cheeks", "shirt": "Top", "pants": "Bottom", "shoe_color": "Color", "extra": "Extra", "accent": "Color"}
+
+## Hair for this body with a picture of each: the free ones first, then the premium ones with their price.
+## What cannot be chosen yet, as when making a farmer, is shown with a lock.
+func _hair_choices(page: VBoxContainer, look: Dictionary, options: Array, on_change: Callable) -> void:
+	var styles: Array = _catalog["hairstyles"][look["body"]].duplicate()
+	if not look["style"] in styles:
+		styles.append(look["style"])  # from before men and women had their own
+	var prices: Dictionary = _catalog["wardrobePrices"]["style"]
+	var group := ButtonGroup.new()
+	for premium: bool in [false, true]:
+		var list := styles.filter(func(style: String) -> bool: return prices.has(style) == premium)
+		var title := _label("", 19)
+		title.name = "PremiumHair" if premium else "FreeHair"
+		var worn: String = look["style"]
+		title.text = ("Premium" if premium else "Free") + (": " + HAIR_NAMES.get(worn, worn.capitalize()) if worn in list else "")
+		if premium:
+			title.add_theme_color_override("font_color", Color("#ffd873"))
+		page.add_child(title)
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 5)
+		page.add_child(line)
+		for style: String in list:
+			var button := _choice("style_%d" % _catalog["avatar"]["style"].find(style), "", group, func() -> void:
+				look["style"] = style
+				on_change.call())
+			button.custom_minimum_size = Vector2(71, 90 if premium else 74)
+			button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			button.tooltip_text = HAIR_NAMES.get(style, style.capitalize())
+			button.set_pressed_no_signal(style == worn)
+			button.disabled = not style in options
+			var face := TextureRect.new()
+			face.texture = load("res://art/hair_%s.png" % style)
+			face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 3)
+			face.modulate.a = 0.6 if button.disabled else 1.0
+			button.add_child(face)
+			if premium:
+				face.offset_bottom = -21.0
+				var price := _look_price("style", style)
+				var tag := _label("Yours" if price == 0 and not _state.is_empty() else str(int(prices[style]) if price == 0 else price), 16)
+				tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				tag.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+				tag.offset_top = -23.0
+				tag.offset_bottom = -2.0
+				button.add_child(tag)
+			line.add_child(button)
+	if styles.any(func(style: String) -> bool: return not style in options):
+		page.add_child(_label("You can buy premium hair with coins in the game.", 17))
+
 
 ## A farmer that turns under the finger, with everything about them that can be chosen. Choices go into `look`.
 func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, buttons: Array, changed := Callable(), above: Control = null) -> void:
@@ -620,6 +688,7 @@ func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, but
 	if not _in_shop and not above:
 		column.add_child(_label("Some things cost less today at the Clothing Shop in town.", 17))
 	var open := {"tab": "Today" if _in_shop else "Face"}
+	var last_hair := {}
 	var draw := func(again: Callable) -> void:
 		var full_length := [Vector3(0, 0.95, 4.2), 0.0]
 		var view: Array = {"Today": full_length, "Clothes": full_length, "Shoes": [Vector3(0, 0.95, 1.9), -0.4], "Extras": [Vector3(0, 1.5, 2.2), 0.0]}.get(open["tab"], [Vector3(0, 1.45, 1.75), 0.0])
@@ -633,6 +702,13 @@ func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, but
 			return
 		for part: String in LOOK_TABS[open["tab"]]:
 			if options[part].size() < 2 or part == "pants" and look["outfit"] == "dress":
+				continue
+			if part == "style":
+				_hair_choices(page, look, options["style"], func() -> void:
+					farmer.dress(look)
+					again.call_deferred(again)
+					if changed.is_valid():
+						changed.call())
 				continue
 			var line := HBoxContainer.new()
 			line.add_theme_constant_override("separation", 8)
@@ -648,6 +724,12 @@ func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, but
 			for i in options[part].size():
 				var value: String = options[part][i]
 				var choose := func() -> void:
+					if part == "body" and look["body"] != value:
+						# Each body remembers its own hair.
+						last_hair[look["body"]] = look["style"]
+						look["style"] = last_hair.get(value, _catalog["hairstyles"][value][0])
+						if value == "woman" and look["extra"] in ["mustache", "beard"]:
+							look["extra"] = "none"
 					look[part] = value
 					farmer.dress(look)
 					if part == "outfit":
@@ -684,6 +766,7 @@ func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, but
 	buttons.insert(1, _button("Surprise", "Surprise me", func() -> void:
 		for part: String in options:
 			look[part] = options[part].filter(func(choice: String) -> bool: return _look_price(part, choice) == 0).pick_random()
+		look["style"] = _catalog["hairstyles"][look["body"]].filter(func(style: String) -> bool: return style in options["style"] and style != "none" and _look_price("style", style) == 0).pick_random()
 		if look["body"] == "woman" and look["extra"] in ["mustache", "beard"]:
 			look["extra"] = "none"
 		farmer.dress(look)
@@ -839,6 +922,9 @@ func open_animals(kind: String) -> void:
 		naming.add_child(_button("Rename", "Save name", func() -> void:
 			action_requested.emit("rename", {"animalId": int(pet["id"]), "name": edit.text.strip_edges()}), BLUE))
 		box.add_child(naming)
+		var follows: bool = _state["petRules"]["llamaFollows"]
+		box.add_child(_button("WalkLlama", "Stay at home" if follows else "Follow me", func() -> void: action_requested.emit("walk_llama", {"follow": not follows}), BLUE))
+		_license_row(box, open_animals.bind(kind))
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 12)
 	var collect := _button("Collect", "Collect", func() -> void: action_requested.emit("collect", {"kind": kind}), GREEN)
@@ -1043,7 +1129,7 @@ func _portrait_of(a: Dictionary, holder: Node, made: Dictionary) -> Texture2D:
 		lens.make_current()
 		model.ready.connect(func() -> void: model.refresh(clock.call(), ""))
 		holder.add_child(scene)
-		scene.render_target_update_mode = SubViewport.UPDATE_ONCE
+		_take_picture(scene)
 		made[key] = scene.get_texture()
 	return made[key]
 
@@ -1255,7 +1341,7 @@ func _model_picture(box: Container, pixels: Vector2i, from: Vector3) -> Callable
 			model[0].queue_free()
 		model[0] = fresh
 		scene.add_child(model[0])
-		scene.render_target_update_mode = SubViewport.UPDATE_ONCE
+		_take_picture(scene)
 
 
 ## The barn and the fences side by side, each with its next step.
@@ -1774,13 +1860,13 @@ func open_goal(field: Dictionary) -> void:
 	var rules: Dictionary = _catalog["barangay"]
 	var mine: Dictionary = _state["barangay"]
 	var total := int(field["total"])
-	var box := _open_panel("Barangay farm")
+	var box := _open_panel("Community farm")
 	_redraw_modal = open_goal.bind(field)
 	var top := HBoxContainer.new()
 	top.alignment = BoxContainer.ALIGNMENT_CENTER
 	top.add_theme_constant_override("separation", 8)
 	top.add_child(_picture("basket", 38))
-	top.add_child(_label("%s vegetables for the fiesta" % _number(total), 20))
+	top.add_child(_label("%s vegetables for the festival" % _number(total), 20))
 	var ends := _label("", 18)
 	top.add_child(ends)
 	_update_modal = func() -> void: ends.text = "   New week in %s" % duration(maxf(field["endsAt"] - clock.call(), 0.0))
@@ -2279,9 +2365,41 @@ func open_furniture() -> void:
 		show_arranging(true)
 		toast("Tap something to pick it up."), GREEN))
 	row.add_child(_button("FurnitureShop", "Shop", func() -> void: open_home_shop(), BLUE))
+	if int(_state["house"]["tier"]) >= int(_catalog["room"]["stairs"]["tier"]):
+		row.add_child(_button("Stairs", "Stairs", open_stairs, BLUE))
 	row.add_child(_button("RoomLook", "Walls and floor", func() -> void: open_room_look(), BLUE))
 	row.add_child(_button("Close", "Close", close_modal, BROWN))
 	box.add_child(row)
+
+
+## The designs of the stairs. A design is bought once.
+func open_stairs() -> void:
+	var box := _open_panel("Stairs")
+	_redraw_modal = open_stairs
+	var now: Variant = _state["room"]["stairs"]
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	for design: Dictionary in _catalog["room"]["stairs"]["designs"]:
+		var id: String = design["id"]
+		var used: bool = now != null and now["design"] == id
+		var price := 0 if now != null and id in now["owned"] else int(design["price"])
+		var card := VBoxContainer.new()
+		card.add_theme_constant_override("separation", 6)
+		var picture := _picture("stairs_" + id, 150)
+		picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		card.add_child(picture)
+		card.add_child(_centered_line(design["name"]))
+		var pick := _button("Stairs_" + id, "Move" if used else "%d coins" % price if price > 0 else "Use", func() -> void:
+			close_modal()
+			stairs_picked.emit(id), GREEN if used else BLUE)
+		pick.custom_minimum_size = Vector2(168, 50)
+		pick.disabled = not used and int(_state["coins"]) < price
+		card.add_child(pick)
+		row.add_child(card)
+	box.add_child(row)
+	box.add_child(_centered_line("Move lets you put the stairs somewhere else and turn them.\nEach design is paid once and stays yours."))
+	box.add_child(_button("Back", "Back", open_furniture, BROWN))
 
 
 func open_home_shop() -> void:
@@ -3130,8 +3248,8 @@ func open_adoption() -> void:
 			side.alignment = BoxContainer.ALIGNMENT_CENTER
 			side.add_child(_label(about["baby"], 21))
 			side.add_child(_label(about["coats"][coat], 16))
-			var take := _button("Adopt_%s_%s" % [kind, coat], "%d coins" % about["price"], open_adopt.bind(kind, coat, about["names"][i]), BLUE)
-			take.disabled = full or int(_state["coins"]) < int(about["price"])
+			var take := _button("Adopt_%s_%s" % [kind, coat], "Take it home" if int(_state["petRules"]["paid"][kind]) > 0 else "PHP %d" % int(about["php"]), open_adopt.bind(kind, coat, about["names"][i]) if int(_state["petRules"]["paid"][kind]) > 0 else open_pet_price.bind(kind, coat), GREEN if int(_state["petRules"]["paid"][kind]) > 0 else BLUE)
+			take.disabled = full
 			side.add_child(take)
 			card.add_child(side)
 			i += 1
@@ -3139,6 +3257,21 @@ func open_adoption() -> void:
 	_my_pets(box)
 	box.add_child(_centered_line("Pets need no food and never fall ill. One can walk with you, the others stay by your house."))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+## Real money. The server knows when a pet is paid; this panel cannot take payments yet.
+func open_pet_price(kind: String, coat: String) -> void:
+	var about: Dictionary = _catalog["pets"]["kinds"][kind]
+	var box := _open_panel(about["baby"])
+	_redraw_modal = open_adoption
+	var picture := _picture("%s_%s" % [kind, coat], 170)
+	picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(picture)
+	box.add_child(_centered_line("%s. PHP %d, paid once.\nIt lives on your farm and stays yours." % [about["coats"][coat], int(about["php"])]))
+	var buy := _button("BuyPet", "Not for sale yet", Callable(), GREEN)
+	buy.disabled = true
+	box.add_child(buy)
+	box.add_child(_button("Back", "Back", open_adoption, BROWN))
 
 
 ## Choosing a name before it comes home.
@@ -3155,7 +3288,7 @@ func open_adopt(kind: String, coat: String, idea: String) -> void:
 	edit.max_length = 16
 	edit.custom_minimum_size.x = 420
 	box.add_child(edit)
-	box.add_child(_button("AdoptNow", "Take it home for %d coins" % about["price"], func() -> void:
+	box.add_child(_button("AdoptNow", "Take it home", func() -> void:
 		var called := edit.text.strip_edges()
 		close_modal()
 		action_requested.emit("adopt_pet", {"kind": kind, "coat": coat, "name": called}), GREEN))
@@ -3239,9 +3372,32 @@ func open_pet(id: int) -> void:
 	naming.add_child(edit)
 	naming.add_child(_button("NamePet", "Save name", func() -> void: action_requested.emit("name_pet", {"pet": id, "name": edit.text.strip_edges()}), BLUE))
 	box.add_child(naming)
-	box.add_child(_button("WalkPet", "Stay at home" if pet["along"] else "Come with me", func() -> void: action_requested.emit("walk_pet", {"pet": null if pet["along"] else id}), BLUE))
+	box.add_child(_button("WalkPet", "Stay at home" if pet["along"] else "Follow me", func() -> void: action_requested.emit("walk_pet", {"pet": null if pet["along"] else id}), BLUE))
+	_license_row(box, open_pet.bind(id))
 	_my_pets(box, id)
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
+
+
+func _license_row(box: Container, back: Callable) -> void:
+	if not _state["petRules"]["licensed"]:
+		box.add_child(_button("License", "Take pets out of the farm", func() -> void: open_license(back), BROWN))
+
+
+## Real money. The server gives the license once the payment has arrived; this panel cannot.
+func open_license(back: Callable) -> void:
+	var box := _open_panel("Pet travel license")
+	var line := HBoxContainer.new()
+	line.alignment = BoxContainer.ALIGNMENT_CENTER
+	line.add_theme_constant_override("separation", 14)
+	for face: String in ["llama", "dog_tan", "cat_orange"]:
+		line.add_child(_picture(face, 110))
+	box.add_child(line)
+	box.add_child(_centered_line("On your farm and in your house your pets follow you for free.\nWith a license they also come along to town, the forest,\nthe community farm and the farms of friends."))
+	box.add_child(_centered_line("PHP %d, paid once, for all your pets." % int(_catalog["pets"]["license"]["php"])))
+	var buy := _button("BuyLicense", "Not for sale yet", Callable(), GREEN)
+	buy.disabled = true
+	box.add_child(buy)
+	box.add_child(_button("Back", "Back", back, BROWN))
 
 
 func open_vet() -> void:
@@ -3303,7 +3459,7 @@ func open_store() -> void:
 		var once: bool = _catalog["items"][item].get("once", false)
 		var mine := once and owned(item) > 0
 		_trade_buttons(card, "Yours" if mine else "%d coins\nYou have %d" % [price, owned(item)], "buy", item, good[2], 0 if mine else int(_state["coins"]) / price, 120)
-	box.add_child(_centered_line("Aling Nita: Place the sprinkler with Build. The rest is next to your seeds."))
+	box.add_child(_centered_line("Nita: Place the sprinkler with Build. The rest is next to your seeds."))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
@@ -3480,7 +3636,7 @@ func open_vehicles() -> void:
 		side.add_child(button)
 		card.add_child(side)
 	box.add_child(grid)
-	box.add_child(_centered_line("Ate Joy: You buy it once and keep it. No fuel needed!"))
+	box.add_child(_centered_line("Joy: You buy it once and keep it. No fuel needed!"))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
@@ -3520,7 +3676,7 @@ func open_bank() -> void:
 			button.custom_minimum_size.x = 96
 			button.disabled = part[1] < 1 or part[1] > way[2]
 			row.add_child(button)
-	box.add_child(_centered_line("Mang Ramon: You earn %d%% every night, up to %d coins.\nYou can take your coins out any time." % [rules["percent"], rules["mostPerDay"]]))
+	box.add_child(_centered_line("Ramon: You earn %d%% every night, up to %d coins.\nYou can take your coins out any time." % [rules["percent"], rules["mostPerDay"]]))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
@@ -3771,7 +3927,7 @@ func open_craft_shop() -> void:
 		buy.disabled = _knows(item) or int(_state["coins"]) < cost
 		card.add_child(buy)
 	_scrolled(box, grid, "CraftShop", 336.0)
-	box.add_child(_centered_line("Mang Tonyo: Learn a recipe once, then make it at home as often as you like."))
+	box.add_child(_centered_line("Tonyo: Learn a recipe once, then make it at home as often as you like."))
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
@@ -3956,7 +4112,19 @@ func _draw_portrait(look: Dictionary) -> void:
 	lens.position = Vector3(0, 1.56, 1.5)
 	_portrait.add_child(lens)
 	lens.make_current()
-	_portrait.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_take_picture(_portrait)
+
+
+## Draws a small picture for a few frames, then stops: in a single frame
+## the model may still be missing.
+func _take_picture(scene: SubViewport) -> void:
+	scene.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var turn := int(scene.get_meta("turn", 0)) + 1
+	scene.set_meta("turn", turn)
+	for i in 4:
+		await RenderingServer.frame_post_draw
+	if is_instance_valid(scene) and int(scene.get_meta("turn")) == turn:
+		scene.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 
 func _light_up(scene: SubViewport, background: Color) -> void:
@@ -4124,7 +4292,7 @@ func open_map() -> void:
 	var box := _open_panel("Where to?")
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
-	for spot: Array in [["forest", "Forest", "Wood, mushrooms,\nflowers and berries"], ["barangay", "Barangay farm", "Grow food together\nfor the fiesta"], ["town", "Town", "Shops, food, fishing\nand other players"], ["farm", "My farm", "Your field, animals\nand house"]]:
+	for spot: Array in [["forest", "Forest", "Wood, mushrooms,\nflowers and berries"], ["barangay", "Community farm", "Grow food together\nfor the festival"], ["town", "Town", "Shops, food, fishing\nand other players"], ["farm", "My farm", "Your field, animals\nand house"]]:
 		var card := PanelContainer.new()
 		var here: bool = _where == spot[0]
 		card.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 14, 14, GOLD if here else GOLD.darkened(0.3), 2))

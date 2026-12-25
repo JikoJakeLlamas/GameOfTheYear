@@ -1,6 +1,7 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { catalog, type Game, GameError, hash, type Params } from './game.ts';
 import { Limiter } from './limiter.ts';
+import { isGoods } from './pets.ts';
 
 const SESSION_MS = 12 * 60 * 60_000;
 const ACTIVE_MS = 150_000; // the game checks in every 60 seconds while open
@@ -110,6 +111,20 @@ export class Admin {
     return this.player(playerId);
   }
 
+  /** Gives something that was paid with real money, or takes it back. The note says how it was paid. */
+  paid(adminId: number, playerId: number, body: Params) {
+    const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+    if (typeof body.on !== 'boolean' || !isGoods(body.what)) throw new GameError(400, 'bad_request');
+    if (reason.length < 3 || reason.length > 200) throw new GameError(400, 'bad_reason');
+    const { what, on } = body;
+    this.game.transaction(() => {
+      if (!this.game.db.prepare('SELECT 1 FROM players WHERE id = ?').get(playerId)) throw new GameError(404, 'not_found');
+      this.game.pets.setPaid(playerId, what, on);
+      this.log(adminId, playerId, on ? 'paid' : 'unpaid', `${what}: ${reason}`);
+    });
+    return this.player(playerId);
+  }
+
   /** The reported name is fine. */
   dismiss(adminId: number, playerId: number) {
     this.game.transaction(() => {
@@ -189,6 +204,8 @@ export class Admin {
       coins: s.coins,
       savings: s.bank.saved,
       account: s.account,
+      paid: { license: s.petRules.licensed ? 1 : 0, ...s.petRules.paid } as Record<string, number>,
+      prices: { license: catalog.pets.license.php, ...Object.fromEntries(Object.entries(catalog.pets.kinds).map(([kind, about]) => [kind, about.php])) },
       devices: this.game.db.prepare('SELECT created_at AS since, seen_at AS seenAt FROM sessions WHERE player_id = ? ORDER BY seen_at DESC').all(id),
       crops: s.plantings.length,
       items: Object.entries(s.inventory).map(([item, qty]) => ({ name: catalog.items[item]?.name ?? item, qty })),

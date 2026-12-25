@@ -18,7 +18,7 @@ static func load_choice() -> void:
 	var file := ConfigFile.new()
 	file.load(settings_file)
 	var memory := int(OS.get_memory_info()["physical"])
-	var fitting := "medium" if OS.has_feature("mobile") and memory > 0 and memory < SMALL_PHONE else "high"
+	var fitting := "medium" if OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile") and memory > 0 and memory < SMALL_PHONE else "high"
 	level = file.get_value("graphics", "level", fitting)
 	if not LEVELS.has(level):
 		level = fitting
@@ -44,6 +44,11 @@ static func apply(window: Window) -> void:
 
 static func has_shadows() -> bool:
 	return LEVELS[level]["shadow"] > 0
+
+
+## On phones that are not strong, crops lie in their own painted shade only.
+static func saves_work() -> bool:
+	return level != "high"
 
 
 static func rain() -> float:

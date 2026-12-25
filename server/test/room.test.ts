@@ -78,7 +78,59 @@ test('walls and floor, visitors, and erasing', () => {
   coins(30);
   act('paint_room', look);
   assert.equal(game.state(id).coins, 5);
-  assert.deepEqual(game.publicFarm(id, true)!.room, { ...look, furniture: room.starter });
+  assert.deepEqual(game.publicFarm(id, true)!.room, { ...look, furniture: room.starter, upstairs: [], stairs: null });
   game.deletePlayer(id);
   assert.equal(game.db.prepare('SELECT (SELECT count(*) FROM furniture) + (SELECT count(*) FROM rooms) AS n').get()!.n, 0);
+});
+
+test('a cottage has an upper floor with stairs that can be moved and changed', () => {
+  const { act, clock, coins, game, id } = setup();
+  const now = () => game.state(id).room;
+  assert.equal(now().stairs, null);
+  assert.throws(() => act('set_stairs', { x: 0, y: 4, turn: 0, design: 'wood' }), code('no_upstairs'));
+  act('buy', { item: 'house_plant', qty: 1 });
+  assert.throws(() => act('place_furniture', { kind: 'house_plant', x: 5, y: 5, turn: 0, storey: 2 }), code('no_upstairs'));
+  coins(5000);
+  game.addItem(id, 'wood', 100);
+  act('grow_house', { tier: 2 });
+  assert.equal(now().stairs, null);
+  clock.t = game.state(id).house.doneAt!;
+  const first = now().stairs!;
+  assert.equal(first.design, 'wood');
+  assert.deepEqual(now().stairs, first);
+
+  coins(1000);
+  // Turned 0, the steps cover (3,3) to (3,5), start at (3,6) and end next to (3,2).
+  act('remove_furniture', { x: 4, y: 3 });
+  const at = { x: 3, y: 3, turn: 0 };
+  act('set_stairs', { ...at, design: 'wood' });
+  assert.equal(game.state(id).coins, 1000);
+  act('set_stairs', { ...at, design: 'carpet' });
+  act('set_stairs', { ...at, design: 'wood' });
+  act('set_stairs', { ...at, design: 'carpet' });
+  assert.equal(game.state(id).coins, 850);
+  act('buy', { item: 'house_plant', qty: 3 });
+  const plant = (x: number, y: number, storey: unknown) => act('place_furniture', { kind: 'house_plant', x, y, turn: 0, storey });
+  for (const storey of [1, 2]) assert.throws(() => plant(3, 4, storey), code('tile_occupied'));
+  assert.throws(() => plant(3, 6, 1), code('blocks_stairs'));
+  assert.throws(() => plant(3, 2, 2), code('blocks_stairs'));
+  for (const storey of [0, 3, '2']) assert.throws(() => plant(8, 5, storey), code('bad_tile'));
+  plant(3, 2, 1);
+  plant(3, 6, 2);
+  plant(5, 7, 2); // no door up there
+  assert.deepEqual(now().upstairs.map((f) => [f.x, f.y]), [[3, 6], [5, 7]]);
+  // What stands upstairs is in the way too.
+  assert.throws(() => act('set_stairs', { x: 3, y: 4, turn: 0, design: 'wood' }), code('tile_occupied'));
+  assert.throws(() => act('set_stairs', { x: 5, y: 5, turn: 2, design: 'wood' }), code('blocks_door'));
+  assert.throws(() => act('set_stairs', { x: 3, y: 5, turn: 0, design: 'wood' }), code('bad_tile'));
+  for (const bad of [{ design: 'gold' }, { design: null }]) assert.throws(() => act('set_stairs', { ...at, ...bad }), code('unknown_design'));
+  for (const bad of [{ x: 1.5 }, { turn: 4 }, { y: '3' }]) assert.throws(() => act('set_stairs', { ...at, design: 'wood', ...bad }), code('bad_tile'));
+  coins(10);
+  assert.throws(() => act('set_stairs', { ...at, design: 'stone' }), code('not_enough_coins'));
+  assert.equal(now().stairs!.design, 'carpet');
+  assert.throws(() => act('remove_furniture', { x: 3, y: 6 }), code('nothing_here'));
+  act('remove_furniture', { x: 3, y: 6, storey: 2 });
+  assert.equal(game.publicFarm(id, true)!.room.stairs!.owned.length, 0);
+  game.deletePlayer(id);
+  assert.equal(game.db.prepare('SELECT count(*) AS n FROM stairs').get()!.n, 0);
 });

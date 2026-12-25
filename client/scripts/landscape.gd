@@ -14,6 +14,7 @@ const GOLD := Color("#e8b83c")
 const PETALS: Array[Color] = [Color("#f48fb1"), Color("#fff3f7"), Color("#b98ae0"), Color("#ffc84a")]
 const PATCH := 14.0
 
+var painted := false  # painted ground and leaves. First on the farm only.
 var _random := RandomNumberGenerator.new()
 var _lamps: Array[Vector3] = []
 var _banks: Array[Vector3] = []  # both sides of the river, left and right in turn
@@ -25,7 +26,8 @@ static func _middle(rect: Rect2i) -> Vector3:
 
 
 ## Grass with sandy paths. ground.gdshader paints it.
-func _ground(area: Rect2, step: float, paths: Array[PackedVector2Array]) -> void:
+## `paved` ways lie under flat stones.
+func _ground(area: Rect2, step: float, paths: Array[PackedVector2Array], paved: Array[PackedVector2Array] = []) -> void:
 	var noise := FastNoiseLite.new()
 	noise.frequency = 0.09
 	var columns := int(area.size.x / step) + 1
@@ -33,7 +35,7 @@ func _ground(area: Rect2, step: float, paths: Array[PackedVector2Array]) -> void
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
-	var indices := PackedInt32Array()
+	var pieces := {}
 	for row in rows:
 		for column in columns:
 			var at := area.position + Vector2(column, row) * step
@@ -41,18 +43,41 @@ func _ground(area: Rect2, step: float, paths: Array[PackedVector2Array]) -> void
 			var nearest := 99.0
 			for path in paths:
 				nearest = minf(nearest, at.distance_to(Geometry2D.get_closest_point_to_segment(at, path[0], path[1])))
+			var stones := 99.0
+			for path in paved:
+				stones = minf(stones, at.distance_to(Geometry2D.get_closest_point_to_segment(at, path[0], path[1])))
+			nearest = minf(nearest, stones)
 			verts.append(Vector3(at.x, 0, at.y))
 			normals.append(Vector3.UP)
-			colors.append(Color(clampf(0.5 + noise.get_noise_2dv(at) * 1.1 + wobble * 0.35, 0, 1), smoothstep(0.65, 1.3, nearest + wobble * 0.35), 0))
+			colors.append(Color(clampf(0.5 + noise.get_noise_2dv(at) * 1.1 + wobble * 0.35, 0, 1), smoothstep(0.65, 1.3, nearest + wobble * 0.35), smoothstep(1.7, 0.9, stones + wobble * 0.4)))
 			if row > 0 and column > 0:
 				var i := row * columns + column
-				indices.append_array([i - columns - 1, i - columns, i, i - columns - 1, i, i - 1])
-	var kit := MeshKit.new()
-	kit.append_raw(verts, normals, colors, indices)
-	var ground := kit.node()
-	ground.material_override = MeshKit.shaded(preload("res://scripts/ground.gdshader"))
-	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(ground)
+				var piece := Vector2i(floori(at.x / PATCH), floori(at.y / PATCH))
+				if not pieces.has(piece):
+					pieces[piece] = []
+				pieces[piece].append(i)
+	var look := MeshKit.shaded(preload("res://scripts/ground_painted.gdshader") if painted else preload("res://scripts/ground.gdshader"))
+	if painted:
+		for paint: String in ["grass", "sand", "stone"]:
+			look.set_shader_parameter(paint + "_paint", load("res://art/paint_%s.png" % {"stone": "stones"}.get(paint, paint)))
+	# In pieces, so that the land out of sight costs nothing.
+	for piece: Array in pieces.values():
+		var used := {}
+		var arrays := [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
+		for i: int in piece:
+			for corner: int in [i - columns - 1, i - columns, i, i - columns - 1, i, i - 1]:
+				if not used.has(corner):
+					used[corner] = used.size()
+					arrays[0].append(verts[corner])
+					arrays[1].append(normals[corner])
+					arrays[2].append(colors[corner])
+				arrays[3].append(used[corner])
+		var kit := MeshKit.new()
+		kit.append_raw(arrays[0], arrays[1], arrays[2], arrays[3])
+		var ground := kit.node()
+		ground.material_override = look
+		ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(ground)
 
 
 ## A round pool. The shader draws ripples, and foam along the edge.
@@ -295,6 +320,8 @@ static func _rail(kit: MeshKit, from: Vector2, to: Vector2, height: float) -> vo
 ## `rich` trees have branches and many small leaves. For the few that stand close to the player.
 func _tree(leaf: Color, rich := false) -> ArrayMesh:
 	var kit := MeshKit.new()
+	if painted:
+		return _painted_tree(kit, leaf, rich)
 	var bark := DARK_WOOD.lightened(0.08)
 	bark.a = MeshKit.BARK
 	kit.tube(Vector3(0, 0.6, 0), 0.22, 0.14, 1.3, bark, Vector3.ZERO, 14 if rich else 7)
@@ -310,8 +337,43 @@ func _tree(leaf: Color, rich := false) -> ArrayMesh:
 	return kit.build()
 
 
+## A grown tree of about three meters, to be scaled up. Its crown is lumpy: a few round parts around the middle.
+func _painted_tree(kit: MeshKit, leaf: Color, rich: bool) -> ArrayMesh:
+	var bark := Color("#6b4a30", MeshKit.BARK)
+	kit.tube(Vector3(0, 0.55, 0), 0.19, 0.12, 1.2, bark, Vector3.ZERO, 8)
+	for i in 5:
+		var angle := TAU * i / 5.0 + 0.5
+		kit.tube(Vector3(cos(angle) * 0.17, 0.07, sin(angle) * 0.17), 0.09, 0.03, 0.34, bark.darkened(0.12), Vector3(sin(angle) * 0.9, 0, -cos(angle) * 0.9) * -1.0, 5)
+		if i < 4:
+			var reach := Vector3(cos(angle + 0.6), 1.5, sin(angle + 0.6)).normalized()
+			kit.tube(Vector3(0, 0.9, 0) + reach * 0.3, 0.07, 0.04, 0.7, bark, Basis(Quaternion(Vector3.UP, reach)).get_euler(), 5)
+	var blooms := leaf.h < 0.15 or leaf.h > 0.45
+	var kind := Foliage.BLOSSOM if blooms else Foliage.BROAD
+	kit.ball(Vector3(0, 1.85, 0), Vector3(1.75, 1.3, 1.75), leaf.darkened(0.45), 7)
+	var plant := Foliage.new(3)
+	plant.crown(Vector3(0, 1.85, 0), Vector3(2.35, 1.75, 2.35), 58 if rich else 28, 0.56 if rich else 0.85, kind, leaf)
+	for i in 5:
+		var angle := TAU * i / 5.0 + 0.3
+		plant.crown(Vector3(cos(angle) * 0.72, 1.72 + 0.22 * (i % 2), sin(angle) * 0.72), Vector3(1.2, 1.0, 1.2), 20 if rich else 7, 0.46 if rich else 0.72, kind, leaf.lightened(0.05 * (i % 3)), -0.3)
+	plant.crown(Vector3(0, 2.28, 0), Vector3(0.9, 0.7, 0.9), 9 if rich else 4, 0.56 if rich else 0.8, kind, leaf, -0.2)
+	plant.crown(Vector3(0.1, 2.4, 0), Vector3(1.45, 0.95, 1.45), 22 if rich else 8, 0.46 if rich else 0.72, kind, leaf.lightened(0.07), -0.1)
+	return plant.build(kit, 0.26, 0.5)
+
+
 func _pine() -> ArrayMesh:
 	var pine := MeshKit.new()
+	if painted:
+		var boughs := Foliage.new(4)
+		pine.tube(Vector3(0, 0.45, 0), 0.17, 0.1, 0.95, Color("#5a3d28", MeshKit.BARK), Vector3.ZERO, 7)
+		pine.tube(Vector3(0, 1.95, 0), 0.62, 0.05, 2.5, Color("#16341f"), Vector3.ZERO, 8)
+		for i in 7:
+			var wide := 0.98 - i * 0.135
+			for k in 11 - i:
+				var angle := TAU * k / (11.0 - i) + i * 0.7
+				var out := Vector3(cos(angle), 0.25, sin(angle))
+				boughs.bunch(Vector3(out.x * wide * 0.72, 0.86 + i * 0.4, out.z * wide * 0.72), out, (1.0 - i * 0.075) * 0.92, Foliage.NEEDLES, Color("#2f7a42").lerp(Color("#5fa04a"), i * 0.1 + 0.12 * (k % 2)), -out.x * 0.35)
+		boughs.bunch(Vector3(0, 3.42, 0), Vector3.UP, 0.42, Foliage.NEEDLES, Color("#6fb052"))
+		return boughs.build(pine, 0.13, 0.5)
 	pine.tube(Vector3(0, 0.4, 0), 0.2, 0.14, 0.8, DARK_WOOD, Vector3.ZERO, 6)
 	for i in 6:
 		var wide := 1.0 - i * 0.155
@@ -328,6 +390,15 @@ func _pine() -> ArrayMesh:
 func _cypress() -> ArrayMesh:
 	var kit := MeshKit.new()
 	kit.tube(Vector3(0, 0.15, 0), 0.1, 0.1, 0.3, DARK_WOOD, Vector3.ZERO, 6)
+	if painted:
+		kit.ball(Vector3(0, 1.15, 0), Vector3(0.6, 1.9, 0.6), Color("#17391f"), 7)
+		var plant := Foliage.new(9)
+		for i in 44:
+			var up := i / 43.0
+			var wide := 0.4 * pow(sin(PI * clampf(0.16 + up * 0.82, 0.0, 1.0)), 0.7)
+			var out := Vector3(cos(i * 2.4), 0.3, sin(i * 2.4))
+			plant.bunch(Vector3(out.x * wide, 0.22 + up * 2.15, out.z * wide), out, 0.42 - 0.12 * up, Foliage.SMALL, Color("#2f7038").lerp(Color("#5b9c46"), up * 0.6 + 0.15 * (i % 2)), 0.4 * sin(i * 3.0))
+		return plant.build(kit, 0.1, 0.4)
 	var green := Color("#2f7a3c", MeshKit.LEAFY)
 	kit.ball(Vector3(0, 0.95, 0), Vector3(0.85, 1.6, 0.85), green, 10)
 	kit.ball(Vector3(0, 1.55, 0), Vector3(0.6, 1.3, 0.6), Color("#469447", MeshKit.LEAFY), 9)
@@ -338,6 +409,12 @@ func _cypress() -> ArrayMesh:
 ## A bush covered in blossoms, like a hydrangea.
 func _flower_bush(color: Color) -> ArrayMesh:
 	var kit := MeshKit.new()
+	if painted:
+		kit.ball(Vector3(0, 0.24, 0), Vector3(0.75, 0.46, 0.7), Color("#1f4a1d"), 6)
+		var plant := Foliage.new(6)
+		plant.crown(Vector3(0, 0.3, 0), Vector3(1.0, 0.66, 0.9), 13, 0.46, Foliage.SMALL, Color("#4f9438"), -0.4)
+		plant.crown(Vector3(0, 0.4, 0), Vector3(1.0, 0.68, 0.92), 13, 0.31, Foliage.BLOSSOM, color, 0.0)
+		return plant.build(kit, 0.2, 0.05)
 	kit.ball(Vector3(0, 0.26, 0), Vector3(0.95, 0.6, 0.85), Color("#3f8a35", MeshKit.LEAFY), 9)
 	kit.leaves(Vector3(0, 0.26, 0), Vector3(0.95, 0.6, 0.85), 16, 0.18, Color("#5aa844"), -0.5)
 	for i in 11:
@@ -354,6 +431,9 @@ func _flower_bush(color: Color) -> ArrayMesh:
 
 func _bush() -> ArrayMesh:
 	var bush := MeshKit.new()
+	if painted:
+		bush.ball(Vector3(0, 0.32, 0), Vector3(0.85, 0.6, 0.8), Color("#1f4a1d"), 6)
+		return Foliage.new(8).crown(Vector3(0, 0.38, 0), Vector3(1.15, 0.85, 1.05), 24, 0.52, Foliage.SMALL, Color("#5c9c34"), -0.45).build(bush, 0.24, 0.05)
 	bush.crown(Vector3(0, 0.36, 0), Vector3(1.15, 0.85, 1.0), Color("#5a9f38"), 5, 7)
 	return bush.build()
 
@@ -433,6 +513,20 @@ static func blossom(kit: MeshKit, at: Vector3, size: float, color: Color) -> voi
 
 
 ## Three blades of grass, short enough for soil and crops to cover.
+## Tall grass, with flowers in some.
+func _wild(color := Color.TRANSPARENT) -> ArrayMesh:
+	var kit := MeshKit.new()
+	kit.ball(Vector3(0, 0.02, 0), Vector3(0.3, 0.05, 0.24), Color("#3d6420"), 5)
+	var plant := Foliage.new(12)
+	for i in 3:
+		var at := Vector3(cos(i * 2.1) * 0.17, 0.0, sin(i * 2.1) * 0.13)
+		var tall := 0.46 - 0.07 * i
+		plant.bunch(at + Vector3(0, tall * 0.42, 0), Vector3.UP, tall, Foliage.GRASS, Color("#6d9a33").lightened(0.05 * i))
+		if color.a > 0.0:
+			plant.crown(at + Vector3(0, tall * 0.5, 0.03), Vector3(0.36, 0.26, 0.3), 4, 0.15, Foliage.BLOSSOM, color, 0.2)
+	return plant.build(kit, 0.4, 0.05)
+
+
 func _tuft() -> ArrayMesh:
 	var tuft := MeshKit.new()
 	for i in 5:
@@ -505,7 +599,8 @@ func _scatter(mesh: ArrayMesh, spots: Array[Vector3], smallest: float, biggest: 
 			var basis := Basis(Vector3.UP, own.randf() * TAU).scaled(Vector3.ONE * own.randf_range(smallest, biggest))
 			multi.set_instance_transform(i, Transform3D(basis, group[i]))
 		instance.multimesh = multi
-		instance.material_override = wind
+		if not multi.mesh.has_meta("own_wind"):
+			instance.material_override = wind
 		if not shadows:
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(instance)

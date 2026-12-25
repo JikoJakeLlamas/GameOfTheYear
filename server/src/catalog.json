@@ -28,8 +28,8 @@
     "wheat": { "name": "Wheat", "sellPrice": 13 },
     "sunflower_seed": { "name": "Sunflower seed", "buyPrice": 28 },
     "sunflower": { "name": "Sunflower", "sellPrice": 70 },
-    "kalabasa_seed": { "name": "Kalabasa seed", "buyPrice": 55 },
-    "kalabasa": { "name": "Kalabasa", "sellPrice": 135 },
+    "kalabasa_seed": { "name": "Pumpkin seed", "buyPrice": 55 },
+    "kalabasa": { "name": "Pumpkin", "sellPrice": 135 },
     "lavender": { "name": "Lavender", "sellPrice": 60 },
     "rose": { "name": "Rose", "sellPrice": 170 },
     "grapes": { "name": "Grapes", "sellPrice": 150 },
@@ -51,23 +51,23 @@
     "salad": { "name": "Salad", "sellPrice": 38 },
     "cornbread": { "name": "Corn bread", "sellPrice": 45 },
     "cheese": { "name": "Cheese", "sellPrice": 58 },
-    "leche_flan": { "name": "Leche flan", "sellPrice": 66 },
+    "leche_flan": { "name": "Caramel custard", "sellPrice": 66 },
     "scarf": { "name": "Scarf", "sellPrice": 90 },
     "grilled_fish": { "name": "Grilled tilapia", "sellPrice": 22 },
-    "okoy": { "name": "Okoy", "sellPrice": 38 },
-    "calamansi_juice": { "name": "Calamansi juice", "sellPrice": 24 },
-    "banana_cue": { "name": "Banana cue", "sellPrice": 20 },
-    "buko_pie": { "name": "Buko pie", "sellPrice": 46 },
+    "okoy": { "name": "Shrimp fritters", "sellPrice": 38 },
+    "calamansi_juice": { "name": "Lime juice", "sellPrice": 24 },
+    "banana_cue": { "name": "Caramel bananas", "sellPrice": 20 },
+    "buko_pie": { "name": "Coconut pie", "sellPrice": 46 },
     "mango_shake": { "name": "Mango shake", "sellPrice": 72 },
-    "tortang_talong": { "name": "Tortang talong", "sellPrice": 44 },
-    "arroz_caldo": { "name": "Arroz caldo", "sellPrice": 50 },
+    "tortang_talong": { "name": "Eggplant omelet", "sellPrice": 44 },
+    "arroz_caldo": { "name": "Rice porridge", "sellPrice": 50 },
     "chili_sauce": { "name": "Chili sauce", "sellPrice": 60 },
     "strawberry_jam": { "name": "Strawberry jam", "sellPrice": 66 },
     "salted_egg": { "name": "Salted eggs", "sellPrice": 58 },
-    "kesong_puti": { "name": "Kesong puti", "sellPrice": 90 },
+    "kesong_puti": { "name": "Goat cheese", "sellPrice": 90 },
     "melon_shake": { "name": "Watermelon shake", "sellPrice": 100 },
-    "lumpia": { "name": "Lumpia", "sellPrice": 48 },
-    "bibingka": { "name": "Bibingka", "sellPrice": 68 },
+    "lumpia": { "name": "Spring rolls", "sellPrice": 48 },
+    "bibingka": { "name": "Rice cake", "sellPrice": 68 },
     "paella": { "name": "Shrimp paella", "sellPrice": 98 },
     "fruit_cake": { "name": "Strawberry cake", "sellPrice": 100 },
     "truffle_pasta": { "name": "Truffle pasta", "sellPrice": 165 },
@@ -76,10 +76,10 @@
     "onion_rings": { "name": "Onion rings", "sellPrice": 72 },
     "bread": { "name": "Loaf of bread", "sellPrice": 76 },
     "sunflower_snack": { "name": "Sunflower snack", "sellPrice": 98 },
-    "ginataan": { "name": "Ginataan", "sellPrice": 225 },
-    "kalabasa_pie": { "name": "Kalabasa pie", "sellPrice": 235 },
+    "ginataan": { "name": "Coconut stew", "sellPrice": 225 },
+    "kalabasa_pie": { "name": "Pumpkin pie", "sellPrice": 235 },
     "sweater": { "name": "Angora sweater", "sellPrice": 205 },
-    "parol": { "name": "Parol" },
+    "parol": { "name": "Star lantern" },
     "snowman": { "name": "Snowman" },
     "christmas_tree": { "name": "Christmas tree" },
     "balloons": { "name": "Heart balloons" },
@@ -87,7 +87,7 @@
     "love_bench": { "name": "Love bench" },
     "bunting": { "name": "Bunting" },
     "clay_pots": { "name": "Clay pots" },
-    "kubo": { "name": "Small nipa hut" },
+    "kubo": { "name": "Bamboo hut" },
     "harvest_cart": { "name": "Harvest cart" },
     "pumpkin": { "name": "Carved pumpkins" },
     "ghost": { "name": "Friendly ghost" },
@@ -103,8 +103,8 @@
     "birdhouse": { "name": "Birdhouse", "sellPrice": 24 },
     "campfire": { "name": "Campfire", "sellPrice": 28 },
     "flower_arch": { "name": "Flower arch", "sellPrice": 48 },
-    "calamansi_sapling": { "name": "Calamansi sapling", "buyPrice": 60 },
-    "calamansi": { "name": "Calamansi", "sellPrice": 3 },
+    "calamansi_sapling": { "name": "Lime sapling", "buyPrice": 60 },
+    "calamansi": { "name": "Lime", "sellPrice": 3 },
     "banana_sapling": { "name": "Banana sapling", "buyPrice": 100 },
     "banana": { "name": "Banana", "sellPrice": 4 },
     "coconut_sapling": { "name": "Coconut sapling", "buyPrice": 180 },
@@ -119,8 +119,8 @@
     "basket": { "name": "Big basket", "buyPrice": 300, "once": true },
     "bait": { "name": "Bait", "buyPrice": 2 },
     "tilapia": { "name": "Tilapia", "sellPrice": 5 },
-    "bangus": { "name": "Bangus", "sellPrice": 9 },
-    "hito": { "name": "Hito", "sellPrice": 10 },
+    "bangus": { "name": "Milkfish", "sellPrice": 9 },
+    "hito": { "name": "Catfish", "sellPrice": 10 },
     "hipon": { "name": "Shrimp", "sellPrice": 14 },
     "golden_fish": { "name": "Golden fish", "sellPrice": 60 },
     "path": { "name": "Stone path" },
@@ -178,7 +178,7 @@
     "potato": { "name": "Potato", "seed": "potato_seed", "produce": "potato", "yield": 5, "growSeconds": 3000 },
     "wheat": { "name": "Wheat", "seed": "wheat_seed", "produce": "wheat", "yield": 8, "growSeconds": 5400 },
     "sunflower": { "name": "Sunflower", "seed": "sunflower_seed", "produce": "sunflower", "yield": 3, "growSeconds": 10800 },
-    "kalabasa": { "name": "Kalabasa", "seed": "kalabasa_seed", "produce": "kalabasa", "yield": 3, "growSeconds": 21600 }
+    "kalabasa": { "name": "Pumpkin", "seed": "kalabasa_seed", "produce": "kalabasa", "yield": 3, "growSeconds": 21600 }
   },
   "land": [
     { "rows": 20, "price": 0, "trees": 12 },
@@ -188,7 +188,7 @@
     { "rows": 40, "price": 8000, "trees": 28 }
   ],
   "trees": {
-    "calamansi": { "name": "Calamansi tree", "sapling": "calamansi_sapling", "produce": "calamansi", "yield": 5, "growSeconds": 14400, "regrowSeconds": 10800 },
+    "calamansi": { "name": "Lime tree", "sapling": "calamansi_sapling", "produce": "calamansi", "yield": 5, "growSeconds": 14400, "regrowSeconds": 10800 },
     "banana": { "name": "Banana tree", "sapling": "banana_sapling", "produce": "banana", "yield": 6, "growSeconds": 43200, "regrowSeconds": 21600 },
     "coconut": { "name": "Coconut tree", "sapling": "coconut_sapling", "produce": "coconut", "yield": 4, "growSeconds": 86400, "regrowSeconds": 28800 },
     "mango": { "name": "Mango tree", "sapling": "mango_sapling", "produce": "mango", "yield": 5, "growSeconds": 129600, "regrowSeconds": 43200 }
@@ -278,13 +278,13 @@
     "menus": {
       "cafe": {
         "coffee": { "name": "Coffee", "price": 8, "energy": 15 },
-        "pandesal": { "name": "Pandesal", "price": 10, "energy": 20 },
-        "halo_halo": { "name": "Halo-halo", "price": 20, "energy": 40 }
+        "pandesal": { "name": "Bread rolls", "price": 10, "energy": 20 },
+        "halo_halo": { "name": "Shaved ice", "price": 20, "energy": 40 }
       },
       "restaurant": {
-        "pancit": { "name": "Pancit", "price": 25, "energy": 50 },
-        "adobo": { "name": "Adobo with rice", "price": 35, "energy": 70 },
-        "sinigang": { "name": "Sinigang", "price": 48, "energy": 100 }
+        "pancit": { "name": "Fried noodles", "price": 25, "energy": 50 },
+        "adobo": { "name": "Chicken with rice", "price": 35, "energy": 70 },
+        "sinigang": { "name": "Tamarind soup", "price": 48, "energy": 100 }
       }
     }
   },
@@ -420,7 +420,7 @@
     ],
     "daily": [
       { "id": "deliver", "text": "Deliver 10 goods to the town", "event": "deliver", "qty": 10, "reward": { "coins": 20 } },
-      { "id": "tend", "text": "Do 10 jobs on the barangay farm", "event": "tend", "qty": 10, "reward": { "coins": 15 } },
+      { "id": "tend", "text": "Do 10 jobs on the community farm", "event": "tend", "qty": 10, "reward": { "coins": 15 } },
       { "id": "forest", "text": "Gather 12 things in the forest", "event": "gather", "qty": 12, "reward": { "coins": 15 } },
       { "id": "tomato", "text": "Harvest 10 tomatoes", "event": "harvest", "of": "tomato", "qty": 10, "reward": { "coins": 10 } },
       { "id": "carrot", "text": "Harvest 9 carrots", "event": "harvest", "of": "carrot", "qty": 9, "reward": { "coins": 12 } },
@@ -510,7 +510,7 @@
         "hello": "Merry Christmas! Did you open your gift under the big tree?",
         "tasks": [
           {"id":"wood","text":"Gather 8 wood for the Christmas fire","event":"gather","of":"wood","qty":8},
-          {"id":"feast","text":"Harvest 12 crops for Noche Buena","event":"harvest","qty":12},
+          {"id":"feast","text":"Harvest 12 crops for the Christmas dinner","event":"harvest","qty":12},
           {"id":"cook","text":"Make 2 things for the table","event":"craft","qty":2},
           {"id":"carol","text":"Greet 3 times in town, like a caroler","event":"greet","qty":3},
           {"id":"berries","text":"Gather 6 berries for the wreaths","event":"gather","of":"berries","qty":6}
@@ -518,8 +518,8 @@
         "prizes": {"parol":8,"snowman":12,"christmas_tree":18}
       },
       {
-        "id": "hearts", "name": "Hearts Day", "icon": "balloons", "from": "02-08", "to": "02-16",
-        "hello": "Happy Hearts Day! Look at all the flowers on the plaza.",
+        "id": "hearts", "name": "Valentine's Day", "icon": "balloons", "from": "02-08", "to": "02-16",
+        "hello": "Happy Valentine's Day! Look at all the flowers on the plaza.",
         "tasks": [
           {"id":"bouquet","text":"Gather 6 wildflowers for a bouquet","event":"gather","of":"wildflower","qty":6},
           {"id":"sweets","text":"Make 2 things for someone you love","event":"craft","qty":2},
@@ -530,14 +530,14 @@
         "prizes": {"balloons":8,"heart_bush":12,"love_bench":18}
       },
       {
-        "id": "fiesta", "name": "Fiesta", "icon": "bunting", "from": "05-15", "to": "05-31",
-        "hello": "Happy fiesta! Come and see the pole with ribbons.",
+        "id": "fiesta", "name": "Flower Festival", "icon": "bunting", "from": "05-15", "to": "05-31",
+        "hello": "Happy Flower Festival! Come and see the pole with ribbons.",
         "tasks": [
-          {"id":"harvest","text":"Harvest 15 crops for the fiesta","event":"harvest","qty":15},
+          {"id":"harvest","text":"Harvest 15 crops for the festival","event":"harvest","qty":15},
           {"id":"fish","text":"Catch 2 fish for the grill","event":"reel","qty":2},
           {"id":"cook","text":"Make 3 things for the guests","event":"craft","qty":3},
           {"id":"flowers","text":"Gather 6 wildflowers for the parade","event":"gather","of":"wildflower","qty":6},
-          {"id":"stall","text":"Sell 15 things for the fiesta","event":"sell","qty":15}
+          {"id":"stall","text":"Sell 15 things for the festival","event":"sell","qty":15}
         ],
         "prizes": {"bunting":6,"clay_pots":12,"kubo":20}
       },
@@ -575,11 +575,12 @@
   "pets": {
     "max": 4,
     "growSeconds": 172800,
+    "license": { "php": 50 },
     "tricks": { "sit": 1, "spin": 3, "roll": 6 },
     "finds": { "bait": 2, "feed": 2, "tomato_seed": 2, "carrot_seed": 2, "corn_seed": 1 },
     "kinds": {
-      "dog": { "name": "Dog", "baby": "Puppy", "price": 150, "coats": { "tan": "Golden brown", "patch": "Spotted", "choco": "Dark brown" }, "names": ["Bantay", "Tagpi", "Brownie"] },
-      "cat": { "name": "Cat", "baby": "Kitten", "price": 150, "coats": { "orange": "Orange tabby", "gray": "Gray tabby", "calico": "Three colors" }, "names": ["Mingming", "Muning", "Kiting"] }
+      "dog": { "name": "Dog", "baby": "Puppy", "php": 150, "coats": { "tan": "Golden brown", "patch": "Spotted", "choco": "Dark brown" }, "names": ["Buddy", "Patch", "Brownie"] },
+      "cat": { "name": "Cat", "baby": "Kitten", "php": 100, "coats": { "orange": "Orange tabby", "gray": "Gray tabby", "calico": "Three colors" }, "names": ["Whiskers", "Mittens", "Luna"] }
     }
   },
   "vehicles": {
@@ -589,7 +590,7 @@
       "scooter": { "name": "Scooter", "price": 120, "speed": 1.35, "cargo": 10 },
       "bicycle": { "name": "Bicycle", "price": 250, "speed": 1.6, "cargo": 14 },
       "tricycle": { "name": "Tricycle", "price": 600, "speed": 1.85, "cargo": 26 },
-      "jeepney": { "name": "Mini jeepney", "price": 1200, "speed": 2.1, "cargo": 40 }
+      "jeepney": { "name": "Mini bus", "price": 1200, "speed": 2.1, "cargo": 40 }
     }
   },
   "horses": {
@@ -629,6 +630,16 @@
     "paintPrice": 25,
     "walls": ["#f3e3c3", "#cfe3ee", "#f2cfd2", "#d5e6c8", "#e3d6ee", "#f4d79a"],
     "floors": ["#b98250", "#d9b27c", "#7a4e30", "#a8553a", "#9aa0a6", "#c8b9a2"],
+    "stairs": {
+      "tier": 2,
+      "designs": [
+        { "id": "wood", "name": "Wooden", "w": 1, "h": 3, "price": 0 },
+        { "id": "carpet", "name": "Red carpet", "w": 1, "h": 3, "price": 150 },
+        { "id": "stone", "name": "Stone", "w": 1, "h": 3, "price": 250 },
+        { "id": "modern", "name": "Modern", "w": 1, "h": 3, "price": 400 },
+        { "id": "spiral", "name": "Spiral", "w": 2, "h": 2, "price": 600 }
+      ]
+    },
     "starter": [
       { "kind": "bed", "x": 0, "y": 0, "turn": 0 },
       { "kind": "rug", "x": 3, "y": 3, "turn": 0 },
@@ -701,7 +712,7 @@
     "skin": ["#f3cfae", "#d9a37a", "#b57a50", "#7c4d32", "#fbe0c8", "#5a3524"],
     "eyes": ["#5b3a22", "#2c1c14", "#3f7fb5", "#4c8a4a", "#8a8f98", "#8a5fb0"],
     "freckles": ["no", "yes"],
-    "style": ["short", "ponytail", "bob", "swept", "curly", "long", "bun", "braids", "wavy", "none"],
+    "style": ["short", "crew", "parted", "swept", "curly", "spiky", "undercut", "topknot", "locks", "ponytail", "bob", "pixie", "long", "bun", "braids", "wavy", "curls", "halfup", "twinbuns", "sidebraid", "none"],
     "hair": ["#2b1d17", "#6b3f22", "#c98a3c", "#8d8d96", "#a8432a", "#ecd07a", "#d9688f", "#4a6fc4"],
     "lips": ["none", "#c8324a", "#d9577f", "#e0795a", "#8c2b4a", "#a8563c"],
     "shadow": ["none", "#b98ad0", "#e0a040", "#6fa8d8", "#d98aa0", "#7a5a48"],
@@ -717,9 +728,13 @@
     "extra": ["none", "mustache", "beard", "glasses", "scarf", "earrings"],
     "accent": ["#c4402c", "#2f62ad", "#2f8f5b", "#f0c14b", "#7a4aa8", "#f3ead8"]
   },
+  "hairstyles": {
+    "man": ["short", "crew", "parted", "none", "swept", "curly", "spiky", "undercut", "topknot", "locks"],
+    "woman": ["ponytail", "bob", "pixie", "none", "bun", "long", "braids", "wavy", "curls", "halfup", "twinbuns", "sidebraid"]
+  },
   "dealDiscount": 0.3,
   "wardrobePrices": {
-    "style": { "swept": 30, "curly": 40, "long": 50, "bun": 40, "braids": 60, "wavy": 70 },
+    "style": { "swept": 30, "curly": 40, "spiky": 50, "undercut": 60, "topknot": 70, "locks": 90, "long": 50, "bun": 40, "braids": 60, "wavy": 70, "curls": 80, "halfup": 90, "twinbuns": 100, "sidebraid": 110 },
     "lips": { "#c8324a": 25, "#d9577f": 25, "#e0795a": 25, "#8c2b4a": 25, "#a8563c": 25 },
     "shadow": { "#b98ad0": 25, "#e0a040": 25, "#6fa8d8": 25, "#d98aa0": 25, "#7a5a48": 25 },
     "blush": { "#f07a7a": 20, "#e8895c": 20, "#d9688f": 20 },

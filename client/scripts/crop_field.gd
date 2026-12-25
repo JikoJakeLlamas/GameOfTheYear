@@ -6,6 +6,7 @@ const BAND := 8  # rows of crops that are drawn together
 const STAGE_STARTS: Array[float] = [0.0, 0.1, 0.45, 1.0]  # seed, sprout, growing, mature
 
 var drops: MultiMesh  # around crops that somebody watered
+var _edging: MultiMesh  # stones around the beds
 var _pellets: MultiMesh  # around crops that got fertilizer
 var _layers := {}  # [crop, stage, band of rows] -> MultiMesh, made when first needed
 var _meshes := {}  # crop -> one mesh per stage
@@ -13,7 +14,14 @@ var _drawn := ""
 var _pests := {}  # tile -> the bug on it
 
 
-func build(crops: Array) -> void:
+## `edged` beds have stones around them.
+func build(crops: Array, edged := false) -> void:
+	if edged:
+		var stones := MeshKit.new()
+		for i in 4:
+			var tint := Color(Color("#b8ab95").darkened(0.13 * fposmod(i * 0.618, 1.0)), MeshKit.STONY)
+			stones.box(Vector3(-0.375 + i * 0.25, 0.09, 0.53), Vector3(0.235, 0.17 + 0.03 * (i % 2), 0.13), tint, Vector3(0, 0.08 * (i % 3 - 1), 0))
+		_edging = _layer(stones.build(), false)
 	for crop: String in crops:
 		_meshes[crop] = CropModels.stages(crop)
 	var pellets := MeshKit.new()
@@ -73,6 +81,18 @@ func show_crops(plantings: Array, now_ms: float) -> void:
 	if signature == _drawn:
 		return
 	_drawn = signature
+	if _edging:
+		var beds := {}
+		for p: Dictionary in plantings:
+			beds[Vector2i(int(p["x"]), int(p["y"]))] = true
+		var sides: Array[Transform3D] = []
+		for tile: Vector2i in beds:
+			for turn in 4:
+				if not beds.has(tile + [Vector2i.DOWN, Vector2i.RIGHT, Vector2i.UP, Vector2i.LEFT][turn]):
+					sides.append(Transform3D(Basis(Vector3.UP, turn * PI / 2.0), Vector3(tile.x + 0.5, 0, tile.y + 0.5)))
+		_edging.instance_count = sides.size()
+		for i in sides.size():
+			_edging.set_instance_transform(i, sides[i])
 	_pellets.instance_count = fed.size()
 	for i in fed.size():
 		_pellets.set_instance_transform(i, Transform3D(Basis.IDENTITY, _spot(fed[i])))
@@ -81,7 +101,7 @@ func show_crops(plantings: Array, now_ms: float) -> void:
 		drops.set_instance_transform(i, Transform3D(Basis(Vector3.UP, i * 1.3), _spot(wet[i])))
 	for key: Array in places:
 		if not _layers.has(key):
-			_layers[key] = _layer(_meshes[key[0]][key[1]], key[1] >= 2, MeshKit.windy(0.1, 0.17))
+			_layers[key] = _layer(_meshes[key[0]][key[1]], key[1] >= 2 and not Graphics.saves_work(), MeshKit.windy(0.1, 0.17))
 	for key: Array in _layers:
 		var multi: MultiMesh = _layers[key]
 		var spots: Array = places.get(key, [])
@@ -100,7 +120,8 @@ func _layer(mesh: Mesh, shadows: bool, look: Material = null) -> MultiMesh:
 	layer.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	layer.multimesh.mesh = mesh
 	if look:
-		layer.material_override = look
+		if not mesh.has_meta("own_wind"):
+			layer.material_override = look
 	if not shadows:
 		layer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(layer)

@@ -151,7 +151,7 @@ test('logins from before accounts existed keep working, and stay signed out afte
     // Rebuild how version 0 stored a login.
     const db = new DatabaseSync(file);
     db.prepare('UPDATE players SET token_hash = ?').run(hash(PHONE));
-    db.exec('DROP TABLE sessions; ALTER TABLE players DROP COLUMN suspended_reason; ALTER TABLE players DROP COLUMN visits_open; ALTER TABLE players DROP COLUMN energy; ALTER TABLE players DROP COLUMN energy_at; ALTER TABLE players DROP COLUMN land; ALTER TABLE players DROP COLUMN wardrobe; ALTER TABLE plantings DROP COLUMN fertilized; ALTER TABLE plantings DROP COLUMN watered; ALTER TABLE plantings DROP COLUMN pest; ALTER TABLE plantings DROP COLUMN pest_at; ALTER TABLE animals DROP COLUMN fur; ALTER TABLE animals DROP COLUMN rest_until; PRAGMA user_version = 0');
+    db.exec('DROP TABLE sessions; ALTER TABLE furniture DROP COLUMN storey; ALTER TABLE players DROP COLUMN suspended_reason; ALTER TABLE players DROP COLUMN visits_open; ALTER TABLE players DROP COLUMN energy; ALTER TABLE players DROP COLUMN energy_at; ALTER TABLE players DROP COLUMN land; ALTER TABLE players DROP COLUMN wardrobe; ALTER TABLE plantings DROP COLUMN fertilized; ALTER TABLE plantings DROP COLUMN watered; ALTER TABLE plantings DROP COLUMN pest; ALTER TABLE plantings DROP COLUMN pest_at; ALTER TABLE animals DROP COLUMN fur; ALTER TABLE animals DROP COLUMN rest_until; PRAGMA user_version = 0');
     db.close();
     game = new Game(file, () => 2000);
     game.authenticate(PHONE);
@@ -224,6 +224,15 @@ test('suspending blocks play and sign-in everywhere, and restoring brings the fa
   const id = game.authenticate(PHONE);
   assert.throws(() => admin.suspend(boss, id, { reason: ' ' }), code('bad_reason'));
   assert.throws(() => admin.suspend(boss, 99, { reason: 'Cheating' }), code('not_found'));
+  assert.throws(() => admin.paid(boss, id, { what: 'license', on: true, reason: '' }), code('bad_reason'));
+  assert.throws(() => admin.paid(boss, 99, { what: 'license', on: true, reason: 'GCash 123' }), code('not_found'));
+  assert.throws(() => admin.paid(boss, id, { what: 'license', on: 1, reason: 'GCash 123' }), code('bad_request'));
+  assert.equal(admin.paid(boss, id, { what: 'license', on: true, reason: 'GCash 123' }).paid.license, 1);
+  assert.equal(admin.paid(boss, id, { what: 'license', on: false, reason: 'Paid back' }).paid.license, 0);
+  assert.throws(() => admin.paid(boss, id, { what: 'dog', on: false, reason: 'Paid back' }), code('nothing_here'));
+  assert.throws(() => admin.paid(boss, id, { what: 'horse', on: true, reason: 'GCash 123' }), code('bad_request'));
+  assert.equal(admin.paid(boss, id, { what: 'dog', on: true, reason: 'GCash 124' }).paid.dog, 1);
+  game.db.exec('DELETE FROM admin_log');
   assert.equal(admin.suspend(boss, id, { reason: 'Cheating' }).suspended, 'Cheating');
   assert.throws(() => game.authenticate(PHONE), { code: 'suspended', reason: 'Cheating' });
   await assert.rejects(login(NEW_PHONE), code('suspended'));

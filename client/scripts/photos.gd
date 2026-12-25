@@ -41,7 +41,10 @@ static func save(picture: Image) -> Dictionary:
 	small.resize(SMALL, roundi(small.get_height() * float(SMALL) / small.get_width()), Image.INTERPOLATE_LANCZOS)
 	_write("%s/%s_small.jpg" % [folder, id], small.save_jpg_to_buffer(0.85))
 	var copied := false
-	if gallery.is_absolute_path():
+	if OS.has_feature("web"):
+		JavaScriptBridge.download_buffer(jpg, "Llama Town %s.jpg" % id, "image/jpeg")
+		copied = true
+	elif gallery.is_absolute_path():
 		# Android 11 and newer puts this straight into the Gallery. Older phones refuse, and then the album is all there is.
 		if not OS.has_feature("android"):
 			DirAccess.make_dir_recursive_absolute(gallery)

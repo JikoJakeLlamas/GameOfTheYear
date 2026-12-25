@@ -6,10 +6,16 @@ const LEAF := Color("#4c9a35")
 const LIGHT := Color("#79c043")
 
 
+static var _leaves: Foliage  # the painted leaves of the crop being made
+static var _big := 1.0  # how much its plants swell afterwards
+
+
 static func stages(crop: String) -> Array[ArrayMesh]:
 	var meshes: Array[ArrayMesh] = []
 	for stage in 4:
 		var kit := MeshKit.new()
+		_leaves = Foliage.new(stage + 1)
+		_big = 1.45 if stage == 3 else 1.3 if stage == 2 else 1.0
 		_soil(kit)
 		var spots: Array[Vector2] = [Vector2(-0.23, -0.24), Vector2(-0.23, 0.24), Vector2(0.23, -0.24), Vector2(0.23, 0.24)]
 		if crop in ["watermelon", "kalabasa", "grapes"]:
@@ -20,9 +26,21 @@ static func stages(crop: String) -> Array[ArrayMesh]:
 			var first := kit.size_now()
 			_plant(kit, crop, stage, Vector3(spot.x, 0.14, spot.y))
 			if stage > 1:
-				kit.swell(first, Vector3(spot.x, 0.14, spot.y), 1.45 if stage == 3 else 1.3)
-		meshes.append(kit.build())
+				kit.swell(first, Vector3(spot.x, 0.14, spot.y), _big)
+		meshes.append(kit.build() if _leaves._verts.is_empty() else _leaves.build(kit, 0.1, 0.17))
 	return meshes
+
+
+## Painted leaves around `at`: how wide and tall together they are, and where their middle is.
+static func _leafy(at: Vector3, up: float, size: Vector3, count: int, card: float, kind: int, color: Color, lowest := -0.3) -> void:
+	_leaves.crown(at + Vector3(0, up * _big - 0.04 * (_big - 1.0), 0), size * _big, count, card * _big, kind, color, lowest)
+
+
+## Blades that stand up from `at`.
+static func _blades(at: Vector3, tall: float, color: Color) -> void:
+	for i in 3:
+		var lean := Vector3(cos(i * 2.1 + at.x * 9.0) * 0.07, 0, sin(i * 2.1 + at.x * 9.0) * 0.07)
+		_leaves.bunch(at + (lean + Vector3(0, tall * 0.46, 0)) * _big, Vector3(lean.x, 0.6, lean.z), tall * _big * (1.0 - 0.08 * i), Foliage.GRASS, color.lightened(0.05 * i))
 
 
 ## A tile that is ready for planting.
@@ -86,23 +104,17 @@ static func _plant(kit: MeshKit, crop: String, stage: int, at: Vector3) -> void:
 		"cabbage":
 			for i in 7:
 				var angle := spin + TAU * i / 7.0
-				kit.leaf(at + Vector3(0, 0.01, 0), Vector3(cos(angle) * 0.25, 0.1 + 0.03 * (i % 2), sin(angle) * 0.25) * grown, 0.24 * grown, Color("#5fae48").lightened(0.06 * (i % 2)))
+				kit.leaf(at + Vector3(0, 0.01, 0), Vector3(cos(angle) * 0.25, 0.1 + 0.03 * (i % 2), sin(angle) * 0.25) * grown, 0.24 * grown, Color("#4c9440").lightened(0.1 * (i % 2)))
 				kit.leaf(at + Vector3(0, 0.018, 0), Vector3(cos(angle) * 0.23, 0.1 + 0.03 * (i % 2), sin(angle) * 0.23) * grown, 0.025, Color("#d3ecab"))  # its rib
-			kit.ball(at + Vector3(0, 0.13, 0) * grown, Vector3(0.28, 0.25, 0.28) * grown, Color("#a5d96c"), 9)
+			kit.ball(at + Vector3(0, 0.13, 0) * grown, Vector3(0.28, 0.25, 0.28) * grown, Color("#86bf4f"), 9)
 			for i in 6:
 				var angle := spin + TAU * i / 6.0 + 0.4
-				kit.leaf(at + Vector3(cos(angle) * 0.12, 0.05, sin(angle) * 0.12) * grown, Vector3(-cos(angle) * 0.03, 0.2, -sin(angle) * 0.03) * grown, 0.2 * grown, Color("#bde58a").darkened(0.05 * (i % 2)))
+				kit.leaf(at + Vector3(cos(angle) * 0.12, 0.05, sin(angle) * 0.12) * grown, Vector3(-cos(angle) * 0.03, 0.2, -sin(angle) * 0.03) * grown, 0.2 * grown, Color("#a3d066").darkened(0.1 * (i % 2)))
 		"eggplant":
 			kit.tube(at + Vector3(0, 0.2, 0) * grown, 0.024, 0.016, 0.4 * grown, Color("#6d5a68"), Vector3.ZERO, 5)
-			for i in 12:
-				var angle := spin + i * 2.4
-				var reach := Vector3(cos(angle) * 0.2, 0.05 - 0.004 * i, sin(angle) * 0.2) * grown
-				var root := at + Vector3(cos(angle) * 0.03, 0.1 + 0.032 * i, sin(angle) * 0.03) * grown
-				kit.leaf(root, reach, 0.17 * grown, Color("#5d9a4c") if i % 3 else Color("#80b562"))
-				if i % 2:
-					kit.leaf(root + Vector3(0, 0.006, 0), reach * 0.95, 0.016, Color("#a583b0"))  # its rib
+			_leafy(at, 0.27 * grown, Vector3(0.36, 0.34, 0.3) * grown, 8, 0.27 * grown, Foliage.BROAD, Color("#5f9a4a"))
 			if ripe:
-				for fruit: Vector3 in [Vector3(0.13, 0.2, 0.13), Vector3(-0.14, 0.24, 0.1), Vector3(0.01, 0.15, 0.18), Vector3(0.02, 0.24, -0.15)]:
+				for fruit: Vector3 in [Vector3(0.14, 0.24, 0.17), Vector3(-0.14, 0.27, 0.15), Vector3(0.0, 0.2, 0.22), Vector3(0.05, 0.42, 0.14)]:
 					kit.ball(at + fruit - Vector3(0, 0.05, 0), Vector3(0.105, 0.17, 0.105), Color("#5b2a78"), 7)
 					kit.ball(at + fruit + Vector3(0, 0.03, 0), Vector3(0.07, 0.15, 0.07), Color("#6c358c"), 5)
 					kit.ball(at + fruit + Vector3(-0.022, -0.03, 0.04), Vector3(0.025, 0.09, 0.02), Color("#c9a3e0"), 4)  # shine
@@ -113,12 +125,7 @@ static func _plant(kit: MeshKit, crop: String, stage: int, at: Vector3) -> void:
 		"rice":
 			var green := Color("#79b63c")
 			var straw := Color("#d9b548") if ripe else green
-			for i in 19:
-				var angle := spin + i * 2.4
-				var lean := 0.04 + 0.13 * fposmod(i * 0.618, 1.0)
-				var tall := (0.36 + 0.12 * fposmod(i * 0.37, 1.0)) * (1.0 if ripe else 0.75)
-				var root := at + Vector3(cos(angle), 0, sin(angle)) * 0.07 * fposmod(i * 0.47, 1.0)
-				kit.leaf(root, Vector3(cos(angle) * lean, tall, sin(angle) * lean), 0.04, straw.lerp(green, 0.35 * (i % 3)))
+			_blades(at, 0.5 if ripe else 0.42, straw.lerp(green, 0.35 if ripe else 0.0))
 			if ripe:
 				# Heavy ears that hang over.
 				for i in 8:
@@ -130,11 +137,7 @@ static func _plant(kit: MeshKit, crop: String, stage: int, at: Vector3) -> void:
 						var along := k / 3.0
 						kit.ball(bend + out * (0.01 + 0.085 * along) + Vector3(0, 0.02 - 0.12 * along * along, 0), Vector3(0.062, 0.056, 0.062) * (1.1 - 0.35 * along), Color("#f0c850") if k % 2 else Color("#dca838"), 4)
 		"chili":
-			kit.ball(at + Vector3(0, 0.2, 0) * grown, Vector3(0.2, 0.26, 0.2) * grown, LEAF.darkened(0.2), 6)
-			for i in 18:
-				var angle := spin + i * 2.4
-				var root := at + Vector3(cos(angle) * 0.05, 0.05 + 0.021 * i, sin(angle) * 0.05) * grown
-				kit.leaf(root, Vector3(cos(angle) * 0.15, 0.05, sin(angle) * 0.15) * grown, 0.08 * grown, Color("#3f8f3a") if i % 3 else Color("#69b548"))
+			_leafy(at, 0.2 * grown, Vector3(0.27, 0.32, 0.25) * grown, 8, 0.2 * grown, Foliage.SMALL, Color("#4c9a3c"))
 			for i in 9 if ripe else 4:
 				var angle := spin + i * 2.4 + 1.0
 				var root := at + Vector3(cos(angle) * 0.11, 0.2 + 0.028 * i, sin(angle) * 0.11 + 0.02) * (1.0 if ripe else 0.7)
@@ -150,10 +153,9 @@ static func _plant(kit: MeshKit, crop: String, stage: int, at: Vector3) -> void:
 				var angle := spin + TAU * i / 8.0
 				var out := Vector3(cos(angle), 0, sin(angle))
 				var root := at + (out * 0.08 + Vector3(0, 0.1 + 0.05 * (i % 2), 0)) * grown
-				kit.leaf(at, root - at, 0.02, Color("#8fbf5c"))
-				for k in 3:  # three leaflets on each stalk
-					var turn := angle + (k - 1) * 0.95
-					kit.leaf(root, Vector3(cos(turn) * 0.11, 0.02, sin(turn) * 0.11) * grown, 0.1 * grown, Color("#3f9636") if (i + k) % 3 else Color("#6cbb46"))
+				if i % 2:
+					kit.leaf(at, root - at, 0.02, Color("#8fbf5c"))
+			_leafy(at, 0.1 * grown, Vector3(0.34, 0.16, 0.3) * grown, 7, 0.21 * grown, Foliage.BROAD, Color("#4a9c3c"), 0.0)
 			for i in 5 if ripe else 3:
 				var angle := spin + TAU * i / 5.0 + 0.3
 				var out := Vector3(cos(angle), 0, sin(angle))
@@ -177,13 +179,8 @@ static func _plant(kit: MeshKit, crop: String, stage: int, at: Vector3) -> void:
 				var out := Vector3(cos(angle), 0, sin(angle))
 				var side := out.cross(Vector3.UP)
 				kit.leaf(at + Vector3(0, 0.02, 0), out * 0.32 * (0.7 + 0.3 * grown), 0.022, Color("#8cc04e"))
-				for k in 4:
-					var root := at + out * (0.1 + 0.075 * k) + Vector3(0, 0.04, 0)
-					var way := (side * (1.0 if k % 2 else -1.0) + out * 0.5).normalized()
-					var tone := Color("#4d9440") if (arm + k) % 2 else Color("#73b355")
-					kit.leaf(root, way * 0.13 + Vector3(0, 0.07, 0), 0.075, tone)
-					for turn: float in [-0.8, 0.8]:  # lobes
-						kit.leaf(root, way.rotated(Vector3.UP, turn) * 0.1 + Vector3(0, 0.055, 0), 0.055, tone.lightened(0.05))
+				for k in 2:
+					_leafy(at + (out * (0.13 + 0.13 * k) + side * 0.06 * (1.0 if k else -1.0)) * _big, 0.06, Vector3(0.1, 0.05, 0.1), 1, 0.2, Foliage.SMALL, Color("#579a44"), 0.6)
 			if ripe:
 				_melon(kit, at + Vector3(-0.09, 0.13, 0.03), 0.31, 0.3)
 				_melon(kit, at + Vector3(0.18, 0.09, 0.14), 0.2, -0.5)
@@ -211,15 +208,7 @@ static func _plant(kit: MeshKit, crop: String, stage: int, at: Vector3) -> void:
 			else:
 				kit.ball(at + Vector3(0, 0.025, 0), Vector3(0.09, 0.08, 0.09), Color("#e6d9b8"), 7)
 		"potato":
-			kit.ball(at + Vector3(0, 0.13, 0) * grown, Vector3(0.24, 0.24, 0.24) * grown, LEAF.darkened(0.28), 6)
-			for i in 11:
-				var angle := spin + i * 2.4
-				var out := Vector3(cos(angle), 0, sin(angle))
-				var root := at + (out * 0.05 + Vector3(0, 0.07 + 0.021 * i, 0)) * grown
-				var tone := Color("#3f8a38") if i % 3 else Color("#62a948")
-				kit.leaf(root, (out * (0.19 - 0.008 * i) + Vector3(0, 0.05, 0)) * grown, 0.11 * grown, tone)
-				for turn: float in [-0.9, 0.9] if i % 3 else []:  # leaflets along the stalk
-					kit.leaf(root + out * 0.06 * grown, (out.rotated(Vector3.UP, turn) * 0.11 + Vector3(0, 0.035, 0)) * grown, 0.075 * grown, tone.lightened(0.06))
+			_leafy(at, 0.16 * grown, Vector3(0.3, 0.26, 0.28) * grown, 8, 0.21 * grown, Foliage.SMALL, Color("#4b9440"))
 			if ripe:
 				for i in 4:
 					var angle := spin + i * 1.57 + 0.6
@@ -233,6 +222,7 @@ static func _plant(kit: MeshKit, crop: String, stage: int, at: Vector3) -> void:
 		"wheat":
 			var green := Color("#8dba48")
 			var straw := Color("#dcae4a") if ripe else green
+			_blades(at, 0.5 if ripe else 0.4, straw.lerp(green, 0.15))
 			for i in 11:
 				var angle := spin + i * 2.4
 				var out := Vector3(cos(angle), 0, sin(angle))
@@ -240,8 +230,6 @@ static func _plant(kit: MeshKit, crop: String, stage: int, at: Vector3) -> void:
 				var tall := (0.42 + 0.09 * fposmod(i * 0.618, 1.0)) * (1.0 if ripe else 0.78)
 				var top := root + out * 0.055 + Vector3(0, tall, 0)
 				kit.leaf(root, top - root, 0.022, straw.darkened(0.08 * (i % 3)))
-				if i % 3 == 0:
-					kit.leaf(root + (top - root) * 0.3, out * 0.12 + Vector3(0, 0.08, 0), 0.032, straw.lerp(green, 0.45))
 				if i % 2 == 0 or ripe:
 					# An ear stands up straight, with grains on both sides and long hairs.
 					var gold := Color("#efc65e") if ripe else Color("#a8cc62")
@@ -354,13 +342,8 @@ static func _plant(kit: MeshKit, crop: String, stage: int, at: Vector3) -> void:
 				var out := Vector3(cos(angle), 0, sin(angle))
 				var side := out.cross(Vector3.UP)
 				kit.leaf(at + Vector3(0, 0.02, 0), out * 0.32 * (0.7 + 0.3 * grown), 0.026, Color("#8cc04e"))
-				for k in 3:
-					var root := at + out * (0.13 + 0.09 * k) + side * 0.05 * (1.0 if k % 2 else -1.0) + Vector3(0, 0.1 + 0.02 * k, 0)
-					var tone := Color("#4a8f3c") if (arm + k) % 2 else Color("#66a94a")
-					kit.leaf(at + out * (0.1 + 0.08 * k), root - at - out * (0.1 + 0.08 * k), 0.014, Color("#8cc04e"))
-					for lobe in 5:  # round leaves
-						var way := out.rotated(Vector3.UP, (lobe - 2) * 1.05)
-						kit.leaf(root, way * 0.095 + Vector3(0, 0.022, 0), 0.105, tone.lightened(0.04 * (lobe % 2)))
+				for k in 2:
+					_leafy(at + (out * (0.14 + 0.13 * k) + side * 0.06 * (1.0 if k else -1.0)) * _big, 0.09, Vector3(0.1, 0.05, 0.1), 1, 0.23, Foliage.BROAD, Color("#569a3e"), 0.6)
 			if ripe:
 				_kalabasa(kit, at + Vector3(-0.08, 0.1, 0.02), 0.36, 0.3)
 				_kalabasa(kit, at + Vector3(0.2, 0.06, 0.15), 0.22, -0.6)
@@ -372,12 +355,7 @@ static func _plant(kit: MeshKit, crop: String, stage: int, at: Vector3) -> void:
 		_:
 			# A tomato plant tied to its stake.
 			kit.tube(at + Vector3(0, 0.3 * grown + 0.05, -0.02), 0.018, 0.018, 0.62 * grown + 0.1, Color("#c79a5c"), Vector3.ZERO, 5)
-			kit.ball(at + Vector3(0, 0.22, 0) * grown, Vector3(0.24, 0.34, 0.24) * grown, LEAF.darkened(0.15), 6)
-			for i in 15:
-				var angle := spin + i * 2.4
-				var y := 0.06 + 0.032 * i
-				var out := 0.18 - 0.005 * i
-				kit.leaf(at + Vector3(cos(angle) * 0.05, y, sin(angle) * 0.05) * grown, Vector3(cos(angle) * out, 0.03, sin(angle) * out) * grown, 0.14 * grown, LIGHT if i % 3 == 0 else LEAF)
+			_leafy(at, 0.27 * grown, Vector3(0.28, 0.46, 0.24) * grown, 10, 0.22 * grown, Foliage.SMALL, Color("#569c3a"), -0.7)
 			if ripe:
 				for fruit: Vector3 in [Vector3(-0.13, 0.17, 0.14), Vector3(0.14, 0.25, 0.12), Vector3(-0.02, 0.38, 0.15), Vector3(0.13, 0.44, -0.02), Vector3(-0.14, 0.36, 0.02)]:
 					kit.ball(at + fruit, Vector3(0.135, 0.12, 0.135), Color("#ee3324"), 8)

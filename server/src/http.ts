@@ -10,6 +10,7 @@ import { catalog, GameError, type Game } from './game.ts';
 import { createMailer, type Mailer } from './mailer.ts';
 import { Post } from './post.ts';
 import { Town } from './town.ts';
+import { Website } from './website.ts';
 
 const MAX_BODY = 8 * 1024;
 const BURST = 40;
@@ -25,6 +26,8 @@ export type Services = {
   trustProxy?: boolean;
   /** A header with the visitor's address that the proxy in front always overwrites, such as cf-connecting-ip. Used instead of X-Forwarded-For. */
   ipHeader?: string;
+  /** Where the game for the browser is. */
+  webDir?: string;
 };
 
 async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -66,6 +69,7 @@ export function createApp(game: Game, services: Services = {}) {
   const friends = new Friends(game);
   const post = new Post(game, friends);
   const town = new Town(game, friends);
+  const website = new Website(services.webDir ?? join(import.meta.dirname, '..', 'web'));
   post.onGift = (id) => town.tellGift(id);
   game.barangay.onNews = (news) => town.tellField(news);
   const buckets = new Map<string, { left: number; at: number }>();
@@ -114,10 +118,15 @@ export function createApp(game: Game, services: Services = {}) {
       }
     }
     const adminId = admin.authenticate(token);
-    const change = /^players\/(\d{1,15})\/(suspend|restore|rename|dismiss)$/.exec(path);
+    const change = /^players\/(\d{1,15})\/(suspend|restore|rename|dismiss|paid)$/.exec(path);
     if (req.method === 'POST' && change) {
       const id = Number(change[1]);
       if (change[2] === 'suspend') return admin.suspend(adminId, id, await readJson(req));
+      if (change[2] === 'paid') {
+        const player = admin.paid(adminId, id, await readJson(req));
+        town.refresh(id);
+        return player;
+      }
       return admin[change[2] as 'restore' | 'rename' | 'dismiss'](adminId, id);
     }
     if (req.method === 'GET' && path === 'overview') return { ...admin.overview(accounts.config()), inTown: town.size };
@@ -149,6 +158,7 @@ export function createApp(game: Game, services: Services = {}) {
     limit(ip);
     const url = new URL(req.url ?? '/', 'http://localhost');
     const path = url.pathname;
+    if (website.serve(req, res, path)) return;
     const is = (method: string, wanted: string) => req.method === method && path === wanted;
 
     if (path === '/admin' || path.startsWith('/admin/')) {
@@ -222,7 +232,8 @@ export function createApp(game: Game, services: Services = {}) {
       limit(address(req));
       const spot = ({ '/v1/town': 'town', '/v1/town?at=barangay': 'barangay' } as const)[req.url ?? ''];
       if (!spot) throw new GameError(404, 'not_found');
-      town.connect(req, socket, head, bearer(req), spot);
+      // A browser cannot add headers here, so there the token comes as the second protocol.
+      town.connect(req, socket, head, bearer(req) || (/^llama, ?([0-9a-f]{64})$/.exec(req.headers['sec-websocket-protocol'] ?? '')?.[1] ?? ''), spot);
     } catch (e) {
       if (!(e instanceof GameError)) console.error(e);
       socket.end(`HTTP/1.1 ${e instanceof GameError ? e.status : 500} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);

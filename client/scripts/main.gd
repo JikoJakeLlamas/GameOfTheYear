@@ -35,6 +35,10 @@ const MESSAGES := {
 	"closes_off": "Leave a way in, or you cannot get there any more.",
 	"you_are_here": "You are standing there. Move away first.",
 	"nothing_here": "Nothing to remove here.",
+	"blocks_stairs": "Leave the way to the stairs free, please.",
+	"stairs_space": "The first step needs free floor in front of it.",
+	"upstairs_taken": "Something upstairs is in the way there.",
+	"no_upstairs": "Your house has no upper floor yet.",
 	"tile_occupied": "There is already something here.",
 	"bad_name": "Use 2 to 16 letters or numbers for the name.",
 	"bad_email": "That email does not look right.",
@@ -67,6 +71,7 @@ const MESSAGES := {
 	"no_festival": "The festival is over. See you at the next one!",
 	"gift_opened": "You opened today's gift already. Come back tomorrow!",
 	"not_enough_stars": "You need more stars. Do the festival tasks.",
+	"not_paid": "This one is not paid yet.",
 	"too_many_pets": "Your house is full of pets already!",
 	"cuddled_today": "It had its cuddle today. Come back tomorrow!",
 	"already_owned": "You have one already.",
@@ -149,6 +154,7 @@ var _clock_offset_ms := 0.0
 var _busy := false
 var _last_result := {}  # what the server said about the latest action
 var _travelling := false
+var _told_pets := false  # why they stayed at home, once each time the game is opened
 var _goal := Callable()
 var _press_at := Vector2.INF
 var _touches := {}
@@ -159,7 +165,7 @@ var open_url := OS.shell_open  # tests replace this
 
 
 func _ready() -> void:
-	var url: String = ProjectSettings.get_setting("llama_town/server_url")
+	var url: String = ProjectSettings.get_setting_with_override("llama_town/server_url")
 	if OS.is_debug_build() and FileAccess.file_exists(SERVER_FILE):
 		url = FileAccess.get_file_as_string(SERVER_FILE).strip_edges()
 	var session := "player"
@@ -239,6 +245,7 @@ func _ready() -> void:
 	hud.move_chosen.connect(_show_move)
 	hud.map_chosen.connect(_go_to)
 	hud.outside_pressed.connect(_go_outside)
+	hud.stairs_picked.connect(_pick_stairs)
 	hud.furniture_picked.connect(func(kind: String) -> void: _hold(room.spot_for(kind, room.tile_at(avatar.position))))
 	hud.arrange_pressed.connect(_arrange)
 	hud.heart_pressed.connect(func() -> void:
@@ -588,7 +595,7 @@ func _enter(new_state: Dictionary) -> void:
 	daylight.snap()
 	_show_helpers()
 	if int(state["barangay"]["waiting"]) > 0:
-		hud.toast("A reward waits for you at the barangay farm!", 4.0)
+		hud.toast("A reward waits for you at the community farm!", 4.0)
 	_ping()
 
 
@@ -606,7 +613,7 @@ func _travel(their_farm := {}, wanted := "") -> void:
 	if wanted.is_empty():
 		wanted = "farm" if place == town else "town"
 	var came_from := place
-	await hud.cover("Visiting %s..." % their_farm["name"] if visiting else {"farm": "Going home...", "town": "Going to town...", "forest": "Going to the forest...", "barangay": "Going to the barangay farm..."}[wanted])
+	await hud.cover("Visiting %s..." % their_farm["name"] if visiting else {"farm": "Going home...", "town": "Going to town...", "forest": "Going to the forest...", "barangay": "Going to the community farm..."}[wanted])
 	if town == null:
 		town = Town.new()
 		town.build(catalog)
@@ -657,7 +664,7 @@ func _travel(their_farm := {}, wanted := "") -> void:
 		avatar.rotation.y = PI / 2.0
 	elif place == town:
 		avatar.position.x += randi_range(-1, 1)  # so arrivals do not stand inside each other
-	herd.move_to(place)
+	herd.move_to(place, place != farm)
 	camera.snap()
 	hud.minimap.place = place
 	_pick_song()
@@ -671,6 +678,9 @@ func _travel(their_farm := {}, wanted := "") -> void:
 		crowd.leave()
 	_travelling = false
 	hud.uncover()
+	if herd.is_waiting() and not _told_pets:
+		_told_pets = true
+		hud.toast("Your pets wait at home. They need a travel license to leave the farm.", 3.5)
 	_show_helpers()
 	if place == town and not hud.carrying.is_empty():
 		_carry_on()
@@ -722,6 +732,47 @@ func _go_inside(glass := false) -> void:
 	camera.zoom = maxf(camera.zoom, room.fitting_zoom())
 	camera.room_middle = room.middle()
 	_arrive(place.center(place.arrival) + Vector3(0.5, 0, 0), PI, "glass" if glass else "room" if mine else "guest")
+
+
+## Up or down the stairs. Each floor is a room of its own.
+func _climb() -> void:
+	if _travelling or not room or room.stairs.is_empty():
+		return
+	_travelling = true
+	_goal = Callable()
+	avatar.walk(PackedVector3Array())
+	place.unmark()
+	var up := room.storey == 1
+	await hud.cover("Going upstairs..." if up else "Going downstairs...")
+	hud.show_arranging(false)
+	var mine := _room_of == farm
+	var next := HouseRoom.new()
+	next.storey = 2 if up else 1
+	next.title = room.title.trim_suffix(", upstairs") + (", upstairs" if up else "")
+	next.build(catalog, room._tier)
+	next.furnish(state["room"] if mine else _visited_room, _room_of.trophies)
+	room.queue_free()
+	room = next
+	add_child(room)
+	place = room
+	_arrive(place.center(room.at_stairs()), 0.0, "room" if mine else "guest")
+
+
+## A new design goes where the stairs are. When it does not fit there, or the stairs have it already, the player picks a place.
+func _pick_stairs(design: String) -> void:
+	if not room or _room_of != farm or _busy:
+		return
+	var now := room.stairs.duplicate()
+	var changed := now.duplicate()
+	changed["design"] = design
+	if not now.is_empty() and now["design"] != design and room.area(changed) == room.area(now):
+		await perform("set_stairs", {"x": now["x"], "y": now["y"], "turn": now["turn"], "design": design})
+	elif room.storey == 2:
+		hud.toast("Go downstairs first. The stairs can be moved there.")
+	elif not now.is_empty() and now["design"] == design:
+		_hold(now)
+	else:
+		_hold(room.spot_for("stairs", room.tile_at(avatar.position), design))
 
 
 func _go_outside() -> void:
@@ -786,7 +837,7 @@ func _arrive(at: Vector3, facing: float, where: String) -> void:
 	_mount()
 	avatar.position = at
 	avatar.rotation.y = facing
-	herd.move_to(place)
+	herd.move_to(place, place != farm and _room_of != farm)
 	if _visited_herd:
 		_visited_herd.move_to(place)
 	camera.snap()
@@ -819,7 +870,7 @@ func _arrange(what: String) -> void:
 		return
 	elif what == "away":
 		_hold({})
-		hud.toast("It is in your bag.")
+		hud.toast("The stairs stay as they were." if piece["kind"] == "stairs" else "It is in your bag.")
 	elif what == "turn":
 		piece["turn"] = (int(piece["turn"]) + 1) % 4
 		room.hold(piece, room.tile_at(avatar.position))
@@ -827,7 +878,10 @@ func _arrange(what: String) -> void:
 		var problem := room.why_not(piece, room.tile_at(avatar.position))
 		if not problem.is_empty():
 			_explain(problem)
-		elif await perform("place_furniture", piece) and room:
+		elif piece["kind"] == "stairs":
+			if await perform("set_stairs", {"x": piece["x"], "y": piece["y"], "turn": piece["turn"], "design": piece["design"]}) and room:
+				_hold({})
+		elif await perform("place_furniture", piece.merged({"storey": room.storey})) and room:
 			_hold({})
 
 
@@ -846,9 +900,11 @@ func _tap_room(from: Vector3, direction: Vector3) -> void:
 		if not room.held.is_empty():
 			if ground != null:
 				room.move_held(room.tile_at(ground), room.tile_at(avatar.position))
+		elif piece.get("kind", "") == "stairs":
+			_pick_stairs(piece["design"])
 		elif not piece.is_empty() and not _busy:
 			var where := room.area(piece).position
-			if await perform("remove_furniture", {"x": where.x, "y": where.y}) and room:
+			if await perform("remove_furniture", {"x": where.x, "y": where.y, "storey": room.storey}) and room:
 				_hold({"kind": _last_result["kind"], "x": int(_last_result["x"]), "y": int(_last_result["y"]), "turn": int(_last_result["turn"])})
 		return
 	var kind: String = piece.get("kind", "")
@@ -858,6 +914,11 @@ func _tap_room(from: Vector3, direction: Vector3) -> void:
 		var tile := room.beside(piece, avatar.position)
 		if tile.x >= 0:
 			_go(tile, _sleep)
+	elif kind == "stairs":
+		if room.path(avatar.position, room.at_stairs()).is_empty():
+			hud.toast("Something is in the way to the stairs.")
+		else:
+			_go(room.at_stairs(), _climb)
 	elif kind == "piano":
 		Sounds.play("chime", -6.0, 0.3)
 	elif ground != null and room.is_open(room.tile_at(ground)):
@@ -950,7 +1011,7 @@ func _apply(new_state: Dictionary) -> void:
 		hud.toast("%s is helping on your farm!" % new_state["helpers"]["log"][0]["name"], 3.0)
 	if is_playing() and int(new_state["barangay"]["waiting"]) > int(state["barangay"]["waiting"]):
 		Sounds.play("fanfare", -6.0, 0.0)
-		hud.toast("The barangay reached its goal!\nYour reward waits at the barangay farm.", 4.0)
+		hud.toast("The community reached its goal!\nYour reward waits at the community farm.", 4.0)
 	if _sold_count(new_state) > _sold_count(state):
 		Sounds.play("coin", -5.0, 0.0)
 		hud.toast("Sold! Your coins wait at the Players' Market.", 3.5)
@@ -972,6 +1033,7 @@ func _apply(new_state: Dictionary) -> void:
 	herd.set_animals(state["animals"])
 	herd.ridden = -1 if state["horse"] == null else int(state["horse"])
 	herd.set_pets(state["pets"])
+	herd.set_rules(state["petRules"])
 	if forest:
 		forest.show_spots(state["forest"], now_ms())
 	herd.refresh(now_ms())
@@ -1064,8 +1126,12 @@ func perform(action: String, params: Dictionary) -> bool:
 			news = "Good morning! +%d energy" % result["energy"]
 			avatar.emote("jump")
 		"adopt_pet":
-			news = "Welcome to the family, %s!" % result["name"]
+			news = "Welcome to the family, %s!%s" % [result["name"], " It waits for you at home." if herd.is_waiting() else ""]
 			avatar.emote("jump")
+		"walk_llama":
+			news = "Your llama follows you now." if result["follow"] else "Your llama stays near the house."
+		"walk_pet":
+			news = "It stays near the house." if params["pet"] == null else "It follows you now."
 		"cuddle":
 			news = "%s loves you! It found something: +%d %s" % [result["name"], result["qty"], catalog["items"][result["item"]]["name"]]
 			if result["learned"] != null:
@@ -1099,6 +1165,8 @@ func perform(action: String, params: Dictionary) -> bool:
 			news = "%d coins are safe in the bank." % params["amount"]
 		"take_coins":
 			news = "Here are your %d coins." % params["amount"]
+		"set_stairs":
+			news = "Your new stairs are ready!" if int(result["coins"]) < 0 else "The stairs look good there!"
 		"paint_room":
 			news = "Your room looks new!"
 		"give_heart":
@@ -1276,6 +1344,9 @@ func _process(delta: float) -> void:
 		var direction := hud.joystick.value
 		if direction == Vector2.ZERO:
 			direction = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+			if direction == Vector2.ZERO:
+				var held := func(key: Key) -> float: return float(Input.is_physical_key_pressed(key))
+				direction = Vector2(held.call(KEY_D) - held.call(KEY_A), held.call(KEY_S) - held.call(KEY_W)).normalized()
 		if direction != Vector2.ZERO:
 			_stop_fishing()
 			_goal = Callable()
@@ -1634,7 +1705,7 @@ func _take_photo() -> void:
 	if saved["name"].is_empty():
 		_explain("photo_failed")
 	elif hud.photographing:
-		hud.open_photo(saved["name"], "Saved in your album%s." % (" and in Pictures, Llama Town" if saved["in_gallery"] else ""))
+		hud.open_photo(saved["name"], "Saved in your album%s." % ((" and in your downloads" if OS.has_feature("web") else " and in Pictures, Llama Town") if saved["in_gallery"] else ""))
 
 
 func _show_move(what: String) -> void:
@@ -1729,11 +1800,11 @@ func _tended(result: Dictionary) -> String:
 			Sounds.play("splash", -12.0)
 			return "Watered! Ripe %s sooner.%s" % [hud.duration(result["savedMs"]), thanks]
 	Sounds.play("harvest", -4.0)
-	var news := "+%d %s for the fiesta!%s" % [result["amount"], catalog["items"][result["produce"]]["name"].to_lower(), thanks]
+	var news := "+%d %s for the festival!%s" % [result["amount"], catalog["items"][result["produce"]]["name"].to_lower(), thanks]
 	if int(result["goal"]) > 0:
 		Sounds.play("fanfare", -5.0, 0.0)
 		avatar.emote("cheer")
-		news += "\nThe barangay reached goal %d!" % result["goal"]
+		news += "\nThe community reached goal %d!" % result["goal"]
 	return news
 
 

@@ -55,7 +55,7 @@ test('a bigger house has more room, a door in the middle and better sleep', () =
   act('grow_house', { tier: 2 });
   assert.throws(() => plant(11, 0), code('bad_tile'));
   clock.t = house().doneAt!;
-  plant(11, 0);
+  plant(11, 6);
   plant(4, 7);
   assert.throws(() => plant(5, 7), code('blocks_door'));
   assert.throws(() => plant(6, 7), code('blocks_door'));

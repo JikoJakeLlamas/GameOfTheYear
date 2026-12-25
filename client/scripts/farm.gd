@@ -2,6 +2,7 @@ class_name Farm
 extends Place
 ## The player's plot: crops, walkable tiles and paths. Never decides game outcomes.
 
+const TREE_SIZE := 1.35
 const YOUNG_FROM := 0.3  # a sapling is a young tree after this part of its growing
 
 var size := 20  # tiles from west to east
@@ -19,7 +20,7 @@ var trophies := []:
 var for_sale := false  # a sign offers more land
 var _land_tiers: Array
 var house: Rect2i
-var house_tall := 2.4  # for taps
+var house_tall := 3.4  # for taps
 var market: Rect2i
 var plantings: Array = []
 var crops := CropField.new()
@@ -55,7 +56,7 @@ func build(catalog: Dictionary, first_land := 1) -> void:
 		add_child(holder)
 		_decor_layers[part] = holder.multimesh
 	add_child(crops)
-	crops.build(catalog["crops"].keys())
+	crops.build(catalog["crops"].keys(), true)
 	_solid_kinds["tree"] = true
 	for kind: String in catalog["trees"]:
 		_tree_layers[kind] = []
@@ -64,7 +65,8 @@ func build(catalog: Dictionary, first_land := 1) -> void:
 			layer.multimesh = MultiMesh.new()
 			layer.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 			layer.multimesh.mesh = mesh
-			layer.material_override = MeshKit.windy(0.05, 0.6)
+			if not mesh.has_meta("own_wind"):
+				layer.material_override = MeshKit.windy(0.05, 0.6)
 			add_child(layer)
 			_tree_layers[kind].append(layer.multimesh)
 	var line := Image.create(48, 48, true, Image.FORMAT_RGBA8)
@@ -173,7 +175,7 @@ func show_ranch(ranch: Dictionary) -> void:
 func paint_house(look: Dictionary) -> void:
 	if str(look) != _paint:
 		_paint = str(look)
-		house_tall = 2.4 + Scenery.STOREYS[int(look["tier"]) - 1]
+		house_tall = 3.4 + 1.2 * Scenery.STOREYS[int(look["tier"]) - 1]
 		_scenery.paint_house(look)
 
 
@@ -231,7 +233,7 @@ func tree_under(from: Vector3, direction: Vector3) -> Vector2i:
 	var best := Vector2i(-1, -1)
 	var best_distance := INF
 	for tile: Vector2i in trees:
-		var bounds := AABB(center(tile) + Vector3(-0.5, 0, -0.5), Vector3(1.0, 1.7, 1.0))
+		var bounds := AABB(center(tile) + Vector3(-0.5, 0, -0.5), Vector3(1.0, 2.3, 1.0))
 		var hit: Variant = bounds.intersects_ray(from, direction)
 		if hit != null and from.distance_to(hit) < best_distance:
 			best = tile
@@ -276,7 +278,7 @@ func _draw_trees(now_ms: float) -> void:
 			var multi: MultiMesh = _tree_layers[kind][stage]
 			multi.instance_count = places[kind][stage].size()
 			for i in multi.instance_count:
-				multi.set_instance_transform(i, Transform3D(Basis.IDENTITY, center(places[kind][stage][i])))
+				multi.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * TREE_SIZE), center(places[kind][stage][i])))
 
 
 ## Why nothing can be built here, as an error name, or empty when it can.

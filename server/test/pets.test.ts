@@ -19,13 +19,21 @@ function setup() {
   };
   const me = join('1');
   game.db.exec('UPDATE players SET coins = 5000');
-  return { game, clock, join, ...me };
+  const pay = (what: 'license' | 'dog' | 'cat', times = 1) => { for (let i = 0; i < times; i++) game.pets.setPaid(me.id, what, true); };
+  return { game, clock, join, pay, ...me };
 }
 
 test('a pet is adopted with a name and comes along', () => {
-  const { act, state, game } = setup();
+  const { act, state, game, pay } = setup();
+  assert.deepEqual([kinds.dog!.php, kinds.cat!.php, catalog.pets.license.php], [150, 100, 50]);
+  assert.throws(() => act('adopt_pet', { kind: 'dog', coat: 'tan', name: 'Bantay' }), code('not_paid'));
+  pay('dog');
+  assert.equal(state().petRules.paid.dog, 1);
+  assert.throws(() => act('adopt_pet', { kind: 'cat', coat: 'gray', name: 'Muning' }), code('not_paid'));
   act('adopt_pet', { kind: 'dog', coat: 'tan', name: 'Bantay' });
-  assert.equal(state().coins, 5000 - kinds.dog!.price);
+  assert.equal(state().coins, 5000);
+  assert.throws(() => act('adopt_pet', { kind: 'dog', coat: 'tan', name: 'Bantay' }), code('not_paid'));
+  pay('cat', max + 1);
   const [dog] = state().pets;
   assert.deepEqual([dog!.name, dog!.coat, dog!.along, dog!.bond], ['Bantay', 'tan', true, 0]);
   act('adopt_pet', { kind: 'cat', coat: 'gray', name: 'Muning' });
@@ -41,12 +49,12 @@ test('a pet is adopted with a name and comes along', () => {
   assert.throws(() => act('adopt_pet', { kind: 'dog', coat: 'tan', name: '<b>' }), code('bad_name'));
   while (state().pets.length < max) act('adopt_pet', { kind: 'cat', coat: 'orange', name: 'Kiting' });
   assert.throws(() => act('adopt_pet', { kind: 'cat', coat: 'orange', name: 'Kiting' }), code('too_many_pets'));
-  game.db.exec('DELETE FROM pets; UPDATE players SET coins = 1');
-  assert.throws(() => act('adopt_pet', { kind: 'dog', coat: 'tan', name: 'Bantay' }), code('not_enough_coins'));
+  assert.equal(state().petRules.paid.cat, 2); // kept for later
 });
 
 test('the first cuddle of a day brings friendship and a find', () => {
-  const { act, state, clock, game } = setup();
+  const { act, state, clock, game, pay } = setup();
+  pay('cat');
   act('adopt_pet', { kind: 'cat', coat: 'calico', name: 'Muning' });
   const pet = state().pets[0]!.id;
   game.random = () => 0;
@@ -69,7 +77,8 @@ test('the first cuddle of a day brings friendship and a find', () => {
 });
 
 test('pets belong to one player, and visitors never see their names', () => {
-  const { act, state, game, id, join } = setup();
+  const { act, state, game, id, join, pay } = setup();
+  pay('dog');
   act('adopt_pet', { kind: 'dog', coat: 'patch', name: 'Bantay' });
   const pet = state().pets[0]!.id;
   const other = join('2');
@@ -77,7 +86,27 @@ test('pets belong to one player, and visitors never see their names', () => {
   const farm = game.publicFarm(id, false)!;
   assert.equal(farm.pets.length, 1);
   assert.ok(!JSON.stringify(farm).includes('Bantay'));
+  game.pets.setPaid(id, 'license', true);
   assert.deepEqual(Object.keys(game.pets.along(id)!).sort(), ['bornAt', 'coat', 'grownAt', 'kind']);
   game.deletePlayer(id);
   assert.equal(game.db.prepare('SELECT count(*) AS n FROM pets').get()!.n, 0);
+});
+
+test('pets follow or stay, and need a license to be seen in town', () => {
+  const { game, id, act, state, pay } = setup();
+  pay('dog');
+  act('adopt_pet', { kind: 'dog', coat: 'tan', name: 'Buddy' });
+  assert.deepEqual(state().petRules, { llamaFollows: true, licensed: false, paid: { dog: 0, cat: 0 } });
+  assert.equal(game.pets.along(id), null);
+  act('walk_llama', { follow: false });
+  assert.equal(state().petRules.llamaFollows, false);
+  for (const follow of [1, 'yes', null, undefined]) assert.throws(() => act('walk_llama', { follow }), code('bad_request'));
+  for (const action of ['license', 'set_license', 'buy_license']) assert.throws(() => act(action, { on: true }));
+  game.pets.setPaid(id, 'license', true);
+  assert.deepEqual(state().petRules, { llamaFollows: false, licensed: true, paid: { dog: 0, cat: 0 } });
+  assert.equal(game.pets.along(id)!.kind, 'dog');
+  act('walk_llama', { follow: true });
+  assert.deepEqual(state().petRules, { llamaFollows: true, licensed: true, paid: { dog: 0, cat: 0 } });
+  game.pets.setPaid(id, 'license', false);
+  assert.equal(game.pets.along(id), null);
 });

@@ -12,6 +12,10 @@ const JOINTS: Array = [
 	[Vector3(0.152, 1.222, -0.005), SPINE], [Vector3(0.235, 1.0, -0.012), ARM_L], [Vector3(-0.152, 1.222, -0.005), SPINE], [Vector3(-0.235, 1.0, -0.012), ARM_R],
 	[Vector3(0.078, 0.8, 0), HIPS], [Vector3(0.087, 0.44, 0.008), THIGH_L], [Vector3(-0.078, 0.8, 0), HIPS], [Vector3(-0.087, 0.44, 0.008), THIGH_R],
 ]
+## How much further out than in JOINTS the shoulders are, and how tall someone is.
+const BROAD := {"man": 0.03, "woman": -0.017}
+const HEAD_SIZE := 0.92  # a person is about five heads tall
+const TALL := {"man": 1.035, "woman": 0.965}
 ## How long each of these moves takes. The endless ones last until the person walks.
 const ACTS := {"clap": 2.6, "bow": 1.7, "heart": 3.0, "cheer": 2.4, "dance": 4.4, "sit": INF, "pose": INF}
 const ARM_REST := 0.35  # how far from hanging straight down the arms were sculpted
@@ -25,11 +29,14 @@ const USUAL := {
 }
 
 var speed := WALK
-var chin_up := 0.34  # the camera looks down on everyone, so they look up a little
+var chin_up := 0.12  # looks straight ahead, only a little up to the camera
 var raise_l := 0.0  # emotes lift the arms: 0 hangs down, PI points up
 var raise_r := 0.0
 var _arms_out := 0.1  # how far the arms hang from the body
+var _body := "man"
 var _bones: Skeleton3D
+var _since_pose := randf_range(0.0, 0.12)  # so that not everyone moves in the same frame
+var _far := false
 var _face: ShaderMaterial
 var _blink := randf_range(1.0, 4.0)  # seconds until the eyes close
 var _act := ""  # one of ACTS, or empty
@@ -65,13 +72,17 @@ func dress(look: Dictionary) -> void:
 	if _bones:
 		_bones.free()
 	look = look.merged(USUAL)
-	_arms_out = 0.26 if look["outfit"] in ["dress", "skirt"] else 0.15
+	_body = look["body"]
+	_arms_out = (0.26 if look["outfit"] in ["dress", "skirt"] else 0.15) + (0.06 if _body == "man" else 0.0)
 	_bones = Skeleton3D.new()
+	_stand_tall()
 	for i in JOINTS.size():
-		var joint: Array = JOINTS[i]
+		var joint: Array = JOINTS[i].duplicate()
+		if i >= ARM_L and i <= FOREARM_R:
+			joint[0].x += BROAD[_body] * signf(joint[0].x)
 		_bones.add_bone(str(i))
 		_bones.set_bone_parent(i, joint[1])
-		_bones.set_bone_rest(i, Transform3D(Basis.IDENTITY, joint[0] - (JOINTS[joint[1]][0] if joint[1] >= 0 else Vector3.ZERO)))
+		_bones.set_bone_rest(i, Transform3D(Basis.IDENTITY, joint[0] - (_bones.get_bone_global_rest(joint[1]).origin if joint[1] >= 0 else Vector3.ZERO)))
 	_bones.reset_bone_poses()
 	add_child(_bones)
 	var material := _material(look)
@@ -79,14 +90,21 @@ func dress(look: Dictionary) -> void:
 	var skin := _bones.create_skin_from_rest_transforms()
 	for part in _parts(look):
 		var model := MeshInstance3D.new()
-		model.mesh = load("res://art/people/%s.res" % part)
+		model.mesh = _shape(part, _far)
+		model.set_meta("part", part)
 		model.material_override = material
 		model.skin = skin
 		if part in ["wear_straw", "wear_cap"]:
 			model.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # or the face is always dark
 		_bones.add_child(model)
 		model.skeleton = NodePath("..")
+	_bones.set_bone_pose_scale(HEAD, Vector3.ONE * HEAD_SIZE)
 	_pose()
+
+
+## On a vehicle everyone is the same size, so that hands and feet reach what they should.
+func _stand_tall() -> void:
+	_bones.scale = Vector3.ONE * (1.0 if _vehicle else TALL[_body])
 
 
 ## The files this look is made of.
@@ -99,6 +117,8 @@ static func _parts(look: Dictionary) -> PackedStringArray:
 			parts.append("wear_" + item)
 	return parts
 
+
+const CLOSE := 25.0  # nearer than this, as in photos, every small movement can be seen
 
 static var _faces := {}
 
@@ -140,6 +160,7 @@ static func _material(look: Dictionary) -> ShaderMaterial:
 	material.set_shader_parameter("face", _masks(look["body"]))
 	material.set_shader_parameter("palette", palette)
 	material.set_shader_parameter("print_color", shirt.lerp(Color.WHITE, 0.72) if shirt.get_luminance() < 0.62 else shirt.lerp(Color(look["accent"]), 0.75))
+	material.set_shader_parameter("broad", BROAD[look["body"]])
 	material.set_shader_parameter("gown", look["outfit"] == "dress")
 	material.set_shader_parameter("iris", Color(look["eyes"]))
 	# Without make-up lips and cheeks only have a little more color than the skin.
@@ -169,6 +190,8 @@ func ride(kind: String, color := "") -> void:
 		_seat = VehicleModels.POSES[kind]
 		add_child(_vehicle)
 	_stack(kind)
+	if _bones:
+		_stand_tall()
 	if _name_tag:
 		_name_tag.position.y = 2.2 + _raised()
 	if _bones:
@@ -239,12 +262,42 @@ func _process(delta: float) -> void:
 	if _stride > 0.0:
 		_phase += delta * 2.3 * clampf(speed, 1.2, 5.0)
 	if _bones:
-		_pose()
+		_fit_distance()
+		_since_pose += delta
+		if _since_pose >= _pose_every():
+			_since_pose = 0.0
+			_pose()
 		_blink -= delta
 		if _blink < 0.14:
 			_face.set_shader_parameter("open", clampf(absf(_blink - 0.07) / 0.07, 0.0, 1.0))
 			if _blink <= 0.0:
 				_blink = randf_range(2.0, 5.5)
+
+
+## Each new pose makes the graphics chip bend the whole skin again. Someone who only stands and breathes, seen from the
+## usual distance, looks the same with fewer of them, and a town full of people stays smooth in a browser.
+func _pose_every() -> float:
+	if _act_weight > 0.0 or not _far:
+		return 0.0
+	if _stride > 0.0:
+		return 0.028 if Graphics.saves_work() else 0.0
+	return 0.12
+
+
+## Takes the light copies of all parts when the camera is far, and the full ones when it is near.
+func _fit_distance() -> void:
+	var camera := get_viewport().get_camera_3d()
+	var far := camera != null and camera.global_position.distance_to(global_position) > CLOSE
+	if far == _far:
+		return
+	_far = far
+	for model in _bones.get_children():
+		if model is MeshInstance3D:
+			model.mesh = _shape(model.get_meta("part"), far)
+
+
+static func _shape(part: String, far: bool) -> Mesh:
+	return load("res://art/people/%s%s.res" % ["far/" if far else "", part])
 
 
 ## Turns the wheels as far as the road went by.

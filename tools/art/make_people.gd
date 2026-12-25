@@ -7,7 +7,8 @@ extends SceneTree
 const Sculpt := preload("sculpt.gd")
 const ANY := Color.WHITE  # the palette decides
 const OUTFITS := ["overalls", "jeans", "hoodie", "shorts", "skirt", "dress"]
-const STYLES := ["short", "swept", "curly", "bob", "long", "wavy", "ponytail", "bun", "braids"]
+const STYLES := ["short", "crew", "parted", "swept", "curly", "spiky", "undercut", "topknot", "locks",
+	"ponytail", "bob", "pixie", "long", "bun", "braids", "wavy", "curls", "halfup", "twinbuns", "sidebraid"]
 const WEAR := ["straw", "cap", "bandana", "bow", "flower", "glasses", "earrings", "mustache", "beard", "scarf"]
 const SHOES := ["boots", "sneakers", "flats", "sandals"]
 
@@ -69,7 +70,7 @@ func add(piece: Sculpt, tag := -1, soft := 0.03, skirt := false) -> void:
 		var is_a := tag if tag >= 0 else piece.tag_at(p)
 		_colors.append(_code(is_a, piece.light_at(p, n)))
 		_place(p, n)
-		_hold(_skirt(p) if skirt else piece.bones_at(p, soft))
+		_hold(_skirt(p) if skirt else _apart(piece.bones_at(p, soft), p.y))
 	for i in kit._indices:
 		_indices.append(first + i)
 
@@ -101,6 +102,16 @@ func _skirt(p: Vector3) -> Dictionary:
 	var low := clampf((0.86 - p.y) / 0.36, 0.0, 1.0) * 0.62
 	var left := smoothstep(-0.12, 0.12, p.x)
 	return {Avatar.HIPS: 1.0 - low, Avatar.THIGH_L: low * left, Avatar.THIGH_R: low * (1.0 - left)}
+
+
+## Below the armpits an arm only hangs next to the body, so neither pulls the cloth of the other.
+func _apart(found: Dictionary, y: float) -> Dictionary:
+	var arms := [Avatar.ARM_L, Avatar.ARM_R, Avatar.FOREARM_L, Avatar.FOREARM_R]
+	var most: int = found.keys().reduce(func(a: int, b: int) -> int: return a if found[a] >= found[b] else b)
+	for bone: int in found:
+		if (bone in arms) != (most in arms):
+			found[bone] *= smoothstep(1.04, 1.15, y)
+	return found
 
 
 func _hold(found: Dictionary) -> void:
@@ -283,10 +294,20 @@ func _curve(points: Array, t: float) -> Vector3:
 
 # ---------------------------------------------------------------- bodies
 
-const ARM := [Vector3(0.152, 1.222, -0.005), Vector3(0.235, 1.0, -0.012), Vector3(0.288, 0.81, 0.02)]
-const ARM_THICK := [0.045, 0.041, 0.037, 0.0365, 0.0265]
 const LEG := [Vector3(0.078, 0.8, -0.002), Vector3(0.087, 0.44, 0.008), Vector3(0.092, 0.07, -0.008)]
-const LEG_THICK := [0.082, 0.067, 0.05, 0.05, 0.033]
+## A man has broad shoulders, strong arms and a straight waist; a woman has narrow shoulders, a waist and wider hips.
+const ARMS_THICK := {"man": [0.054, 0.05, 0.0425, 0.043, 0.03], "woman": [0.037, 0.0335, 0.0305, 0.03, 0.0225]}
+const LEGS_THICK := {"man": [0.082, 0.07, 0.053, 0.053, 0.034], "woman": [0.089, 0.071, 0.047, 0.047, 0.031]}
+var _arm: Array  # shoulder, elbow and wrist of the body being made
+var _arm_thick: Array
+var _leg_thick: Array
+
+
+func _build(who: String) -> void:
+	var out: float = Avatar.BROAD[who]
+	_arm = [Vector3(0.152 + out, 1.222, -0.005), Vector3(0.235 + out, 1.0, -0.012), Vector3(0.288 + out, 0.81, 0.02)]
+	_arm_thick = ARMS_THICK[who]
+	_leg_thick = LEGS_THICK[who]
 
 
 func _on(joints: Array, t: float, side: float) -> Vector3:
@@ -302,8 +323,8 @@ func _thick(list: Array, t: float) -> float:
 
 ## Part of an arm or a leg, from 0 at the top over 1 at the elbow or knee to 2 at the end. grow is for the cloth around it.
 func _limb(c: Sculpt, joints: Array, side: float, from: float, to: float, grow := 0.0, flare := 0.0, scale := 1.0, melt := 0.03) -> void:
-	var is_arm := joints == ARM
-	var list := ARM_THICK if is_arm else LEG_THICK
+	var is_arm := joints == _arm
+	var list := _arm_thick if is_arm else _leg_thick
 	var stops := [from]
 	for t: float in [0.5, 1.0, 1.5]:
 		if t > from and t < to:
@@ -324,7 +345,7 @@ func _limb(c: Sculpt, joints: Array, side: float, from: float, to: float, grow :
 
 
 func _end_bone(joints: Array, side: float, t: float) -> int:
-	if joints == ARM:
+	if joints == _arm:
 		return (Avatar.ARM_L if side > 0.0 else Avatar.ARM_R) if t < 1.0 else (Avatar.FOREARM_L if side > 0.0 else Avatar.FOREARM_R)
 	return (Avatar.THIGH_L if side > 0.0 else Avatar.THIGH_R) if t < 1.0 else (Avatar.SHIN_L if side > 0.0 else Avatar.SHIN_R)
 
@@ -338,16 +359,17 @@ func _cuff(joints: Array, side: float, t: float, radius: float, high: float, tag
 func _torso(c: Sculpt, woman: bool, low := false) -> void:
 	c.bone = Avatar.SPINE
 	if woman:
-		c.ball(Vector3(0, 1.155, -0.004), Vector3(0.262, 0.25, 0.176), ANY, 0.05)
+		c.ball(Vector3(0, 1.16, -0.004), Vector3(0.24, 0.24, 0.168), ANY, 0.05)
 		for side: float in [-1.0, 1.0]:
-			c.limb(Vector3(0, 1.238, -0.012), Vector3(side * 0.128, 1.226, -0.006), 0.044, 0.041, ANY, 0.05)
+			c.limb(Vector3(0, 1.24, -0.012), Vector3(side * 0.11, 1.226, -0.006), 0.04, 0.036, ANY, 0.05)
 			c.ball(Vector3(side * 0.05, 1.138, 0.046), Vector3(0.118, 0.115, 0.098), ANY, 0.05)
-		c.ball(Vector3(0, 1.0, 0), Vector3(0.196, 0.26, 0.146), ANY, 0.07)
+		c.ball(Vector3(0, 1.01, 0), Vector3(0.178, 0.27, 0.138), ANY, 0.06)
 	else:
-		c.ball(Vector3(0, 1.155, 0), Vector3(0.302, 0.27, 0.194), ANY, 0.05)
+		c.ball(Vector3(0, 1.16, 0), Vector3(0.352, 0.25, 0.205), ANY, 0.05)
 		for side: float in [-1.0, 1.0]:
-			c.limb(Vector3(0, 1.242, -0.012), Vector3(side * 0.14, 1.226, -0.006), 0.05, 0.046, ANY, 0.05)
-		c.ball(Vector3(0, 1.0, 0), Vector3(0.25, 0.28, 0.17), ANY, 0.07)
+			c.limb(Vector3(0, 1.25, -0.012), Vector3(side * 0.17, 1.23, -0.006), 0.056, 0.054, ANY, 0.05)
+			c.ball(Vector3(side * 0.07, 1.165, 0.05), Vector3(0.17, 0.13, 0.108), ANY, 0.04)
+		c.ball(Vector3(0, 1.01, 0), Vector3(0.272, 0.3, 0.172), ANY, 0.07)
 	c.bone = Avatar.HIPS
 	if low:
 		_hips(c, woman)
@@ -355,33 +377,32 @@ func _torso(c: Sculpt, woman: bool, low := false) -> void:
 
 func _hips(c: Sculpt, woman: bool, grow := 0.0) -> void:
 	c.bone = Avatar.HIPS
-	c.ball(Vector3(0, 0.865, -0.006), Vector3(0.276 if woman else 0.268, 0.2, 0.196) + Vector3.ONE * grow, ANY, 0.05)
-	c.ball(Vector3(0, 0.93, -0.002), Vector3(0.222 if woman else 0.252, 0.12, 0.164) + Vector3.ONE * grow, ANY, 0.05)
+	c.ball(Vector3(0, 0.865, -0.006), Vector3(0.312 if woman else 0.262, 0.2, 0.204 if woman else 0.192) + Vector3.ONE * grow, ANY, 0.05)
+	c.ball(Vector3(0, 0.93, -0.002), Vector3(0.216 if woman else 0.252, 0.12, 0.162) + Vector3.ONE * grow, ANY, 0.05)
 
 
 ## Neck, arms and legs, as far as the clothes leave them bare.
 func _skin(woman: bool, arm_from: float, leg_from: float) -> void:
 	var c := clay(0.0125, Avatar.SKIN, Avatar.HEAD)
-	var slim := 0.85 if woman else 1.02
-	c.limb(Vector3(0, 1.22, -0.014), Vector3(0, 1.4, 0.0), 0.046 if not woman else 0.041, 0.045 if not woman else 0.04, ANY, 0.02)
+	c.limb(Vector3(0, 1.22, -0.014), Vector3(0, 1.4, 0.0), 0.056 if not woman else 0.038, 0.054 if not woman else 0.036, ANY, 0.02)
 	c.bone = Avatar.SPINE
 	c.ball(Vector3(0, 1.225, -0.004), Vector3(0.17, 0.07, 0.13), ANY, 0.03)
 	add(c)
 	for side: float in [-1.0, 1.0]:
 		c = clay(0.0125, Avatar.SKIN)
-		_limb(c, ARM, side, arm_from, 2.0, 0.0, 0.0, slim)
+		_limb(c, _arm, side, arm_from, 2.0)
 		add(c)
-		_hand(side, slim)
+		_hand(side, 0.83 if woman else 1.14)
 		if leg_from < 2.0:
 			c = clay(0.0135, Avatar.SKIN)
-			_limb(c, LEG, side, leg_from, 2.0, 0.0, 0.0, 0.94 if woman else 1.0)
+			_limb(c, LEG, side, leg_from, 2.0)
 			add(c)
 
 
 func _hand(side: float, slim: float) -> void:
 	var c := clay(0.0072, Avatar.SKIN, Avatar.FOREARM_L if side > 0.0 else Avatar.FOREARM_R)
-	var wrist := _on(ARM, 2.0, side)
-	var down := (wrist - _on(ARM, 1.0, side)).normalized()
+	var wrist := _on(_arm, 2.0, side)
+	var down := (wrist - _on(_arm, 1.0, side)).normalized()
 	var ahead := Vector3(0, 0, 1) - down * down.z
 	var out := Vector3(side, 0, 0)
 	c.limb(wrist - down * 0.03, wrist + down * 0.02, 0.027 * slim, 0.024 * slim, ANY, 0.01)
@@ -404,13 +425,13 @@ func _trousers(woman: bool, to: float, grow: float, tag := Avatar.PANTS) -> void
 	var c := clay(0.0135, tag)
 	_hips(c, woman, 0.012)
 	for side: float in [-1.0, 1.0]:
-		_limb(c, LEG, side, 0.0, to, grow, 0.012 if to > 1.0 else 0.012, 0.95 if woman else 1.0, 0.022)
+		_limb(c, LEG, side, 0.0, to, grow, 0.005 if woman else 0.012, 1.0, 0.022)
 	if to < 1.0:
 		for side: float in [-1.0, 1.0]:
 			c.bone = Avatar.HIPS
 	add(c)
 	for side: float in [-1.0, 1.0]:
-		var end := _thick(LEG_THICK, to) * (0.95 if woman else 1.0) + grow + 0.012
+		var end := _thick(_leg_thick, to) + grow + (0.005 if woman else 0.012)
 		_cuff(LEG, side, to - 0.02, end - 0.002, 0.036, Avatar.SEAM)
 	# Pockets: a curved line of thread in front, a patch behind.
 	var thread := MeshKit.new()
@@ -447,20 +468,20 @@ func _buttons(c: Sculpt, ys: Array, tag: int, size := 0.0135, x := 0.0) -> void:
 
 
 ## A collar that lies on the shoulders, open in front.
-func _collar(c: Sculpt, tag: int, round := false) -> void:
-	add_kit(band(Vector3(0, 1.274, -0.01), Vector3(0, 1, 0.22), Vector2(0.053, 0.052), 0.007, 0.03), tag, Avatar.SPINE)
+func _collar(c: Sculpt, tag: int, round := false, neck := 1.0) -> void:
+	add_kit(band(Vector3(0, 1.274, -0.01), Vector3(0, 1, 0.22), Vector2(0.053, 0.052) * neck, 0.007, 0.03), tag, Avatar.SPINE)
 	for side: float in [-1.0, 1.0]:
 		var lie := func(u: float, v: float) -> Vector3:
 			var turn := lerpf(0.1, PI, u)
-			var wide := lerpf(0.056, 0.036, smoothstep(0.0, 0.5, u)) if not round else 0.05 * pow(sin(minf(u * 5.0 + 0.35, 1.0) * PI / 2.0), 0.7)
-			var out := 0.056 + wide * v
+			var wide := lerpf(0.056, 0.036, smoothstep(0.0, 0.5, u)) if not round else (0.05 if neck > 1.0 else 0.042) * pow(sin(minf(u * 5.0 + 0.35, 1.0) * PI / 2.0), 0.7)
+			var out := 0.056 * neck + wide * v
 			var lean := (0.4 * v * (1.0 - smoothstep(0.0, 0.3, u))) if not round else 0.12 * v
 			var p := Vector3.ZERO
 			while true:
 				p = Vector3(side * sin(turn + lean) * out, 1.33, cos(turn + lean * 0.6) * out * 0.92 - 0.01)
 				while p.y > 1.19 and c.field(p) > 0.0007:
 					p.y -= maxf(c.field(p) * 0.7, 0.0007)
-				if p.y > 1.215 or out < 0.05 or u < 0.3:
+				if p.y > 1.215 or out < 0.05 * neck or u < 0.3:
 					break
 				out -= 0.002  # do not hang down the back
 			return p + Vector3(side * sin(turn) * 0.35, 0.8, maxf(cos(turn), 0.0) * 0.8).normalized() * (0.007 + 0.005 * sin(v * PI))
@@ -482,20 +503,21 @@ func _skirt_kit(woman: bool, top: float, hem: float, wide: float, folds: int, de
 
 func body(who: String, outfit: String) -> void:
 	start_over()
+	_build(who)
 	var woman := who == "woman"
-	var slim := 0.85 if woman else 1.02
+	var neck := 1.0 if woman else 1.16  # collars are wider around a man's neck
 	var c := clay(0.0125, Avatar.SHIRT)
 	match outfit:
 		"overalls":
 			_skin(woman, 0.5, 2.0)
-			_top(c, woman, 0.62, 0.011, false, slim)
-			add_kit(band(Vector3(0, 1.272, -0.01), Vector3(0, 1, 0.22), Vector2(0.054, 0.053), 0.007, 0.016), Avatar.TRIM, Avatar.SPINE)
+			_top(c, woman, 0.62, 0.011, false)
+			add_kit(band(Vector3(0, 1.272, -0.01), Vector3(0, 1, 0.22), Vector2(0.054, 0.053) * neck, 0.007, 0.016), Avatar.TRIM, Avatar.SPINE)
 			_trousers(woman, 1.86, 0.012)
 			_bib(woman)
 		"jeans":
 			_skin(woman, 1.6, 2.0)
-			_top(c, woman, 1.88, 0.009, true, slim)
-			_collar(c, Avatar.TRIM)
+			_top(c, woman, 1.88, 0.009, true)
+			_collar(c, Avatar.TRIM, false, neck)
 			var strip := clay(0.008, Avatar.TRIM, Avatar.SPINE)
 			for i in 12:
 				var y := 0.88 + i * 0.0335
@@ -508,7 +530,7 @@ func body(who: String, outfit: String) -> void:
 		"hoodie":
 			_skin(woman, 1.6, 2.0)
 			c.puff = 0.006
-			_top(c, woman, 1.84, 0.014, true, slim, Avatar.TRIM)
+			_top(c, woman, 1.84, 0.014, true)
 			# The hood lies on the back; the pouch is in front.
 			var hood := clay(0.0115, Avatar.SHIRT, Avatar.SPINE)
 			for i in 11:
@@ -536,8 +558,8 @@ func body(who: String, outfit: String) -> void:
 			_trousers(woman, 1.86, 0.012)
 		"shorts":
 			_skin(woman, 0.3, 0.4)
-			_top(c, woman, 0.6, 0.012, true, slim)
-			add_kit(band(Vector3(0, 1.268, -0.01), Vector3(0, 1, 0.26), Vector2(0.058, 0.056), 0.007, 0.018), Avatar.TRIM, Avatar.SPINE)
+			_top(c, woman, 0.6, 0.012, true)
+			add_kit(band(Vector3(0, 1.268, -0.01), Vector3(0, 1, 0.26), Vector2(0.058, 0.056) * neck, 0.007, 0.018), Avatar.TRIM, Avatar.SPINE)
 			_trousers(woman, 0.8, 0.014)
 		"skirt", "dress":
 			var gown := outfit == "dress"
@@ -546,11 +568,11 @@ func body(who: String, outfit: String) -> void:
 			c.floor_y = 0.95
 			for side: float in [-1.0, 1.0]:
 				c.bone = Avatar.ARM_L if side > 0.0 else Avatar.ARM_R
-				c.ball(_on(ARM, 0.2, side) + Vector3(side * 0.006, 0.0, 0), Vector3(0.115, 0.135, 0.12) * slim, ANY, 0.022, Vector3(0, 0, side * 0.35))
+				c.ball(_on(_arm, 0.2, side) + Vector3(side * 0.006, 0.0, 0), Vector3(0.115, 0.135, 0.12) * (0.82 if woman else 1.18), ANY, 0.022, Vector3(0, 0, side * 0.35))
 			add(c)
 			for side: float in [-1.0, 1.0]:
-				_cuff(ARM, side, 0.44, 0.045 * slim, 0.02, Avatar.TRIM)
-			_collar(c, Avatar.WHITE if gown else Avatar.TRIM, true)
+				_cuff(_arm, side, 0.44, 0.0375 if woman else 0.053, 0.02, Avatar.TRIM)
+			_collar(c, Avatar.WHITE if gown else Avatar.TRIM, true, neck)
 			_buttons(c, [1.075, 1.12, 1.165, 1.205], Avatar.WHITE if not gown else Avatar.METAL, 0.012)
 			var made: Array = _skirt_kit(woman, 0.965, 0.47 if gown else 0.56, 0.232 if gown else 0.205, 9 if gown else 14, 0.013 if gown else 0.0085)
 			add_kit(made[0], Avatar.SHIRT if gown else Avatar.PANTS, 0, true)
@@ -564,18 +586,18 @@ func body(who: String, outfit: String) -> void:
 
 
 ## A shirt: the torso with sleeves down to `to`. Worn over the trousers it has a hem of its own.
-func _top(c: Sculpt, woman: bool, to: float, grow: float, over: bool, slim: float, cuff := Avatar.TRIM) -> void:
+func _top(c: Sculpt, woman: bool, to: float, grow: float, over: bool, cuff := Avatar.TRIM) -> void:
 	_torso(c, woman)
 	if over:
 		c.bone = Avatar.HIPS
-		c.ball(Vector3(0, 0.9, -0.004), Vector3(0.29 if woman else 0.292, 0.24, 0.216), ANY, 0.06)
+		c.ball(Vector3(0, 0.9, -0.004), Vector3(0.336, 0.24, 0.232) if woman else Vector3(0.288, 0.24, 0.202), ANY, 0.06)
 	for side: float in [-1.0, 1.0]:
-		_limb(c, ARM, side, 0.0, to, grow, 0.004, slim)
+		_limb(c, _arm, side, 0.0, to, grow, 0.004)
 	if over:
 		c.clip = AABB(Vector3(-0.5, 0.868, -0.5), Vector3(1, 1, 1)) if to < 1.0 else AABB()
 	add(_open_below(c, 0.868) if over else c)
 	for side: float in [-1.0, 1.0]:
-		_cuff(ARM, side, to - 0.03, _thick(ARM_THICK, to) * slim + grow + 0.0055 + c.puff, 0.026 if to < 1.0 else 0.034, cuff)
+		_cuff(_arm, side, to - 0.03, _thick(_arm_thick, to) + grow + 0.0055 + c.puff, 0.026 if to < 1.0 else 0.034, cuff)
 	if over:
 		add_kit(_hem_band(c, 0.873), cuff, Avatar.HIPS)
 
@@ -590,9 +612,9 @@ func _open_below(c: Sculpt, y: float) -> Sculpt:
 func _hem_band(c: Sculpt, y: float) -> MeshKit:
 	var reach := func(a: float) -> float:
 		var way := Vector3(sin(a), 0, cos(a))
-		var r := 0.22
-		while r > 0.0 and c.field(Vector3(0, y + 0.006, 0) + way * r) > 0.0:
-			r -= 0.0015
+		var r := 0.05  # from the inside, or it would find the sleeves
+		while r < 0.22 and c.field(Vector3(0, y + 0.006, 0) + way * r) < 0.0:
+			r += 0.0015
 		return r
 	var list: Array = range(48).map(func(i: int) -> float: return reach.call(TAU * i / 48.0))
 	return _tube_kit(48, 6, func(u: float, v: float) -> Vector3:
@@ -626,7 +648,7 @@ func _bow(at: Vector3, big: float, tag: int, bone: int, turn := 0.0, tails := tr
 
 ## The front of overalls, with straps over the shoulders.
 func _bib(woman: bool) -> void:
-	var wide := 0.084 if woman else 0.094
+	var wide := 0.08 if woman else 0.104
 	for cut: Array in [
 			[AABB(Vector3(-wide, 0.93, 0.0), Vector3(wide * 2.0, 0.215, 0.3)), 0.012, Avatar.PANTS],
 			[AABB(Vector3(-wide, 1.125, 0.0), Vector3(wide * 2.0, 0.022, 0.3)), 0.0155, Avatar.SEAM],
@@ -756,8 +778,11 @@ func shoes(kind: String) -> void:
 
 func _skull(c: Sculpt, woman: bool) -> void:
 	c.ball(Vector3(0, 1.55, -0.004), Vector3(0.296, 0.3, 0.3), ANY, 0.05)
-	c.ball(Vector3(0, 1.468, 0.03), Vector3(0.2 if woman else 0.226, 0.2, 0.2), ANY, 0.06)
-	c.ball(Vector3(0, 1.388, 0.066), Vector3(0.078 if woman else 0.118, 0.056, 0.076), ANY, 0.06)
+	c.ball(Vector3(0, 1.468, 0.03), Vector3(0.2 if woman else 0.244, 0.2, 0.2), ANY, 0.06)
+	c.ball(Vector3(0, 1.388, 0.066), Vector3(0.074 if woman else 0.142, 0.054 if woman else 0.062, 0.076), ANY, 0.06)
+	if not woman:  # a square jaw
+		for side: float in [-1.0, 1.0]:
+			c.ball(Vector3(side * 0.078, 1.418, 0.024), Vector3(0.07, 0.07, 0.11), ANY, 0.05)
 	for side: float in [-1.0, 1.0]:
 		c.ball(Vector3(side * 0.062, 1.468, 0.072), Vector3(0.106, 0.092, 0.09), ANY, 0.06)
 
@@ -841,7 +866,7 @@ func face(who: String) -> void:
 			var crease: float = fill.call(absf(egg.call(q - Vector2(0.001, 0.006), Vector2(0.034, 0.0375 if woman else 0.034))) - 0.0009) * smoothstep(0.012, 0.022, q.y) * 0.5
 			# Brow.
 			var brow_y := 1.5705 + 0.0125 * (1.0 - pow((x - 0.07) / 0.036, 2.0)) if x > 0.07 else 1.5735 + 0.0095 * (1.0 - pow((x - 0.07) / 0.062, 2.0))
-			var brow_thick := (0.0042 if woman else 0.0066) * smoothstep(0.112, 0.06, x) * lerpf(0.7, 1.0, smoothstep(0.024, 0.046, x))
+			var brow_thick := (0.004 if woman else 0.0082) * smoothstep(0.112, 0.06, x) * lerpf(0.7, 1.0, smoothstep(0.024, 0.046, x))
 			var brow: float = fill.call(absf(at.y - brow_y) - brow_thick) * smoothstep(0.022, 0.03, x) * smoothstep(0.108, 0.1, x)
 			# Mouth: a gentle smile.
 			var half := 0.034 if woman else 0.037
@@ -886,22 +911,98 @@ func _scalp(a: float, up: float, off := 0.0) -> Vector3:
 func hair(style: String) -> void:
 	start_over()
 	var c := clay(0.0105, Avatar.HAIR, Avatar.HEAD)
-	c.ball(Vector3(0, 1.578, -0.026), Vector3(0.32, 0.306, 0.318), ANY, 0.02)
-	c.ball(Vector3(0, 1.515, -0.062), Vector3(0.286, 0.22, 0.216), ANY, 0.05)
+	if style in ["crew", "undercut", "topknot"]:  # cut close to the head
+		c.ball(Vector3(0, 1.576, -0.02), Vector3(0.31, 0.298, 0.306), ANY, 0.02)
+		c.ball(Vector3(0, 1.525, -0.056), Vector3(0.284, 0.19, 0.204), ANY, 0.05)
+	else:
+		c.ball(Vector3(0, 1.578, -0.026), Vector3(0.32, 0.306, 0.318), ANY, 0.02)
+		c.ball(Vector3(0, 1.515, -0.062), Vector3(0.286, 0.22, 0.216), ANY, 0.05)
 	var part := Vector3(0.045, 1.728, 0.035)  # where a side parting starts
 	match style:
 		"short":
 			for i in 9:  # a fringe brushed to one side
 				var t := i / 8.0
 				var a := lerpf(-1.05, 0.95, t)
-				_lock(c, [_scalp(0.6, 0.86, 0.004), _scalp(a * 0.7 + 0.2, 0.68, 0.022), _scalp(a - 0.05, 0.42, 0.024), _scalp(a - 0.26, 0.27 + 0.07 * (i % 2), 0.012)], 0.027, 0.6, 0.05, 0.004, 11)
+				_lock(c, [_scalp(0.6, 0.86, 0.004), _scalp(a * 0.7 + 0.2, 0.68, 0.022), _scalp(a - 0.05, 0.42, 0.024), _scalp(a - 0.26, 0.27 + 0.07 * (i % 2), 0.012)], 0.027, 0.6, 0.3, 0.004, 11)
 			for i in 11:  # short layers around the back
 				var a := lerpf(1.35, TAU - 1.35, i / 10.0)
 				_lock(c, [_scalp(a, 0.75, 0.0), _scalp(a, 0.35, 0.002), _scalp(a, -0.12 - 0.05 * (i % 2), -0.006), _scalp(a, -0.42, -0.024)], 0.026, 0.7, 0.2, 0.004)
 			for i in 7:
 				var a := TAU * i / 7.0
-				_lock(c, [_scalp(a, 0.98, 0.004), _scalp(a + 0.4, 0.8, 0.012), _scalp(a + 0.7, 0.5, 0.012)], 0.028, 0.6, 0.08, 0.004)
+				_lock(c, [_scalp(a, 0.98, 0.004), _scalp(a + 0.4, 0.8, 0.012), _scalp(a + 0.7, 0.5, 0.012)], 0.028, 0.6, 0.25, 0.004)
 			_sideburns(c, 0.05)
+		"crew":
+			seed(3)
+			for i in 90:  # short tufts, longer on top
+				var up := 1.0 - (i + 0.5) / 90.0 * 0.72
+				var a := i * 2.39996
+				var at := _scalp(a, asin(up) / (PI / 2.0), -0.004)
+				var out := (at - Vector3(0, 1.57, -0.018)).normalized()
+				c.limb(at, at + (out + Vector3(0, 0.3, 0.35)) * (0.008 + 0.016 * smoothstep(0.45, 0.8, up)), 0.02, 0.009 + randf() * 0.004, ANY, 0.004)
+			_sideburns(c, 0.035)
+		"parted":
+			for i in 9:  # combed over from a parting on the left
+				var z := 0.104 - i * 0.026
+				var y := 1.722 - 2.2 * z * z
+				var lift := 0.022 * smoothstep(5.0, 0.0, i)
+				_lock(c, [Vector3(0.072, y - 0.014, z), Vector3(0.018, y + 0.016 + lift, z + 0.022 * smoothstep(4.0, 0.0, i)), Vector3(-0.066, y - 0.004 + lift, z + 0.018 * smoothstep(4.0, 0.0, i)), Vector3(-0.136, y - 0.07, z * 0.8), Vector3(-0.158, y - 0.135, z * 0.7 - 0.012)], 0.03, 0.55, 0.35, 0.005, 12)
+				_lock(c, [Vector3(0.074, y - 0.016, z), Vector3(0.116, y - 0.034, z * 0.92), Vector3(0.146, y - 0.085, z * 0.8 - 0.004), Vector3(0.15, y - 0.13, z * 0.7 - 0.012)], 0.031, 0.8, 0.4, 0.008, 9)
+			_short_back(c)
+			_sideburns(c, 0.05)
+		"spiky":
+			seed(11)
+			for i in 58:
+				var up := 1.0 - (i + 0.5) / 58.0 * 0.86
+				var a := i * 2.39996
+				var at := _scalp(a, asin(up) / (PI / 2.0), -0.006)
+				var out := (at - Vector3(0, 1.55, -0.018)).normalized()
+				var long := lerpf(0.034, 0.082, smoothstep(0.3, 0.9, up)) * randf_range(0.85, 1.15)
+				_lock(c, [at, at + out * long * 0.55 + Vector3(0, 0.004, 0), at + (out + Vector3(0.12, 0.3, 0.22)) * long], 0.03, 0.95, 0.22, 0.005, 5)
+			_short_back(c)
+			_sideburns(c, 0.045)
+		"undercut":
+			for i in 10:  # long on top, thrown to one side; the rest is cropped
+				var z := 0.1 - i * 0.022
+				var y := 1.712 - 1.9 * z * z
+				_lock(c, [Vector3(0.088, y - 0.02, z), Vector3(0.05, y + 0.034, z + 0.024), Vector3(-0.034, y + 0.05, z + 0.03 - i * 0.004), Vector3(-0.122, y + 0.004, z + 0.012), Vector3(-0.163, y - 0.055 - 0.012 * (i % 2), z * 0.86 + 0.004)], 0.034, 0.6, 0.35, 0.006, 12)
+			_sideburns(c, 0.03)
+		"topknot":
+			var tie := Vector3(0, 1.728, -0.112)
+			for i in 15:  # everything on top combed back
+				var a := lerpf(-1.75, 1.75, i / 14.0)
+				_lock(c, [_scalp(a, 0.38 if absf(a) < 1.0 else 0.32, -0.004), _scalp(a, 0.6, 0.006), _scalp(a * 1.1, 0.82, 0.008).lerp(tie, 0.2), tie], 0.027, 0.5, 0.6, 0.005)
+			for i in 8:
+				var a := TAU * i / 8.0
+				var up := tie + Vector3(0, 0.03, -0.014)
+				_lock(c, [up + Vector3(sin(a) * 0.03, -0.024, cos(a) * 0.03), up + Vector3(sin(a + 0.5) * 0.046, 0.004, cos(a + 0.5) * 0.046), up + Vector3(sin(a + 1.1) * 0.028, 0.029, cos(a + 1.1) * 0.028), up + Vector3(0, 0.032, 0)], 0.019, 0.8, 0.5, 0.004)
+			_sideburns(c, 0.05)
+		"locks":
+			seed(5)
+			for ring: Array in [[13, 1.3, 0.52, 1.39], [15, 1.15, 0.75, 1.4], [9, 0.85, 0.93, 1.45]]:
+				for i: int in ring[0]:
+					var a := lerpf(ring[1], TAU - ring[1], float(i) / (ring[0] - 1))
+					var s := sin(a)
+					var z := cos(a)
+					var low: float = ring[3] + randf_range(-0.03, 0.03)
+					var out: float = 0.012 + 0.016 * ring[2]
+					var points := [_scalp(a, ring[2], 0.0), _scalp(a, ring[2] * 0.45, out), _scalp(a, -0.02, out)]
+					for k in 3:
+						points.append(Vector3(s * (0.166 + out * 0.6), lerpf(1.5, low, k / 2.0), z * 0.15 - 0.03))
+					_rope(c, points, 0.0165)
+			for i in 9:  # the ones in front fall to the sides
+				var side := -1.0 if i % 2 else 1.0
+				var x := 0.02 + 0.03 * (i / 2)
+				_rope(c, [Vector3(side * x * 0.5, 1.728 - 0.004 * i, 0.03), Vector3(side * (x + 0.02), 1.72 - x * 0.35, 0.102 - x * 0.3), Vector3(side * (0.118 + x * 0.2), 1.645, 0.09 - x * 0.35), Vector3(side * 0.158, 1.56, 0.052 - x * 0.35), Vector3(side * 0.165, 1.47 - 0.01 * i, 0.03 - x * 0.35)], 0.0165)
+		"pixie":
+			for i in 10:  # a long fringe to one side
+				var t := i / 9.0
+				var a := lerpf(0.85, -1.2, t)
+				_lock(c, [_scalp(0.9, 0.8, 0.004), _scalp(lerpf(0.75, -0.5, t), 0.72, 0.022), _scalp(a, 0.42, 0.022), _scalp(a - 0.22, 0.16 - 0.1 * t + 0.05 * (i % 2), 0.012)], 0.028, 0.6, 0.3, 0.005, 12)
+			for i in 13:
+				var a := lerpf(1.2, TAU - 1.2, i / 12.0)
+				_lock(c, [_scalp(a, 0.92, 0.002), _scalp(a, 0.5, 0.012), _scalp(a, 0.02, 0.008), _scalp(a, -0.36, -0.016), _scalp(a, -0.56 - 0.05 * (i % 2), -0.03)], 0.03, 0.6, 0.3, 0.005, 11)
+			for side: float in [-1.0, 1.0]:  # wisps in front of the ears
+				_lock(c, [Vector3(side * 0.142, 1.61, 0.056), Vector3(side * 0.152, 1.54, 0.052), Vector3(side * 0.144, 1.475, 0.062), Vector3(side * 0.13, 1.44, 0.07)], 0.018, 0.8, 0.25)
 		"swept":
 			for i in 8:  # combed up and back
 				var x := lerpf(-0.1, 0.1, i / 7.0)
@@ -931,6 +1032,34 @@ func hair(style: String) -> void:
 				var z := cos(a)
 				_lock(c, [_scalp(a, 0.95, 0.002), _scalp(a, 0.5, 0.012), _scalp(a, 0.0, 0.014), Vector3(s * 0.178, 1.46, z * 0.165 - 0.02), Vector3(s * 0.15, 1.385, z * 0.13 - 0.004)], 0.036, 0.6, 0.45, 0.008, 11)
 			_fringe(c)
+		"curls":
+			for ring in 2:
+				var many := 15 - ring * 4
+				for i in many:
+					var a := lerpf(1.0, TAU - 1.0, float(i) / (many - 1))
+					var s := sin(a)
+					var z := cos(a)
+					var low := 1.2 + 0.025 * (i % 2) + ring * 0.09
+					var last := Vector3.ZERO
+					for k in 34:  # each lock turns like a spring
+						var t := k / 33.0
+						var at := _curve([_scalp(a, 0.9, 0.0), _scalp(a, 0.45, 0.012), _scalp(a, 0.0, 0.016 + ring * 0.01), Vector3(s * 0.186, 1.4, z * 0.16 - 0.03), Vector3(s * 0.178, low, z * 0.125 - 0.05 + maxf(z, 0.0) * 0.1)], t)
+						var wide := 0.019 * smoothstep(0.12, 0.45, t)
+						at += Vector3(sin(t * 29.0 + i * 2.0) * wide, 0, cos(t * 29.0 + i * 2.0) * wide)
+						if k:
+							c.limb(last, at, 0.0235, 0.0235 * lerpf(1.0, 0.7, smoothstep(0.8, 1.0, t)), ANY, 0.006)
+						last = at
+			_side_part(c, part)
+		"halfup":
+			_falling(c)
+			var clasp := Vector3(0, 1.665, -0.182)
+			for i in 14:  # the top half is tied at the back
+				var a := lerpf(-2.0, 2.0, i / 13.0)
+				_lock(c, [_scalp(a, 0.42 if absf(a) < 1.0 else 0.2, 0.002), _scalp(a, 0.62, 0.016), _scalp(a * 1.15, 0.72, 0.018).lerp(clasp, 0.3), clasp], 0.028, 0.5, 0.6, 0.006)
+			for i in 5:
+				_lock(c, [clasp, clasp + Vector3((i - 2) * 0.018, -0.05, -0.022), clasp + Vector3((i - 2) * 0.03, -0.17, -0.012), clasp + Vector3((i - 2) * 0.026, -0.3 - 0.02 * (i % 2), 0.0)], 0.027, 0.6, 0.35, 0.007, 11)
+			for side: float in [-1.0, 1.0]:  # thin locks beside the face
+				_lock(c, [_scalp(side * 0.7, 0.5, 0.012), _scalp(side * 0.95, 0.25, 0.016), Vector3(side * 0.152, 1.52, 0.064), Vector3(side * 0.15, 1.43, 0.076), Vector3(side * 0.13, 1.36, 0.082)], 0.017, 0.7, 0.25, 0.006, 12)
 		"long", "wavy":
 			for i in 17:
 				var a := lerpf(0.98, TAU - 0.98, i / 16.0)
@@ -943,23 +1072,28 @@ func hair(style: String) -> void:
 					var y := lerpf(1.45, low, k / 4.0)
 					var ripple := sin(k * 2.2 + i) * wave
 					points.append(Vector3(s * (0.172 - 0.006 * k + ripple), y, z * (0.15 - 0.012 * k) - 0.022 - 0.012 * k + ripple + (0.05 * k / 4.0 if z > 0.2 else 0.0)))
-				_lock(c, points, 0.038, 0.55, 0.25, 0.008, 16)
+				_lock(c, points, 0.038, 0.55, 0.5, 0.008, 16)
 			if style == "long":
 				_middle_part(c)
 			else:
 				_side_part(c, part)
 		_:
 			# Combed back and tied.
-			if style == "bun":
+			if style in ["bun", "sidebraid"]:
 				_side_part(c, part)
 			elif style == "ponytail":
 				_fringe(c)
 			else:
 				_middle_part(c)
-			var knot: Vector3 = {"ponytail": Vector3(0, 1.655, -0.18), "bun": Vector3(0, 1.725, -0.1), "braids": Vector3(0, 1.44, -0.13)}[style]
+			var knot: Vector3 = {"ponytail": Vector3(0, 1.655, -0.18), "bun": Vector3(0, 1.725, -0.1), "braids": Vector3(0, 1.44, -0.13), "twinbuns": Vector3.ZERO, "sidebraid": Vector3(0.122, 1.43, -0.03)}[style]
 			for i in 13:
 				var a := lerpf(1.2, TAU - 1.2, i / 12.0)
-				if style == "braids":
+				if style == "twinbuns":
+					var side := signf(sin(a) + 0.01)
+					_lock(c, [_scalp(a, -0.36, -0.02), _scalp(a, 0.0, 0.004), _scalp(a, 0.4, 0.006), Vector3(side * 0.108, 1.7, -0.035)], 0.028, 0.5, 0.6)
+				elif style == "sidebraid":
+					_lock(c, [_scalp(a, 0.8, 0.0), _scalp(a, 0.35, 0.008), _scalp(a, -0.05, 0.006), _scalp(a, -0.4, -0.01).lerp(knot, 0.35), knot], 0.03, 0.6, 0.6)
+				elif style == "braids":
 					var side := signf(sin(a))
 					_lock(c, [_scalp(a, 0.8, 0.0), _scalp(a, 0.35, 0.006), _scalp(a, -0.05, 0.004), Vector3(side * 0.135, 1.435, -0.035)], 0.03, 0.6, 0.5)
 				else:
@@ -975,6 +1109,22 @@ func hair(style: String) -> void:
 						var a := TAU * i / 9.0
 						var up := knot + Vector3(0, 0.045, -0.012)
 						_lock(c, [up + Vector3(sin(a) * 0.045, -0.034, cos(a) * 0.045), up + Vector3(sin(a + 0.5) * 0.066, 0.004, cos(a + 0.5) * 0.066), up + Vector3(sin(a + 1.1) * 0.042, 0.04, cos(a + 1.1) * 0.042), up + Vector3(0, 0.046, 0)], 0.026, 0.8, 0.5, 0.005)
+				"twinbuns":
+					for side: float in [-1.0, 1.0]:
+						var up := Vector3(side * 0.118, 1.742, -0.036)
+						var way := Basis(Vector3.BACK, -side * 0.62)
+						c.ball(up, Vector3.ONE * 0.08, ANY, 0.006)
+						for i in 9:
+							var a := TAU * i / 9.0
+							_lock(c, [up + way * Vector3(sin(a) * 0.04, -0.03, cos(a) * 0.04), up + way * Vector3(sin(a + 0.5) * 0.057, 0.004, cos(a + 0.5) * 0.057), up + way * Vector3(sin(a + 1.1) * 0.036, 0.036, cos(a + 1.1) * 0.036), up + way * Vector3(0, 0.041, 0)], 0.022, 0.8, 0.5, 0.005)
+				"sidebraid":
+					for i in 17:
+						var t := i / 16.0
+						var at := _curve([knot, Vector3(0.14, 1.36, 0.03), Vector3(0.135, 1.26, 0.095), Vector3(0.122, 1.1, 0.125)], t)
+						for way: float in [-1.0, 1.0]:
+							c.ball(at + Vector3(way * 0.017, -0.012 if way > 0.0 else 0.0, 0), Vector3(0.05, 0.05, 0.056) * (1.0 - 0.25 * t), ANY, 0.003, Vector3(0, 0, way * 0.6))
+					for i in 3:
+						_lock(c, [Vector3(0.121, 1.09, 0.125), Vector3(0.121 + (i - 1) * 0.018, 1.05, 0.128), Vector3(0.12 + (i - 1) * 0.012, 1.0, 0.13)], 0.017, 0.7, 0.25, 0.004, 5)
 				"braids":
 					for side: float in [-1.0, 1.0]:
 						for i in 9:
@@ -987,6 +1137,16 @@ func hair(style: String) -> void:
 							_lock(c, [Vector3(side * 0.103, 1.11, 0.068), Vector3(side * 0.103 + (i - 1) * 0.014, 1.08, 0.07), Vector3(side * 0.102 + (i - 1) * 0.01, 1.04, 0.072)], 0.014, 0.7, 0.2, 0.004, 5)
 	add(c)
 	match style:
+		"topknot":
+			add_kit(band(Vector3(0, 1.736, -0.115), Vector3(0, 1, -0.3), Vector2(0.031, 0.031), 0.007, 0.014), Avatar.ACCENT, Avatar.HEAD)
+		"halfup":
+			_bow(Vector3(0, 1.672, -0.232), 1.5, Avatar.ACCENT, Avatar.HEAD, PI)
+		"twinbuns":
+			for side: float in [-1.0, 1.0]:
+				add_kit(band(Vector3(side * 0.103, 1.719, -0.036), Vector3(side * 0.72, 1, 0), Vector2(0.044, 0.044), 0.008, 0.016), Avatar.ACCENT, Avatar.HEAD)
+		"sidebraid":
+			add_kit(band(Vector3(0.121, 1.092, 0.125), Vector3.UP, Vector2(0.016, 0.016), 0.008, 0.02, 14), Avatar.ACCENT, Avatar.HEAD)
+			_bow(Vector3(0.121, 1.092, 0.15), 0.7, Avatar.ACCENT, Avatar.HEAD, 0.0, false)
 		"ponytail":
 			add_kit(band(Vector3(0, 1.662, -0.196), Vector3(0, 0.25, -1), Vector2(0.032, 0.032), 0.01, 0.022), Avatar.ACCENT, Avatar.HEAD)
 		"bun":
@@ -999,6 +1159,31 @@ func hair(style: String) -> void:
 	for i in _verts.size():
 		_verts[i] = _under_hat(_verts[i])
 	save("hair_%s_hat" % style, 5500)
+
+
+## Short layers around the back and the sides.
+func _short_back(c: Sculpt) -> void:
+	for i in 11:
+		var a := lerpf(1.3, TAU - 1.3, i / 10.0)
+		_lock(c, [_scalp(a, 0.6, -0.002), _scalp(a, 0.25, 0.001), _scalp(a, -0.15, -0.004), _scalp(a, -0.42, -0.022)], 0.026, 0.7, 0.4, 0.005)
+
+
+## Straight hair down the back, below what is tied up.
+func _falling(c: Sculpt) -> void:
+	for i in 15:
+		var a := lerpf(1.35, TAU - 1.35, i / 14.0)
+		var s := sin(a)
+		var z := cos(a)
+		_lock(c, [_scalp(a, 0.6, 0.0), _scalp(a, 0.1, 0.01), Vector3(s * 0.172, 1.45, z * 0.15 - 0.024), Vector3(s * 0.165, 1.32, z * 0.13 - 0.04), Vector3(s * 0.15, 1.16 + 0.02 * (i % 2), z * 0.105 - 0.055)], 0.037, 0.55, 0.5, 0.008, 14)
+
+
+## A rope of twisted hair.
+func _rope(c: Sculpt, points: Array, thick: float) -> void:
+	var last: Vector3 = points[0]
+	for i in range(1, 21):
+		var at := _curve(points, i / 20.0)
+		c.limb(last, at, thick, thick * (0.8 if i % 2 else 1.05), ANY, 0.0025)
+		last = at
 
 
 func _sideburns(c: Sculpt, long: float) -> void:
@@ -1017,6 +1202,7 @@ func _fringe(c: Sculpt) -> void:
 
 func _middle_part(c: Sculpt) -> void:
 	for side: float in [-1.0, 1.0]:
+		_lock(c, [Vector3(side * 0.004, 1.708, 0.098), Vector3(side * 0.042, 1.688, 0.124), Vector3(side * 0.094, 1.638, 0.114), Vector3(side * 0.136, 1.57, 0.074), Vector3(side * 0.148, 1.49, 0.046)], 0.026, 0.6, 0.3, 0.007, 11)
 		for i in 5:
 			var back := i * 0.03
 			_lock(c, [Vector3(side * 0.006, 1.728 - 0.05 * back, 0.068 - back), Vector3(side * 0.066, 1.708, 0.103 - back * 1.05), Vector3(side * 0.124, 1.63, 0.082 - back * 1.05), Vector3(side * 0.152, 1.545, 0.042 - back), Vector3(side * 0.152, 1.47, 0.02 - back)], 0.028, 0.6, 0.3, 0.007, 11)

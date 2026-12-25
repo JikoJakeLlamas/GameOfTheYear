@@ -6,6 +6,9 @@ const HEEL := Vector3(0.95, 0, -0.35)
 
 var _critters := {}  # animal id -> Critter
 var _pets := {}  # pet id -> Critter: dogs and cats
+var _away := false  # off the own farm, where pets need a license
+var _licensed := false
+var _llama_follows := true
 var ridden := -1:  # the horse under the player is not in its pen
 	set(id):
 		ridden = id
@@ -54,6 +57,7 @@ func set_animals(animals: Array) -> void:
 					critter.pool = Scenery.POOL
 				critter.position = Vector3(randf_range(critter.pen.position.x, critter.pen.end.x), 0, randf_range(critter.pen.position.y, critter.pen.end.y))
 			else:
+				critter.pen = Rect2(3, 5.4, 14, 1.0)  # when it does not follow
 				critter.follow = _avatar
 				critter.can_stand = _place.can_stand
 				critter.position = _avatar.position + Vector3(-1.5, 0, 0.3)
@@ -110,9 +114,28 @@ func pet(id: int) -> Critter:
 	return _pets.get(id)
 
 
-## Pets come along with the player. Penned animals stay home.
-func move_to(place: Place) -> void:
+## Whether the llama walks with the player, and whether pets may leave the farm.
+func set_rules(rules: Dictionary) -> void:
+	_licensed = rules["licensed"]
+	_llama_follows = rules["llamaFollows"]
+	for critter: Critter in _critters.values():
+		var with: Node3D = _avatar if _llama_follows else null
+		if not Scenery.PENS.has(critter.kind) and critter.follow != with:
+			critter.follow = with
+			_settle(critter)
+	for one: Critter in _critters.values() + _pets.values():
+		_show(one)
+
+
+## Someone who would come along, but has to wait at home.
+func is_waiting() -> bool:
+	return _away and not _licensed and (_critters.values() + _pets.values()).any(func(c: Critter) -> bool: return c.follow != null)
+
+
+## Pets come along with the player. Penned animals stay home. away: this is not the player's own farm or house.
+func move_to(place: Place, away := false) -> void:
 	_place = place
+	_away = away
 	for critter: Critter in _critters.values():
 		if critter.follow:
 			critter.can_stand = place.can_stand
@@ -126,6 +149,7 @@ func move_to(place: Place) -> void:
 
 func _show(critter: Critter) -> void:
 	var here := (critter.follow != null and (not _place is HouseRoom or not critter.coat.is_empty())) or _place == _farm  # hooves stay off the floor
+	here = here and (_licensed or not _away)
 	here = here and int(critter.info.get("id", -2)) != ridden
 	critter.visible = here
 	critter.process_mode = PROCESS_MODE_INHERIT if here else PROCESS_MODE_DISABLED

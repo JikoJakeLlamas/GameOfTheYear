@@ -16,7 +16,7 @@ var _scenery := BarangayScenery.new()
 
 
 func build(catalog: Dictionary) -> void:
-	title = "Barangay farm"
+	title = "Community farm"
 	exit = Rect2i(0, 15, 1, 3)
 	arrival = Vector2i(2, 16)
 	_goals = catalog["barangay"]["goals"]

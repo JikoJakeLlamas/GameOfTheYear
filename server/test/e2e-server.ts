@@ -1,7 +1,7 @@
 // Throwaway in-memory servers for the client end-to-end test, one per scenario so their clocks are independent.
 // POST /test/skip?ms=N moves a server's clock forward.
 // GET /test/suspend suspends everyone. GET /test/code answers with the last emailed code. /test/fb plays the part of Facebook.
-// GET /test/rich gives everyone 500 coins, /test/coins?to=30 that many, /test/give?item=corn&qty=5 those, /test/pantry 10 of everything recipes need, /test/tired 20 energy. /test/graduate finishes everyone's first quests. /test/sick makes everyone's bought animals ill, /test/bugs puts a snail on every growing crop, /test/fur?kind=cow&fur=brown+black colors everyone's first animal of a kind, /test/show fills the Animal Show and its stage, /test/album fills everyone's fish page and counts 150 caught fish. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
+// GET /test/rich gives everyone 500 coins, /test/coins?to=30 that many, /test/give?item=corn&qty=5 those, /test/pantry 10 of everything recipes need, /test/tired 20 energy. /test/graduate finishes everyone's first quests, /test/license gives everyone the pet travel license and two paid puppies and kittens. /test/sick makes everyone's bought animals ill, /test/bugs puts a snail on every growing crop, /test/fur?kind=cow&fur=brown+black colors everyone's first animal of a kind, /test/show fills the Animal Show and its stage, /test/album fills everyone's fish page and counts 150 caught fish. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
 // GET /test/visitor?at=barangay brings them to the barangay farm instead, and /test/harvested?total=499 sets what was brought in this week.
 // No festival is held until /test/festival?id= starts one.
 // The weather stays sunny until /test/weather?kind= changes it.
@@ -112,6 +112,10 @@ for (const port of ports) {
       const put = game.db.prepare('INSERT OR REPLACE INTO quest_progress SELECT id, 0, ?, ?, 1 FROM players');
       for (const q of guide.slice(0, guide.findIndex((q) => q.id === url.searchParams.get('from')))) put.run(q.id, q.qty);
       game.db.exec('UPDATE players SET rev = rev + 1');
+      return res.end('{}');
+    }
+    if (url.pathname === '/test/license') {
+      for (const p of game.db.prepare('SELECT id FROM players').all()) for (const what of ['license', 'dog', 'dog', 'cat', 'cat'] as const) game.pets.setPaid(Number(p.id), what, true);
       return res.end('{}');
     }
     if (url.pathname === '/test/graduate') {

@@ -1020,7 +1020,7 @@ func _details() -> void:
 	_sign(kit, Vector3(1.6, 1.75, 7.35), "Forest")
 	for x: float in [50.2, 53.0]:
 		kit.box(Vector3(x, 0.85, 7.25), Vector3(0.14, 1.7, 0.14), DARK_WOOD)
-	_sign(kit, Vector3(51.6, 1.75, 7.35), "Barangay farm")
+	_sign(kit, Vector3(51.6, 1.75, 7.35), "Community farm")
 	add_child(kit.node())
 
 

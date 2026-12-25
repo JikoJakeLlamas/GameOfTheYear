@@ -30,6 +30,10 @@ func _initialize() -> void:
 	var crafts: GDScript = load(OS.get_cmdline_user_args()[0] + "/tools/art/icon_models.gd")
 	var trees: GDScript = load("res://scripts/tree_models.gd")
 	var furniture: GDScript = load("res://scripts/furniture_models.gd")
+	var stairs: GDScript = load("res://scripts/stair_models.gd")
+	var flights: Array[String] = []
+	for design: String in stairs.DESIGNS:
+		flights.append("stairs_" + design)
 	var vehicles: GDScript = load("res://scripts/vehicle_models.gd")
 	var paints: Array = JSON.parse_string(FileAccess.get_file_as_string("%s/server/src/catalog.json" % OS.get_cmdline_user_args()[0]))["vehicles"]["colors"]
 	var painted: Array[String] = []
@@ -41,7 +45,7 @@ func _initialize() -> void:
 		orchard.append_array([kind + "_tree", kind + "_sapling"])
 	var args := OS.get_cmdline_user_args()
 	var only := args[1].split(",") if args.size() > 1 else PackedStringArray()
-	for kind: String in models.PARTS + crafts.PARTS + furniture.KINDS + painted + orchard + ["remove"] + PORTRAITS.keys():
+	for kind: String in models.PARTS + crafts.PARTS + furniture.KINDS + flights + painted + orchard + ["remove"] + PORTRAITS.keys():
 		if kind == "rail" or not (only.is_empty() or kind in only):
 			continue
 		if PORTRAITS.has(kind):
@@ -60,6 +64,12 @@ func _initialize() -> void:
 				bar.rotation = Vector3(-0.6, 0, turn)
 				bar.position.y = 0.45
 				holder.add_child(bar)
+		elif kind in flights:
+			var steps := MeshInstance3D.new()
+			steps.mesh = stairs.mesh(kind.trim_prefix("stairs_"))
+			steps.rotation.y = 0.75
+			holder.add_child(steps)
+			bounds = steps.mesh.get_aabb().grow(0.25)
 		elif kind in furniture.KINDS:
 			var piece := MeshInstance3D.new()
 			piece.mesh = furniture.mesh(kind)
@@ -87,12 +97,12 @@ func _initialize() -> void:
 			bounds = AABB(Vector3(-0.42, 0, -0.42), Vector3(0.84, 0.95, 0.84))  # the water may leave the picture
 		lens.size = bounds.size.length() * 0.86
 		lens.position = bounds.get_center() + lens.basis.z * 5.0
-		view.size = Vector2i(384, 384) if kind in crafts.FULL + furniture.KINDS + painted else Vector2i(128, 128)
+		view.size = Vector2i(384, 384) if kind in crafts.FULL + furniture.KINDS + flights + painted else Vector2i(128, 128)
 		for i in 3:
 			await process_frame
 		await RenderingServer.frame_post_draw
 		var picture := view.get_texture().get_image()
-		if kind in crafts.FULL + furniture.KINDS + painted:
+		if kind in crafts.FULL + furniture.KINDS + flights + painted:
 			picture = _fill(picture)
 		picture.save_png("%s/client/art/%s.png" % [OS.get_cmdline_user_args()[0], kind])
 		view.size = Vector2i(128, 128)

@@ -38,6 +38,7 @@ var _more := 0  # rows added to the field
 
 
 func build(house: Rect2i, market: Rect2i, rows := FIRST_ROWS, for_sale := false) -> void:
+	painted = true
 	_random.seed = 11
 	_more = rows - FIRST_ROWS
 	_farm_ground(house)
@@ -119,16 +120,16 @@ func _farm_ground(house: Rect2i) -> void:
 	var paths: Array[PackedVector2Array] = [
 		[Vector2(10, 34 + _more), Vector2(10, 21.6 + _more)], [Vector2(-1.6, 21.4 + _more), Vector2(21.6, 21.4 + _more)],
 		[Vector2(-1.4, 21.4 + _more), Vector2(-1.4, 5.8)], [Vector2(21.6, 21.4 + _more), Vector2(21.6, 5.0)],
-		[Vector2(-1.4, 5.8), Vector2(21.6, 5.4)], [door, door + Vector2(0, 1)],
+		[Vector2(-1.4, 5.8), Vector2(21.6, 5.4)],
 		[Vector2(21.6, 5.0), Vector2(26, 4.8)], [Vector2(-40, 30 + _more), Vector2(92, 30 + _more)],
 		[Vector2(26, 4.8), Vector2(31, 6.3)], [Vector2(31, 6.3), Vector2(39.6, 6.3)], [Vector2(39.6, 0.2), Vector2(39.6, 16.6)],
 		[Vector2(39.6, 12.5), Vector2(50.6, 12.5)], [Vector2(50.6, 0.2), Vector2(50.6, 16.6)],
 	]
-	_ground(Rect2(-40, -32, 132, 72 + _more), 0.5, paths)
+	# Flat stones from the door, along the yard in front of the house, and around the plaza at the gate.
+	var paved: Array[PackedVector2Array] = [[door - Vector2(0.9, 0.2), door + Vector2(-0.9, 0.9)], [door + Vector2(0.9, -0.2), door + Vector2(0.9, 0.9)],
+		[Vector2(8.6, 22 + _more), Vector2(11.4, 22 + _more)], [Vector2(10, 23.0 + _more), Vector2(10, 27 + _more)]]
+	_ground(Rect2(-40, -32, 132, 72 + _more), 0.5, paths, paved)
 	var kit := MeshKit.new()
-	# Stepping stones from the door.
-	for i in 6:
-		kit.ball(Vector3(door.x + (0.22 if i % 2 else -0.22), 0.0, door.y + 0.15 + i * 0.3), Vector3(0.5, 0.08, 0.36), STONE, 8)
 	# A round plaza where the paths meet, with flowers around it.
 	var c := Vector3(10, 0.0, 22.0 + _more)
 	kit.tube(c, 1.9, 1.9, 0.05, STONE.lightened(0.1), Vector3.ZERO, 32)
@@ -151,7 +152,12 @@ func paint_house(look: Dictionary) -> void:
 	_house_node = house_model(Color(look["roof"]), Color(look["walls"]), tier, look["doneAt"] != null)
 	_house_node.position = _middle(_house_at)
 	add_child(_house_node)
-	_house_node.add_child(_smoke(Vector3(-1.6, 4.5 + STOREYS[tier - 1], -0.75)))
+	_house_node.add_child(_smoke(grown(Vector3(-1.6, 4.5 + STOREYS[tier - 1], -0.75))))
+
+
+## The house was drawn small. This is where each point of it goes, so that a door is taller than a person.
+static func grown(at: Vector3) -> Vector3:
+	return Vector3(at.x * 1.08, minf(at.y, 2.1) * 1.42 + maxf(at.y - 2.1, 0.0) * 1.2, at.z)
 
 
 ## tier: 1 is the starter house, 4 the grand one. building: with the scaffold of the builders.
@@ -216,6 +222,14 @@ static func house_model(roof: Color, walls: Color, tier := 1, building := false)
 		kit.box(up + Vector3(-1.6, 2.35 + i * 0.2, -0.75), Vector3(0.62, 0.19, 0.62), Color("#a8604a").darkened(0.1 * (i % 2)))
 	kit.box(up + Vector3(-1.6, 4.2, -0.75), Vector3(0.8, 0.14, 0.8), STONE.lightened(0.1))
 	kit.tube(up + Vector3(-1.6, 4.36, -0.75), 0.17, 0.15, 0.24, Color("#8a4a38"))
+	if tier > 1:
+		_upstairs(kit, tier, roof, walls, shutter)
+	if tower:
+		_tower(kit, Vector3(1.72, 0, 1.12), roof, walls, shutter)
+	if building:
+		_scaffold(kit, 2.1 + up.y)
+	for i in kit._verts.size():
+		kit._verts[i] = grown(kit._verts[i])
 	# Moss where the wall meets the ground.
 	for i in 26:
 		var x := fposmod(i * 0.618, 1.0) * 4.7 - 2.35
@@ -227,12 +241,6 @@ static func house_model(roof: Color, walls: Color, tier := 1, building := false)
 			kit.ball(at, Vector3(0.34, 0.32, 0.32), Color("#4d8f35", MeshKit.LEAFY), 7)
 			kit.leaves(at, Vector3(0.32, 0.3, 0.3), 7, 0.14, Color("#62a843"), 0.1)
 			kit.ball(at + Vector3(0, 0.18, 0.06), Vector3.ONE * 0.13, PETALS[i % 4], 6)
-	if tier > 1:
-		_upstairs(kit, tier, roof, walls, shutter)
-	if tower:
-		_tower(kit, Vector3(1.72, 0, 1.12), roof, walls, shutter)
-	if building:
-		_scaffold(kit, 2.1 + up.y)
 	return kit.node()
 
 
@@ -975,6 +983,27 @@ func _fence() -> void:
 	add_child(kit.node())
 
 
+## Tall grass and wild flowers where nobody walks: along the paths, the fence and the walls.
+func _wild_edges() -> void:
+	var spots: Array = [[], [], [], []]
+	var south := FIRST_ROWS + _more
+	var lines := [
+		[Vector2(-0.35, 7.4), Vector2(-0.35, south + 0.2)], [Vector2(20.45, 7.4), Vector2(20.45, south + 0.2)], [Vector2(-8.4, 24.6 + _more), Vector2(7.6, 24.6 + _more)],
+		[Vector2(12.4, 24.6 + _more), Vector2(38, 24.6 + _more)], [Vector2(-8.4, -5.4), Vector2(38, -5.4)], [Vector2(0, 4.3), Vector2(1.7, 4.3)], [Vector2(7.6, 4.3), Vector2(12.6, 4.3)],
+		[Vector2(17.4, 4.3), Vector2(20.5, 4.2)], [Vector2(-3, 22.9 + _more), Vector2(6, 22.9 + _more)], [Vector2(13.8, 22.9 + _more), Vector2(23, 22.9 + _more)],
+		[Vector2(2.2, 0.7), Vector2(6.8, 0.7)], [Vector2(-30, 27.6 + _more), Vector2(6, 27.8 + _more)], [Vector2(14, 27.8 + _more), Vector2(50, 27.6 + _more)],
+	]
+	for line: Array in lines:
+		var long: float = line[0].distance_to(line[1])
+		for i in int(long * 1.5):
+			var at: Vector2 = line[0].lerp(line[1], _random.randf()) + Vector2(_random.randf_range(-0.3, 0.3), _random.randf_range(-0.35, 0.35))
+			spots[0 if i % 5 < 3 else 1 + _random.randi() % 3].append(Vector3(at.x, 0, at.y))
+	for i in 4:
+		var places: Array[Vector3] = []
+		places.assign(spots[i])
+		_scatter(_wild([Color.TRANSPARENT, Color("#f7f1f4"), Color("#f3c84a"), Color("#b58ae0")][i]), places, 0.75, 1.3, null, false)
+
+
 ## The barn and all fences, as good as the owner made them.
 func show_ranch(ranch: Dictionary) -> void:
 	for old: Node3D in _ranch:
@@ -1370,14 +1399,14 @@ func _plants(house: Rect2i) -> void:
 	for tile: Vector2i in planted[0]:
 		greens.append(Vector3(tile.x + 0.5, 0, tile.y + 0.5))
 	# Woods outside the fence, leaving the road clear.
-	for i in 1380 + _more * 24:
+	for i in 1100 + _more * 20:
 		var at := Vector2(_random.randf_range(-22, 75), _random.randf_range(-20, 38 + _more))
 		if yard.grow(1.6).has_point(at) or (at.x > -19.0 and at.x < -10.5 and at.y < 22.0) or absf(at.y - 30.0 - _more) < 2.4 or (absf(at.x - 10.0) < 3.0 and at.y > 20.0):
 			continue
 		var spot := Vector3(at.x, 0, at.y)
 		var free := true
 		for other: Vector3 in greens + pines:
-			if other.distance_squared_to(spot) < 5.0:
+			if other.distance_squared_to(spot) < 8.5:
 				free = false
 				break
 		if free:
@@ -1393,9 +1422,16 @@ func _plants(house: Rect2i) -> void:
 	var blossoms: Array[Vector3] = []
 	for tile: Vector2i in planted[1]:
 		blossoms.append(Vector3(tile.x + 0.5, 0, tile.y + 0.5))
-	_scatter(_tree(Color("#4f9a34")), greens, 0.9, 1.35, MeshKit.windy(0.26, 0.5), true, _tree(Color("#4f9a34"), true), planted[0].size())
-	_scatter(_tree(Color("#f27fb8"), true), blossoms, 1.0, 1.2, MeshKit.windy(0.3, 0.5))
-	_scatter(_pine(), pines, 0.9, 1.4, MeshKit.windy(0.13, 0.5))
+	# Trees in front of something the player needs to see are younger.
+	var inside: int = planted[0].size()
+	var far := greens.slice(inside)
+	var is_young := func(at: Vector3) -> bool: return at.z > 7.0
+	var close := greens.slice(0, inside)
+	_scatter(_tree(Color("#4f9a34")), far, 1.45, 2.0, null)
+	for young: bool in [false, true]:
+		_scatter(_tree(Color("#4f9a34"), true), close.filter(func(at: Vector3) -> bool: return is_young.call(at) == young), 0.95 if young else 1.5, 1.15 if young else 1.8, null)
+		_scatter(_tree(Color("#f27fb8"), true), blossoms.filter(func(at: Vector3) -> bool: return is_young.call(at) == young), 1.0 if young else 1.45, 1.15 if young else 1.7, null)
+	_scatter(_pine(), pines, 1.35, 1.9, MeshKit.windy(0.13, 0.5))
 	_scatter(_bush(), bushes, 0.85, 1.2, MeshKit.windy(0.24, 0.05))
 	# Every other spot gets a whole bush in bloom, and so do the corners of the paths.
 	var bloom: Array = [[], [], []]
@@ -1432,8 +1468,11 @@ func _plants(house: Rect2i) -> void:
 		if on_path or covered.any(func(rect: Rect2i) -> bool: return rect.has_point(tile)):
 			continue
 		var in_field := Rect2(0, 0, 20, FIRST_ROWS + _more).has_point(Vector2(spot.x, spot.z))
+		if i % 18 == 2 and i % 4:
+			continue  # few mushrooms
 		low[3 if in_field and i % 18 in [1, 2] else mini(3, i % 18)].append(spot)
 	_low_plants(low)
+	_wild_edges()
 	var places: Array[Vector3] = [Vector3(1, 0, 6), Vector3(7, 0, 6), Vector3(-5, 0, 11), Vector3(-5, 0, 14), Vector3(-7, 0, 19), Vector3(11, 0, 0), Vector3(20, 0, 2), Vector3(28, 0, 16), Vector3(35, 0, 9), Vector3(42, 0, 10), Vector3(44, 0, 21), Vector3(50, 0, 9), Vector3(54, 0, 7)]
 	for z in range(23, 25 + _more, 5):
 		places.append_array([Vector3(5, 0, z), Vector3(18, 0, z), Vector3(-5, 0, z), Vector3(28, 0, z)])

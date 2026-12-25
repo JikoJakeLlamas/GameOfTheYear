@@ -4,7 +4,7 @@ extends Landscape
 
 ## Something big to look at, north of the fountain.
 const CENTER := Rect2i(26, 19, 2, 2)
-const BANNERS := {"christmas": "Merry Christmas!", "hearts": "Happy Hearts Day!", "fiesta": "Happy Fiesta!", "halloween": "Happy Halloween!"}
+const BANNERS := {"christmas": "Merry Christmas!", "hearts": "Happy Valentine's Day!", "fiesta": "Happy Festival!", "halloween": "Happy Halloween!"}
 ## The poles stand in flower beds, out of everyone's way.
 const POLES: Array[Vector2] = [Vector2(19.45, 19.4), Vector2(34.55, 19.4), Vector2(19.45, 28.6), Vector2(34.55, 28.6)]
 

@@ -5,10 +5,14 @@ extends RefCounted
 const BARK := Color("#7a5230", MeshKit.BARK)
 
 
+static var _plant: Foliage  # the leaves of the tree being made
+
+
 static func stages(kind: String) -> Array[ArrayMesh]:
 	var meshes: Array[ArrayMesh] = []
 	for stage in 4:
 		var kit := MeshKit.new()
+		_plant = Foliage.new(stage + 2)
 		for i in 7:
 			var angle := TAU * i / 7.0
 			kit.ball(Vector3(cos(angle) * 0.36, 0.03, sin(angle) * 0.36), Vector3(0.24, 0.12, 0.2), Color("#9b8f80").darkened(0.08 * (i % 2)), 6)
@@ -20,7 +24,7 @@ static func stages(kind: String) -> Array[ArrayMesh]:
 			_sapling(kit)
 		else:
 			_tree(kit, kind, 0.6 if stage == 1 else 1.0, stage == 3)
-		meshes.append(kit.build())
+		meshes.append(kit.build() if _plant._verts.is_empty() else _plant.build(kit, 0.05, 0.6))
 	return meshes
 
 
@@ -70,7 +74,11 @@ static func _tree(kit: MeshKit, kind: String, big: float, fruit: bool) -> void:
 
 
 static func _crown(kit: MeshKit, middle: Vector3, wide: float, tall: float, leaf: Color) -> void:
-	kit.crown(middle, Vector3(wide, tall, wide) * 1.08, leaf, 6, 8, true)
+	kit.ball(middle, Vector3(wide, tall, wide) * 0.8, leaf.darkened(0.6), 7)
+	_plant.crown(middle, Vector3(wide, tall, wide) * 1.05, 30, wide * 0.42, Foliage.BROAD, leaf)
+	for i in 4:
+		var angle := TAU * i / 4.0 + 0.5
+		_plant.crown(middle + Vector3(cos(angle) * wide * 0.27, tall * 0.08 * (i % 2), sin(angle) * wide * 0.27), Vector3(wide, tall, wide) * 0.62, 8, wide * 0.34, Foliage.BROAD, leaf.lightened(0.05 * (i % 2)), -0.2)
 
 
 ## Fruit on the outside of the crown, on the side of the camera: in front and above.

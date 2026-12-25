@@ -13,8 +13,8 @@ const FOLK := {
 const LOOKS := {
 	"Nena": {"body": "woman", "skin": "#d9a37a", "hair": "#8d8d96", "style": "bun", "outfit": "dress", "print": "flowers", "shirt": "#7a5bb0", "shoes": "flats", "shoe_color": "#2e2a2a", "extra": "glasses", "accent": "#f3ead8"},
 	"Berto": {"skin": "#b57a50", "hair": "#2b1d17", "shirt": "#3f8fd2", "print": "stripes", "hat": "straw", "extra": "mustache", "pants": "#7a5a3c"},
-	"Luz": {"body": "woman", "skin": "#f3cfae", "hair": "#6b3f22", "style": "wavy", "outfit": "skirt", "shirt": "#f3ead8", "pants": "#e58a3c", "shoes": "flats", "shoe_color": "#c4402c", "hat": "flower", "lips": "#c8324a", "lashes": "long", "accent": "#d9577f"},
-	"Isko": {"skin": "#7c4d32", "hair": "#2b1d17", "style": "curly", "outfit": "jeans", "print": "checks", "shirt": "#4aa564", "extra": "beard"},
+	"Luz": {"body": "woman", "skin": "#f3cfae", "hair": "#6b3f22", "style": "halfup", "outfit": "skirt", "shirt": "#f3ead8", "pants": "#e58a3c", "shoes": "flats", "shoe_color": "#c4402c", "hat": "flower", "lips": "#c8324a", "lashes": "long", "accent": "#d9577f"},
+	"Isko": {"skin": "#7c4d32", "hair": "#2b1d17", "style": "locks", "outfit": "jeans", "print": "checks", "shirt": "#4aa564", "extra": "beard"},
 	"Mila": {"body": "woman", "skin": "#b57a50", "hair": "#2b1d17", "style": "braids", "shirt": "#d9577f", "print": "dots", "shoes": "sneakers", "shoe_color": "#e88ab0", "accent": "#f0c14b"},
 	"Dado": {"skin": "#d9a37a", "hair": "#6b3f22", "style": "swept", "outfit": "hoodie", "shirt": "#f0b63a", "shoes": "sneakers", "shoe_color": "#2e2a2a", "hat": "cap", "accent": "#2f62ad", "freckles": "yes"},
 }
@@ -30,15 +30,15 @@ const SKY_TALK := {
 	"night": "Good evening! The lamps are so pretty.",
 }
 const VET_LOOK := {"body": "woman", "skin": "#b57a50", "hair": "#2b1d17", "style": "ponytail", "outfit": "hoodie", "shirt": "#f3ead8", "pants": "#3c5488", "shoes": "sneakers", "shoe_color": "#f3ead8", "extra": "glasses", "accent": "#2f8f5b", "lips": "#e0795a"}
-const POSTMAN_LOOK := {"body": "man", "skin": "#d9a37a", "hair": "#2b1d17", "style": "short", "outfit": "jeans", "shirt": "#3f8fd2", "pants": "#3c5488", "shoes": "boots", "hat": "cap", "accent": "#c4402c", "extra": "mustache"}
+const POSTMAN_LOOK := {"body": "man", "skin": "#d9a37a", "hair": "#2b1d17", "style": "crew", "outfit": "jeans", "shirt": "#3f8fd2", "pants": "#3c5488", "shoes": "boots", "hat": "cap", "accent": "#c4402c", "extra": "mustache"}
 const MAYOR_LOOK := {"body": "woman", "skin": "#b57a50", "hair": "#8d8d96", "style": "wavy", "outfit": "dress", "shirt": "#3d4450", "shoes": "flats", "shoe_color": "#c4402c", "lips": "#c8324a", "extra": "scarf", "accent": "#c4402c"}
-const TELLER_LOOK := {"body": "man", "skin": "#7c4d32", "hair": "#2b1d17", "style": "swept", "outfit": "jeans", "shirt": "#f3ead8", "pants": "#3d4450", "shoes": "boots", "extra": "glasses", "accent": "#2f8f5b"}
+const TELLER_LOOK := {"body": "man", "skin": "#7c4d32", "hair": "#2b1d17", "style": "parted", "outfit": "jeans", "shirt": "#f3ead8", "pants": "#3d4450", "shoes": "boots", "extra": "glasses", "accent": "#2f8f5b"}
 const DOCTOR_LOOK := {"body": "man", "skin": "#d9a37a", "hair": "#8d8d96", "style": "short", "outfit": "hoodie", "shirt": "#f7f4ec", "pants": "#2f9e93", "shoes": "sneakers", "shoe_color": "#f3ead8", "extra": "glasses", "accent": "#2f9e93"}
 const MECHANIC_LOOK := {"body": "woman", "skin": "#d9a37a", "hair": "#6b3f22", "style": "ponytail", "outfit": "overalls", "shirt": "#d63f31", "pants": "#3c5488", "shoes": "boots", "hat": "bandana", "accent": "#f0b63a"}
 const KEEPER_LOOK := {"body": "woman", "skin": "#b57a50", "hair": "#2b1d17", "style": "bun", "outfit": "skirt", "shirt": "#3c9a52", "pants": "#7a5a3c", "shoes": "sandals", "shoe_color": "#8a5630", "print": "checks", "accent": "#f0c14b", "extra": "earrings"}
 const CRAFTSMAN_LOOK := {"body": "man", "skin": "#b57a50", "hair": "#8d8d96", "style": "short", "outfit": "overalls", "shirt": "#e58a3c", "pants": "#7a5a3c", "shoes": "boots", "hat": "bandana", "accent": "#c4402c", "extra": "beard"}
 const BAZAAR_LOOK := {"body": "man", "skin": "#b57a50", "hair": "#2b1d17", "style": "curly", "outfit": "jeans", "shirt": "#3c9a52", "print": "checks", "pants": "#7a5a3c", "shoes": "boots", "hat": "straw", "accent": "#f0b63a"}
-const PET_KEEPER_LOOK := {"body": "woman", "skin": "#d9a37a", "hair": "#6b3f22", "style": "bob", "outfit": "overalls", "shirt": "#e88ab0", "pants": "#3c5488", "shoes": "sneakers", "shoe_color": "#f3ead8", "lips": "#e0795a", "accent": "#f0c14b"}
+const PET_KEEPER_LOOK := {"body": "woman", "skin": "#d9a37a", "hair": "#6b3f22", "style": "twinbuns", "outfit": "overalls", "shirt": "#e88ab0", "pants": "#3c5488", "shoes": "sneakers", "shoe_color": "#f3ead8", "lips": "#e0795a", "accent": "#f0c14b"}
 const HOST_LOOK := {"body": "man", "skin": "#b57a50", "hair": "#2b1d17", "style": "swept", "outfit": "jeans", "shirt": "#8a63c8", "pants": "#2c3440", "shoes": "boots", "hat": "cap", "accent": "#f0c14b", "extra": "scarf"}
 const GREET_SECONDS := 4.0
 

@@ -5,12 +5,16 @@ extends Place
 const TALL := 2.7  # the walls
 const HEIGHTS := {"bookshelf": 1.8, "wardrobe": 2.0, "fridge": 2.0, "trophy_case": 2.0, "fireplace": 2.1, "piano": 1.4, "floor_lamp": 1.7, "television": 1.5, "aquarium": 1.4, "bed": 1.0, "house_plant": 1.2, "stove": 1.2}
 
-var held := {}  # the piece being placed: kind, x, y, turn
+var held := {}  # the piece being placed: kind, x, y, turn. Stairs also have a design
+var storey := 1  # 2 is upstairs. Both floors have the same tiles
+var stairs := {}  # a piece of the kind "stairs", or empty
 var _rules: Dictionary
 var _size: Vector2i
 var _tier := 1
 var _door: Rect2i  # free tiles in front of the way out
 var _furniture: Array = []
+var _other_floor: Array = []
+var _steps: MeshInstance3D
 var _drawn := ""
 var _look := ""
 var _walls: Node3D
@@ -20,7 +24,7 @@ var _ghost_area: MeshInstance3D
 
 
 ## tier: the size of the house. Each one has a wider and deeper room, with the door still in the middle.
-func build(catalog: Dictionary, tier := 1) -> void:
+func build(catalog: Dictionary, tier := 1) -> void:  # set storey first
 	_rules = catalog["room"]
 	_tier = tier
 	var more: Dictionary = _rules["perTier"]
@@ -28,6 +32,9 @@ func build(catalog: Dictionary, tier := 1) -> void:
 	_door = Rect2i(int(_rules["door"]["x"]) + int(more["w"]) / 2 * (tier - 1), _size.y - 1, int(_rules["door"]["w"]), 1)
 	exit = Rect2i(_door.position.x, _size.y, _door.size.x, 1)
 	arrival = Vector2i(_door.position.x, _size.y - 2)
+	if storey == 2:
+		_door = Rect2i()
+		exit = Rect2i()
 	_lay_out(Rect2i(0, 0, _size.x, _size.y + 1), [], [])
 	_ghost_area = _sheet(Vector2.ONE, Color.WHITE)
 
@@ -43,24 +50,41 @@ func fitting_zoom() -> float:
 
 ## room: what the server says about it. trophies: for the trophy case.
 func furnish(room: Dictionary, trophies: Array) -> void:
+	var found: Variant = room.get("stairs")
+	stairs = {} if found == null or _tier < int(_rules["stairs"]["tier"]) else {"kind": "stairs", "x": int(found["x"]), "y": int(found["y"]), "turn": int(found["turn"]), "design": found["design"]}
 	var look := "%s %s" % [room["walls"], room["floor"]]
+	if storey == 2:
+		look += " %s" % area(stairs)
+		arrival = landing(stairs)
 	if look != _look:
 		_look = look
 		if _walls:
 			_walls.free()
 		_walls = _shell(Color(room["walls"]), Color(room["floor"]))
 		add_child(_walls)
-	_furniture = room["furniture"]
-	if str(_furniture, trophies) == _drawn:
+	var upstairs: Array = room.get("upstairs", [])
+	_furniture = room["furniture"] if storey == 1 else upstairs
+	_other_floor = upstairs if storey == 1 else room["furniture"]
+	if str(_furniture, trophies, stairs) == _drawn:
 		return
-	_drawn = str(_furniture, trophies)
+	_drawn = str(_furniture, trophies, stairs)
 	if _pieces:
 		_pieces.free()
 	_pieces = Node3D.new()
 	add_child(_pieces)
 	_grid.fill_solid_region(Rect2i(Vector2i.ZERO, _size), false)
 	_grid.fill_solid_region(Rect2i(0, _size.y, _size.x, 1), true)
-	_grid.fill_solid_region(exit, false)
+	if storey == 1:
+		_grid.fill_solid_region(exit, false)
+	if not stairs.is_empty():
+		_steps = MeshInstance3D.new()
+		_steps.mesh = StairModels.mesh(stairs["design"])
+		_stand(_steps, stairs)
+		_pieces.add_child(_steps)
+		_grid.fill_solid_region(area(stairs))
+		if storey == 2:
+			_steps.position.y = -StairModels.RISE
+			_pieces.add_child(_railing())
 	for piece: Dictionary in _furniture:
 		var model := MeshInstance3D.new()
 		model.mesh = FurnitureModels.mesh(piece["kind"])
@@ -76,12 +100,74 @@ func furnish(room: Dictionary, trophies: Array) -> void:
 
 
 func _is_flat(kind: String) -> bool:
-	return _rules["furniture"][kind].get("flat", false)
+	return kind != "stairs" and _rules["furniture"][kind].get("flat", false)
+
+
+func _design(id: String) -> Dictionary:
+	for design: Dictionary in _rules["stairs"]["designs"]:
+		if design["id"] == id:
+			return design
+	return _rules["stairs"]["designs"][0]
+
+
+## The tiles in front of the first step.
+func foot(piece: Dictionary) -> Rect2i:
+	var a := area(piece)
+	match int(piece["turn"]):
+		0: return Rect2i(a.position.x, a.end.y, a.size.x, 1)
+		1: return Rect2i(a.position.x - 1, a.position.y, 1, a.size.y)
+		2: return Rect2i(a.position.x, a.position.y - 1, a.size.x, 1)
+		_: return Rect2i(a.end.x, a.position.y, 1, a.size.y)
+
+
+## Where people come out upstairs: straight on, or to a side when a wall is there. The server has the same rule.
+func landing(piece: Dictionary) -> Vector2i:
+	var a := area(piece)
+	var low := a.position
+	var high := a.end - Vector2i.ONE
+	var tries: Array = [
+		[Vector2i(low.x, low.y - 1), Vector2i(high.x + 1, low.y), Vector2i(low.x - 1, low.y)],
+		[Vector2i(high.x + 1, low.y), Vector2i(high.x, high.y + 1), Vector2i(high.x, low.y - 1)],
+		[Vector2i(high.x, high.y + 1), Vector2i(high.x + 1, high.y), Vector2i(low.x - 1, high.y)],
+		[Vector2i(low.x - 1, high.y), Vector2i(low.x, high.y + 1), Vector2i(low.x, low.y - 1)],
+	][int(piece["turn"])]
+	for tile: Vector2i in tries:
+		if Rect2i(Vector2i.ZERO, _size).has_point(tile):
+			return tile
+	return low
+
+
+## Where someone stands who just used the stairs, or wants to.
+func at_stairs() -> Vector2i:
+	return foot(stairs).position if storey == 1 else landing(stairs)
+
+
+## A fence around the opening in the upper floor, open where people come out.
+func _railing() -> MeshInstance3D:
+	var kit := MeshKit.new()
+	var hole := area(stairs)
+	var gap := landing(stairs)
+	var color := StairModels.rail_color(stairs["design"])
+	for x in range(hole.position.x, hole.end.x):
+		for y in range(hole.position.y, hole.end.y):
+			for way: Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+				var next := Vector2i(x, y) + way
+				if hole.has_point(next) or next == gap or not Rect2i(Vector2i.ZERO, _size).has_point(next):
+					continue
+				var middle := center(Vector2i(x, y)) + Vector3(way.x, 0, way.y) * 0.5
+				var along := Vector3(absi(way.y), 0, absi(way.x)) * 0.5
+				kit.box(middle + Vector3(0, 0.86, 0), Vector3(0.08, 0.07, 0.08) + along * 2.0, color)
+				kit.box(middle + Vector3(0, 0.12, 0), Vector3(0.05, 0.05, 0.05) + along * 2.0, color)
+				for i in 4:
+					kit.box(middle + along * (-0.75 + i * 0.5) + Vector3(0, 0.45, 0), Vector3(0.045, 0.8, 0.045), color.lightened(0.06))
+				for end: float in [-1.0, 1.0]:
+					kit.box(middle + along * end + Vector3(0, 0.47, 0), Vector3(0.1, 0.96, 0.1), color.darkened(0.08))
+	return kit.node()
 
 
 ## The tiles a piece covers.
 func area(piece: Dictionary) -> Rect2i:
-	var tiles: Dictionary = _rules["furniture"][piece["kind"]]
+	var tiles: Dictionary = _design(piece["design"]) if piece["kind"] == "stairs" else _rules["furniture"][piece["kind"]]
 	var covers := Vector2i(int(tiles["w"]), int(tiles["h"]))
 	return Rect2i(Vector2i(int(piece["x"]), int(piece["y"])), covers if int(piece["turn"]) % 2 == 0 else Vector2i(covers.y, covers.x))
 
@@ -96,10 +182,10 @@ func _stand(model: Node3D, piece: Dictionary) -> void:
 func piece_at(from: Vector3, direction: Vector3) -> Dictionary:
 	var best := {}
 	var nearest := INF
-	for piece: Dictionary in _furniture:
+	for piece: Dictionary in _furniture + ([] if stairs.is_empty() else [stairs]):
 		var tiles := area(piece)
 		var flat := _is_flat(piece["kind"])
-		var bounds := AABB(Vector3(tiles.position.x, 0, tiles.position.y), Vector3(tiles.size.x, 0.05 if flat else HEIGHTS.get(piece["kind"], 0.9), tiles.size.y))
+		var bounds := AABB(Vector3(tiles.position.x, 0, tiles.position.y), Vector3(tiles.size.x, 0.05 if flat else 1.6 if piece["kind"] == "stairs" and storey == 1 else HEIGHTS.get(piece["kind"], 0.9), tiles.size.y))
 		var hit: Variant = bounds.intersects_ray(from, direction)
 		if hit != null and from.distance_to(hit) + (50.0 if flat else 0.0) < nearest:
 			nearest = from.distance_to(hit) + (50.0 if flat else 0.0)
@@ -128,24 +214,47 @@ func why_not(piece: Dictionary, player: Vector2i) -> String:
 	var flat := _is_flat(piece["kind"])
 	if not Rect2i(Vector2i.ZERO, _size).encloses(tiles):
 		return "tile_occupied"
-	if not flat and tiles.intersects(_door):
+	if not flat and storey == 1 and tiles.intersects(_door):
 		return "blocks_door"
-	for other: Dictionary in _furniture:
-		if _is_flat(other["kind"]) == flat and area(other).intersects(tiles):
-			return "tile_occupied"
+	var goals: Array[Vector2i] = []
+	if storey == 1:
+		goals.append(exit.position)
+	if piece["kind"] == "stairs":
+		var first := foot(piece)
+		if not Rect2i(Vector2i.ZERO, _size).encloses(first):
+			return "stairs_space"
+		for other: Dictionary in _furniture:
+			if area(other).intersects(tiles) or not _is_flat(other["kind"]) and area(other).intersects(first):
+				return "tile_occupied"
+		for other: Dictionary in _other_floor:
+			if area(other).intersects(tiles) or not _is_flat(other["kind"]) and area(other).has_point(landing(piece)):
+				return "upstairs_taken"
+		goals.append(first.position)
+	else:
+		for other: Dictionary in _furniture:
+			if _is_flat(other["kind"]) == flat and area(other).intersects(tiles):
+				return "tile_occupied"
+		if not stairs.is_empty():
+			if tiles.intersects(area(stairs)):
+				return "tile_occupied"
+			if not flat and (tiles.intersects(foot(stairs)) if storey == 1 else tiles.has_point(landing(stairs))):
+				return "blocks_stairs"
+			if not _grid.get_id_path(player, at_stairs()).is_empty():
+				goals.append(at_stairs())
 	if flat:
 		return ""
 	if tiles.has_point(player):
 		return "you_are_here"
-	var before: Array[Vector2i] = []
-	for x in range(tiles.position.x, tiles.end.x):
-		for y in range(tiles.position.y, tiles.end.y):
-			before.append(Vector2i(x, y))
+	# Stairs that move leave their old place free.
+	var moves: bool = piece["kind"] == "stairs" and not stairs.is_empty()
+	if moves:
+		_grid.fill_solid_region(area(stairs), false)
 	_grid.fill_solid_region(tiles, true)
-	var way_out := _grid.get_id_path(player, exit.position).size()
-	for tile in before:
-		_grid.set_point_solid(tile, false)
-	return "" if way_out > 0 else "closes_off"
+	var open := goals.all(func(goal: Vector2i) -> bool: return not _grid.get_id_path(player, goal).is_empty())
+	_grid.fill_solid_region(tiles, false)
+	if moves:
+		_grid.fill_solid_region(area(stairs), true)
+	return "" if open else "closes_off"
 
 
 ## Shows a see-through copy that can still be moved. An empty kind ends it.
@@ -155,6 +264,8 @@ func hold(piece: Dictionary, player: Vector2i) -> void:
 		_ghost = null
 	held = piece
 	_ghost_area.visible = not held.is_empty()
+	if is_instance_valid(_steps):
+		_steps.visible = held.get("kind", "") != "stairs"
 	if held.is_empty():
 		return
 	var tiles := area(held)
@@ -162,7 +273,7 @@ func hold(piece: Dictionary, player: Vector2i) -> void:
 	held["y"] = clampi(int(held["y"]), 0, _size.y - tiles.size.y)
 	tiles = area(held)
 	_ghost = MeshInstance3D.new()
-	_ghost.mesh = FurnitureModels.mesh(held["kind"])
+	_ghost.mesh = StairModels.mesh(held["design"]) if held["kind"] == "stairs" else FurnitureModels.mesh(held["kind"])
 	_stand(_ghost, held)
 	_ghost.position.y = 0.12
 	add_child(_ghost)
@@ -181,22 +292,26 @@ func move_held(tile: Vector2i, player: Vector2i) -> void:
 
 
 ## The first spot where a new piece fits, starting near the middle.
-func spot_for(kind: String, player: Vector2i) -> Dictionary:
+func spot_for(kind: String, player: Vector2i, design := "") -> Dictionary:
 	var spots := []
 	for x in _size.x:
 		for y in _size.y:
 			spots.append(Vector2i(x, y))
 	spots.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.distance_squared_to(_size / 2) < b.distance_squared_to(_size / 2))
-	for turn in 2:
+	for turn in 2 if design.is_empty() else 4:
 		for spot: Vector2i in spots:
 			var piece := {"kind": kind, "x": spot.x, "y": spot.y, "turn": turn}
+			if not design.is_empty():
+				piece["design"] = design
 			if why_not(piece, player).is_empty():
 				return piece
-	return {"kind": kind, "x": _size.x / 2, "y": _size.y / 2, "turn": 0}
+	return {"kind": kind, "x": _size.x / 2, "y": _size.y / 2, "turn": 0, "design": design}
 
 
 func map_patches() -> Array:
 	var patches := [[Rect2(-30, -30, 70, 70), Color("#33261c")], [Rect2(Vector2.ZERO, _size), Color(_look.get_slice(" ", 1))], [Rect2(exit), Color("#d3ab70")]]
+	if not stairs.is_empty():
+		patches.append([Rect2(area(stairs)), Color("#e3c08a")])
 	for piece: Dictionary in _furniture:
 		patches.append([Rect2(area(piece)), Color("#b8483c") if _is_flat(piece["kind"]) else Color("#7b4b2a")])
 	return patches
@@ -209,16 +324,29 @@ func _shell(walls: Color, planks: Color) -> Node3D:
 	var paper := Color(walls, MeshKit.PLASTERED)
 	var trim := Color("#fbf3e2", MeshKit.WOODEN)
 	var wood := Color(planks, MeshKit.WOODEN)
+	var hole := Rect2(area(stairs)) if storey == 2 else Rect2()
 	# Dark all around, so only the room is seen.
-	kit.box(Vector3(w / 2.0, -0.7, h / 2.0), Vector3(90, 0.2, 90), Color("#33261c"))
-	kit.box(Vector3(w / 2.0, -0.32, h / 2.0), Vector3(w + 0.5, 0.5, h + 0.5), Color("#6d4526", MeshKit.WOODEN))
+	kit.box(Vector3(w / 2.0, -0.7 if storey == 1 else -StairModels.RISE - 0.1, h / 2.0), Vector3(90, 0.2, 90), Color("#33261c"))
+	var under := Color("#6d4526", MeshKit.WOODEN)
+	if storey == 1:
+		kit.box(Vector3(w / 2.0, -0.32, h / 2.0), Vector3(w + 0.5, 0.5, h + 0.5), under)
+	else:
+		# Four parts around the opening.
+		for part: Rect2 in [Rect2(-0.25, -0.25, w + 0.5, hole.position.y + 0.25), Rect2(-0.25, hole.end.y, w + 0.5, h + 0.25 - hole.end.y),
+				Rect2(-0.25, hole.position.y, hole.position.x + 0.25, hole.size.y), Rect2(hole.end.x, hole.position.y, w + 0.25 - hole.end.x, hole.size.y)]:
+			kit.box(Vector3(part.get_center().x, -0.32, part.get_center().y), Vector3(part.size.x, 0.5, part.size.y), under)
 	# Floor boards of different lengths.
 	for row in _size.y * 2:
 		var x := 0.0
 		var i := 0
 		while x < w - 0.01:
 			var length := minf([2.6, 1.8, 3.1, 2.2][(row * 3 + i) % 4] + (0.45 * (row * 3 % 4) if i == 3 and _tier > 1 else 0.0), w - x)
-			kit.box(Vector3(x + length / 2.0, -0.05, row * 0.5 + 0.25), Vector3(length - 0.015, 0.1, 0.485), wood.darkened(0.035 * ((row * 5 + i * 3) % 4)))
+			var pieces := [Vector2(x, x + length)]
+			if row * 0.5 + 0.25 > hole.position.y and row * 0.5 + 0.25 < hole.end.y:
+				pieces = [Vector2(x, minf(x + length, hole.position.x)), Vector2(maxf(x, hole.end.x), x + length)]
+			for piece: Vector2 in pieces:
+				if piece.y - piece.x > 0.03:
+					kit.box(Vector3((piece.x + piece.y) / 2.0, -0.05, row * 0.5 + 0.25), Vector3(piece.y - piece.x - 0.015, 0.1, 0.485), wood.darkened(0.035 * ((row * 5 + i * 3) % 4)))
 			x += length
 			i += 1
 	kit.box(Vector3(w / 2.0, TALL / 2.0, -0.1), Vector3(w + 0.4, TALL, 0.2), paper)
@@ -238,23 +366,27 @@ func _shell(walls: Color, planks: Color) -> Node3D:
 		kit.box(Vector3(side, TALL + 0.05, h / 2.0), Vector3(0.34, 0.12, h + 0.3), Landscape.DARK_WOOD)
 	# The front is a low wall with a gap for the door.
 	var gap := Vector2(_door.position.x, _door.end.x)
-	for part: Array in [[0.0, gap.x], [gap.y, w]]:
+	for part: Array in [[0.0, gap.x], [gap.y, w]] if storey == 1 else [[0.0, w]]:
 		var length: float = part[1] - part[0]
 		kit.box(Vector3((part[0] + part[1]) / 2.0, 0.14, h + 0.1), Vector3(length + 0.2, 0.36, 0.2), paper.darkened(0.06))
 		kit.box(Vector3((part[0] + part[1]) / 2.0, 0.35, h + 0.1), Vector3(length + 0.3, 0.08, 0.3), Landscape.DARK_WOOD)
-	for x: float in [gap.x, gap.y]:
-		kit.box(Vector3(x, 0.38, h + 0.1), Vector3(0.24, 0.8, 0.3), Landscape.WOOD)
-		kit.ball(Vector3(x, 0.86, h + 0.1), Vector3.ONE * 0.22, Color("#e8b83c"), 14)
-	kit.box(Vector3((gap.x + gap.y) / 2.0, -0.04, h + 0.5), Vector3(gap.y - gap.x + 0.3, 0.12, 1.0), Landscape.STONE)
-	kit.box(Vector3((gap.x + gap.y) / 2.0, 0.015, h - 0.42), Vector3(1.5, 0.03, 0.62), Color("#a5713f", MeshKit.CLOTH))
-	kit.box(Vector3((gap.x + gap.y) / 2.0, 0.022, h - 0.42), Vector3(1.3, 0.03, 0.44), Color("#c9975c", MeshKit.CLOTH))
+	if storey == 1:
+		for x: float in [gap.x, gap.y]:
+			kit.box(Vector3(x, 0.38, h + 0.1), Vector3(0.24, 0.8, 0.3), Landscape.WOOD)
+			kit.ball(Vector3(x, 0.86, h + 0.1), Vector3.ONE * 0.22, Color("#e8b83c"), 14)
+		kit.box(Vector3((gap.x + gap.y) / 2.0, -0.04, h + 0.5), Vector3(gap.y - gap.x + 0.3, 0.12, 1.0), Landscape.STONE)
+		kit.box(Vector3((gap.x + gap.y) / 2.0, 0.015, h - 0.42), Vector3(1.5, 0.03, 0.62), Color("#a5713f", MeshKit.CLOTH))
+		kit.box(Vector3((gap.x + gap.y) / 2.0, 0.022, h - 0.42), Vector3(1.3, 0.03, 0.44), Color("#c9975c", MeshKit.CLOTH))
 	for from_side: float in [[2.4], [2.6], [1.7, 4.4], [1.9, 5.0]][_tier - 1]:
 		for x: float in [from_side, w - from_side]:
 			_window(kit, Vector3(x, 1.72, 0.03))
 	if _tier > 1:
 		_finery(kit, w, h, trim)
-	# A picture of the farm, and one of the family llama.
 	var middle := w / 2.0
+	if storey == 2:
+		_window(kit, Vector3(middle, 1.72, 0.03))
+		return kit.node()
+	# A picture of the farm, and one of the family llama.
 	kit.box(Vector3(middle - 0.45, 1.75, 0.03), Vector3(0.94, 0.72, 0.06), Color("#e8b83c"))
 	kit.box(Vector3(middle - 0.45, 1.82, 0.065), Vector3(0.8, 0.44, 0.02), Color("#a9dcf0"))
 	kit.box(Vector3(middle - 0.45, 1.53, 0.067), Vector3(0.8, 0.16, 0.022), Color("#6fb84a"))

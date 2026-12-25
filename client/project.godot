@@ -20,6 +20,7 @@ window/handheld/orientation=4
 [llama_town]
 
 server_url="http://127.0.0.1:8787"
+server_url.android="https://llama-town.onrender.com"
 
 [shader_globals]
 

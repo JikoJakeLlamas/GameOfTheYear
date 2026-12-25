@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1d14">
+<title>$GODOT_PROJECT_NAME</title>
+<style nonce="NONCE">
+html, body { margin: 0; height: 100%; overflow: hidden; background: #2b1d14; color: #fbf3e2; font: 18px/1.5 system-ui, sans-serif; touch-action: none; overscroll-behavior: none; }
+#canvas { display: block; width: 100%; height: 100%; outline: none; }
+#cover, #turn { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; padding: 24px; box-sizing: border-box; background: radial-gradient(#4a3322, #2b1d14); }
+#cover img { width: min(26vh, 160px); border-radius: 22%; border: 3px solid #e8b83c; }
+h1 { margin: 0; font-size: 34px; color: #ffd873; }
+progress { width: min(70vw, 360px); height: 16px; accent-color: #e8b83c; }
+#turn { display: none; background: #2b1d14ee; font-size: 22px; }
+button { border: 2px solid #e8b83c; border-radius: 12px; background: #4f9b3f; color: #fbf3e2; font: inherit; font-weight: bold; padding: 10px 36px; }
+#full { position: fixed; left: 50%; top: 4px; transform: translateX(-50%); opacity: .75; font-size: 13px; padding: 3px 12px; background: #7b5a3b; }
+[hidden] { display: none !important; }
+@media (orientation: portrait) and (pointer: coarse) { #turn { display: flex; } }
+</style>
+$GODOT_HEAD_INCLUDE
+</head>
+<body>
+<canvas id="canvas" tabindex="0">Your browser cannot show the game.</canvas>
+<div id="cover"><img src="index.icon.png" alt=""><h1>$GODOT_PROJECT_NAME</h1><progress id="bar" max="1" value="0"></progress><div id="note" role="status">Opening the gate...</div><button id="play" hidden>Tap to play</button></div>
+<div id="turn">Turn your phone sideways to play.</div>
+<button id="full" hidden>Full screen</button>
+<script nonce="NONCE" src="$GODOT_URL"></script>
+<script nonce="NONCE">
+const config = $GODOT_CONFIG;
+const at = (id) => document.getElementById(id);
+const fail = (text) => { at('bar').hidden = true; at('note').textContent = text; at('cover').hidden = false; };
+// The game talks to the server this page came from.
+config.args = ['--', '--server=' + location.origin];
+// How much of the page the keyboard of a phone covers.
+window.keyboardPart = () => { const seen = window.visualViewport; const part = seen ? 1 - seen.height * seen.scale / innerHeight : 0; return part > 0.15 ? part : 0; };
+const touch = matchMedia('(pointer: coarse)').matches;
+const fullScreen = async () => {
+  try { await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); } catch {}
+};
+// Phones play best without the bars of the browser, and that needs a tap. iPhones do not allow it: they just play.
+const ready = () => {
+  if (!touch) { at('cover').hidden = true; return; }
+  at('bar').hidden = at('note').hidden = true;
+  at('play').hidden = false;
+  at('play').onclick = () => {
+    at('cover').hidden = true;
+    at('canvas').focus();
+    if (!document.documentElement.requestFullscreen) return;
+    fullScreen();
+    at('full').onclick = fullScreen;
+    document.addEventListener('fullscreenchange', () => { at('full').hidden = document.fullscreenElement !== null; });
+  };
+};
+const missing = Engine.getMissingFeatures({ threads: false });
+if (missing.length) fail('This browser cannot play the game. Please update it, or try Chrome.');
+else new Engine(config).startGame({
+  onProgress: (now, all) => {
+    if (all > 0) at('bar').value = now / all;
+    if (all > 0 && now >= all) { at('bar').removeAttribute('value'); at('note').textContent = 'Watering the plants...'; }
+  },
+}).then(ready, (e) => { console.error(e); fail('The game could not start. Check your internet and open this page again.'); });
+</script>
+</body>
+</html>

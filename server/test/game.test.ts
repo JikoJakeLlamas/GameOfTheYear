@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { catalog, Game } from '../src/game.ts';
+import { catalog, dealsOf, Game } from '../src/game.ts';
 import { createApp } from '../src/http.ts';
 
 const TOKEN = 'a'.repeat(64);
@@ -564,6 +564,33 @@ test('a player can change their look, but only to what is offered', () => {
   }
   act('dress', { avatar: { ...look, wings: 'gold' } });
   assert.deepEqual(game.state(id).avatar, look);
+});
+
+test('men and women have their own hairstyles, free and premium', () => {
+  const { game, id, act } = setup();
+  const { man, woman } = catalog.hairstyles as { man: string[]; woman: string[] };
+  assert.deepEqual([...new Set([...man, ...woman])].toSorted(), catalog.avatar.style!.toSorted());
+  for (const styles of [man, woman]) {
+    const paid = styles.filter((style) => catalog.wardrobePrices.style![style]);
+    assert.ok(paid.length >= 5 && styles.length - paid.length >= 3);
+    assert.ok(!catalog.wardrobePrices.style![styles[0]!]);
+  }
+  assert.deepEqual(man.filter((style) => woman.includes(style)), ['none']);
+  const before = game.state(id).avatar;
+  assert.throws(() => act('dress', { avatar: { ...before, style: 'bob' } }), code('bad_avatar'));
+  assert.throws(() => act('dress', { avatar: { ...before, body: 'woman' } }), code('bad_avatar')); // still a man's hair
+  const { style: _, ...rest } = before;
+  assert.equal(act('dress', { avatar: { ...rest, body: 'woman' } }).state.avatar.style, 'ponytail');
+  // Hair from before there were two lists may stay.
+  game.db.prepare('UPDATE players SET avatar = ? WHERE id = ?').run(JSON.stringify({ ...before, style: 'bob' }), id);
+  assert.equal(act('dress', { avatar: { ...before, style: 'bob', outfit: 'jeans' } }).state.avatar.style, 'bob');
+  assert.throws(() => act('dress', { avatar: { ...before, style: 'pixie' } }), code('bad_avatar'));
+  for (let day = 0; day < 60; day++) {
+    for (const body of ['man', 'woman']) {
+      const style = Object.keys(dealsOf(day, body)).find((deal) => deal.startsWith('style:'));
+      if (style) assert.ok(catalog.hairstyles[body]!.includes(style.slice(6)));
+    }
+  }
 });
 
 test('clothes, shoes, hair and make-up are paid once and then stay in the wardrobe', () => {
