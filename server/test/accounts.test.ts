@@ -139,6 +139,16 @@ test('facebook: full login through a fake Facebook, retrieval, and forged return
   assert.equal(again.state.account.facebook, 'Tala <b>Reyes</b>');
   assert.equal((await fetch(`${base}/auth/facebook/callback?code=fb-code&state=forged`)).status, 400);
   assert.ok(asked.every((p) => p.startsWith('/v27.0/')));
+
+  // On the website the player comes straight back into the game.
+  const start = async (token: string) => new URL((await post(token, '/v1/auth/facebook', { web: true })).url).searchParams.get('state');
+  const back = async (query: string) => (await fetch(`${base}/auth/facebook/callback?${query}`, { redirect: 'manual' })).headers.get('location');
+  const landed = await back('code=fb-code&state=' + (await start(OTHER)));
+  assert.match(landed!, /^\/#login=\d{6}$/);
+  assert.equal((await post('d'.repeat(64), '/v1/auth/verify', { code: landed!.slice(-6) })).error, 'code_expired', 'only for the browser that asked');
+  assert.equal((await post(OTHER, '/v1/auth/verify', { code: landed!.slice(-6) })).status, 'signed_in');
+  assert.equal(await back('error=access_denied&state=' + (await start(OTHER))), '/#login=failed');
+  for (const path of ['/privacy', '/terms', '/delete-data']) assert.match(await (await fetch(base + path)).text(), /Llama Town/);
 });
 
 test('logins from before accounts existed keep working, and stay signed out after a restart', () => {

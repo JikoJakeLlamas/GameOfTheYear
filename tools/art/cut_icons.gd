@@ -37,14 +37,6 @@ func _init() -> void:
 		cut.save_png("%s/client/art/%s.png" % [root, icon])
 		preview.blend_rect(cut, Rect2i(0, 0, 128, 128), Vector2i(column * 128, 0))
 		column += 1
-	# App icon: the source has black corners, so round them off to transparent.
-	var app := Image.load_from_file(root + "/docs/art/app-icon.png")
-	app.convert(Image.FORMAT_RGBA8)
-	app.resize(512, 512, Image.INTERPOLATE_LANCZOS)
-	_mask(app, func(p: Vector2) -> float:
-		var q := p.abs() - Vector2(254, 254) + Vector2(122, 122)
-		return 122.0 - q.max(Vector2.ZERO).length())
-	app.save_png(root + "/client/art/app_icon.png")
 	preview.save_png(OS.get_cmdline_user_args()[1])
 	quit()
 

@@ -22,7 +22,7 @@ const facebook =
     : null;
 
 const game = new Game(join(dataDir, 'llama-town.db'));
-const app = createApp(game, { mailer, facebook, adminRemote: env.ADMIN_REMOTE === '1', trustProxy: env.TRUST_PROXY === '1', ipHeader: env.CLIENT_IP_HEADER || undefined });
+const app = createApp(game, { mailer, facebook, adminRemote: env.ADMIN_REMOTE === '1', trustProxy: env.TRUST_PROXY === '1', ipHeader: env.CLIENT_IP_HEADER || undefined, contact: env.CONTACT_EMAIL || env.GMAIL_USER || undefined });
 const server = app.listen(port, host, () => {
   console.log(`Llama Town server: http://${host}:${port}`);
   console.log(`Admin page:        http://localhost:${port}/admin`);

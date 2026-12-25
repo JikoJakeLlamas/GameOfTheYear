@@ -10,6 +10,8 @@ The server shows the game on its first page, on phones and computers, with nothi
 
 Run `build-web.bat` after every change to the client, then commit `server/web`: that folder is what the players get. The first run downloads the web part of Godot, about 10 MB. The first visit downloads about 35 MB; later visits only what changed.
 
+The website can be installed as an app (PWA). On Android and computers, press **Install** on the first page or under **Settings** in the game. On an iPhone, tap Share in Safari, then **Add to Home Screen**. It then opens full screen from its own icon. The game itself still needs the internet. Its name, icons and offline page are in `tools/web/static/`.
+
 ## Play on Windows
 
 Double-click `play.bat`. It needs Node.js 24 or newer, and Godot 4.8 in `tools/godot`.
@@ -47,7 +49,8 @@ Players sign in with a 6-digit email code or Facebook, with no password. The sam
 Both need your own service accounts. Copy `server/.env.example` to `server/.env`, fill it in, and restart the server.
 
 - **Email:** for Gmail, turn on 2-Step Verification, create an app password, and fill in `GMAIL_USER` and `GMAIL_APP_PASSWORD`. Players see that address, and Gmail sends about 500 emails a day. For any other mail service use `SMTP_URL` and `MAIL_FROM`. Until then, codes appear in the server window.
-- **Facebook:** create an app at developers.facebook.com, add Facebook Login, and register `<PUBLIC_URL>/auth/facebook/callback` as a valid redirect address. Put the app ID and secret in `.env`. Until then, the button is disabled.
+- **Facebook:** create an app at developers.facebook.com, add Facebook Login, and register `<PUBLIC_URL>/auth/facebook/callback` as a valid redirect address. Put the app ID and secret in `.env`, or on Render under **Environment** as `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET`. Until then, the button is disabled. On the website players come straight back into the game; the Android app shows a code to type.
+- **Pages Facebook and the app stores ask for:** `/privacy`, `/terms` and `/delete-data` on the server's address, from `server/src/policies.ts`. Read them before release, and change them when the game keeps something new. They show `CONTACT_EMAIL`, or else `GMAIL_USER`.
 
 ## Layout
 
@@ -87,7 +90,7 @@ Both need your own service accounts. Copy `server/.env.example` to `server/.env`
 | `server/src/show.ts` | The weekly Animal Show: entries, votes and the winners on the stage. `ranks.ts` counts the votes and gives the cups |
 | `client/scripts/coach.gd` | The golden arrow that shows new players what to tap during the First steps |
 | `client/scripts/graphics.gd` | What low, medium and high graphics mean |
-| `tools/art/make_launcher.gd`, `client/art/launcher/` | The app icon in the shapes that Android wants |
+| `docs/art/app-icon.png`, `tools/art/make_launcher.gd` | The picture of the game, and what makes every logo and icon from it: in the game, for Android and for the website |
 | `server/src/greenhouse.ts` | The greenhouse: its steps, pots and plants. `client/scripts/glass_room.gd` draws the inside |
 | `server/src/homes.ts` | The four sizes of the house: price, building time, room and sleep. `house_model` in `client/scripts/scenery.gd` draws the outside |
 | `server/src/deliveries.ts` | Orders from the town: goods, pay, and how much each ride carries. `client/scripts/cargo.gd` draws the crates and the board |
@@ -137,5 +140,5 @@ The last command opens the real game and plays the full loop with simulated taps
 
 - Android release build: a real package name (now `com.llamatown.dev`), a release signing key kept safe, and an AAB for Google Play. Tools for test builds are in `tools/android` and `tools/godot`.
 - HTTPS and a hosted server, with a proxy that passes WebSockets on `/v1/town`. All players of one town must reach the same server process. The server listens only on this PC unless `HOST` is set.
-- A privacy policy, age rules for collecting emails, and a web page where people can ask for account deletion without the app. Google Play and Facebook ask for these.
+- A check of the privacy policy and terms by someone who knows the law, and age rules for collecting emails. A way to delete an account without opening the game, which Google Play asks for.
 - Automated database backups.

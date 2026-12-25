@@ -165,6 +165,11 @@ var _ping_left := PING_SECONDS
 var open_url := OS.shell_open  # tests replace this
 
 
+## What Facebook's answer brought along in the address of the page: a code, or "failed". Used once.
+static var _web_login := ""
+static var _login_seen := false
+
+
 func _ready() -> void:
 	var url: String = ProjectSettings.get_setting_with_override("llama_town/server_url")
 	if OS.is_debug_build() and FileAccess.file_exists(SERVER_FILE):
@@ -175,6 +180,9 @@ func _ready() -> void:
 			url = arg.trim_prefix("--server=")
 		elif arg.begins_with("--session="):
 			session = arg.trim_prefix("--session=").validate_filename()
+		elif arg.begins_with("--login=") and not _login_seen:
+			_web_login = arg.trim_prefix("--login=")
+			_login_seen = true
 	api.setup(url, session)
 	add_child(sounds)
 	add_child(api)
@@ -310,6 +318,7 @@ func _connect() -> void:
 		reply = await api.fetch_state()
 		if reply["ok"]:
 			_enter(reply["data"])
+			_finish_web_login()
 			return
 		if reply["error"] == "suspended":
 			hud.show_suspended(reply["reason"])
@@ -318,6 +327,17 @@ func _connect() -> void:
 			hud.show_offline(api.base_url)
 			return
 	hud.show_title()
+	_finish_web_login()
+
+
+## Back from Facebook in the same browser: nothing to type.
+func _finish_web_login() -> void:
+	var code := _web_login
+	_web_login = ""
+	if code == "failed":
+		hud.toast("Facebook login did not finish. Please try again.")
+	elif not code.is_empty():
+		_verify_code(code, false)
 
 
 func _auth(path: String, body := {}) -> Dictionary:
@@ -345,8 +365,13 @@ func _send_email_code(email: String) -> void:
 
 
 func _start_facebook() -> void:
-	var reply := await _auth("facebook")
-	if reply["ok"]:
+	var web := OS.has_feature("web")
+	var reply := await _auth("facebook", {"web": web})
+	if reply["ok"] and web:
+		JavaScriptBridge.force_fs_sync()  # the login key must be saved before this page closes
+		await get_tree().create_timer(0.7).timeout
+		JavaScriptBridge.get_interface("window").leaveTo(reply["data"]["url"])
+	elif reply["ok"]:
 		hud.show_code("Log in to Facebook in your browser.\nIt will show a code. Type it here.", _auth_back())
 		open_url.call(reply["data"]["url"])
 

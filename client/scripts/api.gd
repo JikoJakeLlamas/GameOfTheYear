@@ -116,7 +116,7 @@ func _send(method: HTTPClient.Method, path: String, body: Dictionary = {}, attem
 			retrying.emit()
 			await get_tree().create_timer(0.5 * attempt).timeout
 		var http := HTTPRequest.new()
-		http.timeout = TIMEOUT
+		http.timeout = TIMEOUT * (3.0 if OS.has_feature("web") else 1.0)  # a browser can be busy for a while
 		add_child(http)
 		var reply: Array = [HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray()]
 		if http.request(base_url + path, headers, method, payload) == OK:

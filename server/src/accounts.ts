@@ -35,7 +35,7 @@ export class Accounts {
   private game: Game;
   private mailer: Mailer;
   private facebook: Facebook | null;
-  private facebookStates = new Map<string, { tokenHash: string; expires: number }>();
+  private facebookStates = new Map<string, { tokenHash: string; expires: number; web: boolean }>();
   private perIp: Limiter;
 
   constructor(game: Game, mailer: Mailer, facebook: Facebook | null) {
@@ -75,15 +75,21 @@ export class Accounts {
     return { sent: true };
   }
 
-  startFacebook(token: string) {
+  /** With web: true the player comes back to the game in the same browser, without typing a code. */
+  startFacebook(token: string, body: Params = {}) {
     if (!this.facebook) throw new GameError(503, 'facebook_off');
     const tokenHash = validToken(token);
     const now = this.game.now();
     for (const [state, s] of this.facebookStates) if (s.expires < now) this.facebookStates.delete(state);
     if (this.facebookStates.size > 5000) throw new GameError(429, 'slow_down');
     const state = randomBytes(24).toString('hex');
-    this.facebookStates.set(state, { tokenHash, expires: now + CODE_MS });
+    this.facebookStates.set(state, { tokenHash, expires: now + CODE_MS, web: body.web === true });
     return { url: this.facebook.loginUrl(state) };
+  }
+
+  /** Whether the login that comes back began in the game on the website. */
+  isFromWeb(state: string) {
+    return this.facebookStates.get(state)?.web ?? false;
   }
 
   /** Called by the browser when Facebook sends the player back. Returns the code to show. */

@@ -1,0 +1,24 @@
+{
+  "id": "/",
+  "name": "Llama Town",
+  "short_name": "Llama Town",
+  "description": "A cozy farm and a friendly town with llamas. Grow crops, raise animals and meet your friends.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#2b1d14",
+  "theme_color": "#2b1d14",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "/screen-farm.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "Your farm" },
+    { "src": "/screen-town.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "The town" }
+  ]
+}

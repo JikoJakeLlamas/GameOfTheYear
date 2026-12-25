@@ -465,6 +465,10 @@ func open_settings() -> void:
 		"medium": "Shadows, with a slightly softer picture. Good for most phones.",
 		"high": "Everything as sharp and smooth as it can be.",
 	}[Graphics.level]))
+	if OS.has_feature("web") and JavaScriptBridge.get_interface("window").canInstall():
+		box.add_child(_button("Install", "Install the game on this device", func() -> void:
+			JavaScriptBridge.get_interface("window").installGame()
+			open_account.call_deferred(), BLUE))
 	box.add_child(_button("Back", "Back", func() -> void: open_account.call_deferred(), BROWN))
 
 

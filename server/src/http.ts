@@ -8,6 +8,7 @@ import type { Facebook } from './facebook.ts';
 import { Friends } from './friends.ts';
 import { catalog, GameError, type Game } from './game.ts';
 import { createMailer, type Mailer } from './mailer.ts';
+import { POLICIES } from './policies.ts';
 import { Post } from './post.ts';
 import { Town } from './town.ts';
 import { Website } from './website.ts';
@@ -28,6 +29,8 @@ export type Services = {
   ipHeader?: string;
   /** Where the game for the browser is. */
   webDir?: string;
+  /** Shown on the privacy pages. */
+  contact?: string;
 };
 
 async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -62,6 +65,12 @@ const browserPage = (title: string, body: string) => `<!DOCTYPE html><html lang=
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Llama Town</title>
 <style nonce="NONCE">body{font:20px/1.5 system-ui,sans-serif;text-align:center;padding:10vh 20px;background:#f6f1e7;color:#33271a}b{display:block;font-size:52px;letter-spacing:8px;margin:20px}</style>
 <h1>${title}</h1>${body}</html>`;
+
+const policyPage = ({ title, body }: { title: string; body: string }, contact?: string) => `<!DOCTYPE html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} - Llama Town</title>
+<style nonce="NONCE">body{font:18px/1.6 system-ui,sans-serif;max-width:680px;margin:0 auto;padding:32px 20px;background:#f6f1e7;color:#33271a}h1{line-height:1.2}h2{margin-top:32px;font-size:22px}li p{margin:8px 0}a{color:#1f6f3a}</style>
+<h1>${title}</h1>${body}${contact ? `<h2>Questions</h2><p>Write to ${contact.replace(/[<>&"]/g, '')}.</p>` : ''}
+<p><a href="/">Llama Town</a> | <a href="/privacy">Privacy</a> | <a href="/terms">Terms</a> | <a href="/delete-data">Delete your data</a></p></html>`;
 
 export function createApp(game: Game, services: Services = {}) {
   const accounts = new Accounts(game, services.mailer ?? createMailer({}), services.facebook ?? null);
@@ -166,12 +175,19 @@ export function createApp(game: Game, services: Services = {}) {
       if (is('GET', '/admin')) return sendPage(res, 200, ADMIN_PAGE);
       if (path.startsWith('/admin/api/')) return adminApi(req, res, path.slice('/admin/api/'.length), url.searchParams);
     }
+    if (req.method === 'GET' && Object.hasOwn(POLICIES, path)) return sendPage(res, 200, policyPage(POLICIES[path], services.contact));
     if (is('GET', '/auth/facebook/callback')) {
+      const state = url.searchParams.get('state') ?? '';
+      const web = accounts.isFromWeb(state);
+      // What comes after # stays in the browser, and the code only works for the login key that asked for it.
+      const toGame = (login: string) => void res.writeHead(303, { location: '/#login=' + login, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }).end();
       try {
-        const code = await accounts.finishFacebook(url.searchParams.get('state') ?? '', url.searchParams.get('code') ?? '');
+        const code = await accounts.finishFacebook(state, url.searchParams.get('code') ?? '');
+        if (web) return toGame(code);
         return sendPage(res, 200, browserPage('Almost done', `<p>Go back to the game and type this code:</p><b>${code}</b><p>Only type it in your own game. Never send it to anyone.</p>`));
       } catch (e) {
         if (!(e instanceof GameError)) console.error('Facebook login failed:', e instanceof Error ? e.message : e);
+        if (web) return toGame('failed');
         return sendPage(res, 400, browserPage('Facebook login did not finish', '<p>Go back to the game and try again.</p>'));
       }
     }
@@ -193,7 +209,7 @@ export function createApp(game: Game, services: Services = {}) {
     if (path === '/v1/friends' || path.startsWith('/v1/friends/')) return friendsApi(req, game.authenticate(token), path.slice('/v1/friends'.length));
     if (is('POST', '/v1/register')) return game.register(token, await readJson(req));
     if (is('POST', '/v1/auth/email')) return accounts.requestEmailCode(token, await readJson(req), ip);
-    if (is('POST', '/v1/auth/facebook')) return accounts.startFacebook(token);
+    if (is('POST', '/v1/auth/facebook')) return accounts.startFacebook(token, await readJson(req));
     if (is('POST', '/v1/auth/verify')) return accounts.verify(token, await readJson(req));
     if (is('POST', '/v1/auth/signout')) return accounts.signOut(token);
     if (is('POST', '/v1/auth/delete')) return accounts.deleteAccount(token, await readJson(req));

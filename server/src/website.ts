@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream';
 import { brotliDecompressSync, createBrotliDecompress } from 'node:zlib';
 
-const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', wasm: 'application/wasm', pck: 'application/octet-stream', png: 'image/png' };
+const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', wasm: 'application/wasm', pck: 'application/octet-stream', png: 'image/png', jpg: 'image/jpeg', webmanifest: 'application/manifest+json' };
 
 /** The game for the browser, made by build-web.bat. Its big files are stored compressed. */
 export class Website {
@@ -37,7 +37,7 @@ export class Website {
           'cache-control': 'no-cache',
           'referrer-policy': 'no-referrer',
           'x-content-type-options': 'nosniff',
-          'content-security-policy': `default-src 'none'; connect-src 'self' ws: wss: blob: data:; img-src 'self' blob: data:; media-src 'self' blob: data:; style-src 'nonce-${nonce}' 'unsafe-inline'; style-src-attr 'unsafe-inline'; script-src 'self' 'nonce-${nonce}' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
+          'content-security-policy': `default-src 'none'; connect-src 'self' ws: wss: blob: data:; img-src 'self' blob: data:; media-src 'self' blob: data:; style-src 'nonce-${nonce}' 'unsafe-inline'; style-src-attr 'unsafe-inline'; script-src 'self' 'nonce-${nonce}' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
         })
         .end(this.page.replaceAll('NONCE', nonce));
       return true;
