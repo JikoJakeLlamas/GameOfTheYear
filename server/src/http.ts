@@ -29,6 +29,8 @@ export type Services = {
   ipHeader?: string;
   /** Where the game for the browser is. */
   webDir?: string;
+  /** The addresses of the website, such as https://game.example. Players are only ever sent back to one of these. */
+  homes?: string[];
   /** Shown on the privacy pages. */
   contact?: string;
 };
@@ -178,16 +180,16 @@ export function createApp(game: Game, services: Services = {}) {
     if (req.method === 'GET' && Object.hasOwn(POLICIES, path)) return sendPage(res, 200, policyPage(POLICIES[path], services.contact));
     if (is('GET', '/auth/facebook/callback')) {
       const state = url.searchParams.get('state') ?? '';
-      const web = accounts.isFromWeb(state);
-      // What comes after # stays in the browser, and the code only works for the login key that asked for it.
-      const toGame = (login: string) => void res.writeHead(303, { location: '/#login=' + login, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }).end();
+      const home = accounts.homeOf(state);
+      // Back to the address where they began: the login key is kept there. What comes after # stays in the browser.
+      const toGame = (login: string) => void res.writeHead(303, { location: `${home}/#login=${login}`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }).end();
       try {
         const code = await accounts.finishFacebook(state, url.searchParams.get('code') ?? '');
-        if (web) return toGame(code);
+        if (home !== null) return toGame(code);
         return sendPage(res, 200, browserPage('Almost done', `<p>Go back to the game and type this code:</p><b>${code}</b><p>Only type it in your own game. Never send it to anyone.</p>`));
       } catch (e) {
         if (!(e instanceof GameError)) console.error('Facebook login failed:', e instanceof Error ? e.message : e);
-        if (web) return toGame('failed');
+        if (home !== null) return toGame('failed');
         return sendPage(res, 400, browserPage('Facebook login did not finish', '<p>Go back to the game and try again.</p>'));
       }
     }
@@ -209,7 +211,7 @@ export function createApp(game: Game, services: Services = {}) {
     if (path === '/v1/friends' || path.startsWith('/v1/friends/')) return friendsApi(req, game.authenticate(token), path.slice('/v1/friends'.length));
     if (is('POST', '/v1/register')) return game.register(token, await readJson(req));
     if (is('POST', '/v1/auth/email')) return accounts.requestEmailCode(token, await readJson(req), ip);
-    if (is('POST', '/v1/auth/facebook')) return accounts.startFacebook(token, await readJson(req));
+    if (is('POST', '/v1/auth/facebook')) return accounts.startFacebook(token, (await readJson(req)).web === true ? (services.homes?.find((home) => new URL(home).host === req.headers.host) ?? '') : null);
     if (is('POST', '/v1/auth/verify')) return accounts.verify(token, await readJson(req));
     if (is('POST', '/v1/auth/signout')) return accounts.signOut(token);
     if (is('POST', '/v1/auth/delete')) return accounts.deleteAccount(token, await readJson(req));

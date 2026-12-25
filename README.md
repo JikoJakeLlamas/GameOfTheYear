@@ -49,7 +49,7 @@ Players sign in with a 6-digit email code or Facebook, with no password. The sam
 Both need your own service accounts. Copy `server/.env.example` to `server/.env`, fill it in, and restart the server.
 
 - **Email:** for Gmail, turn on 2-Step Verification, create an app password, and fill in `GMAIL_USER` and `GMAIL_APP_PASSWORD`. Players see that address, and Gmail sends about 500 emails a day. For any other mail service use `SMTP_URL` and `MAIL_FROM`. Until then, codes appear in the server window.
-- **Facebook:** create an app at developers.facebook.com, add Facebook Login, and register `<PUBLIC_URL>/auth/facebook/callback` as a valid redirect address. Put the app ID and secret in `.env`, or on Render under **Environment** as `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET`. Until then, the button is disabled. On the website players come straight back into the game; the Android app shows a code to type.
+- **Facebook:** create an app at developers.facebook.com, add Facebook Login, and register `<PUBLIC_URL>/auth/facebook/callback` as a valid redirect address. Put the app ID and secret in `.env`, or on Render under **Environment** as `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET`. Until then, the button is disabled. When the website has its own domain, set `PUBLIC_URL` to it; players return to the address they began on. On the website players come straight back into the game; the Android app shows a code to type.
 - **Pages Facebook and the app stores ask for:** `/privacy`, `/terms` and `/delete-data` on the server's address, from `server/src/policies.ts`. Read them before release, and change them when the game keeps something new. They show `CONTACT_EMAIL`, or else `GMAIL_USER`.
 
 ## Layout

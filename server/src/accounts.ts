@@ -35,7 +35,7 @@ export class Accounts {
   private game: Game;
   private mailer: Mailer;
   private facebook: Facebook | null;
-  private facebookStates = new Map<string, { tokenHash: string; expires: number; web: boolean }>();
+  private facebookStates = new Map<string, { tokenHash: string; expires: number; web: string | null }>();
   private perIp: Limiter;
 
   constructor(game: Game, mailer: Mailer, facebook: Facebook | null) {
@@ -75,21 +75,21 @@ export class Accounts {
     return { sent: true };
   }
 
-  /** With web: true the player comes back to the game in the same browser, without typing a code. */
-  startFacebook(token: string, body: Params = {}) {
+  /** home is the address of the website the player is on. They come back to it without typing a code. In the app it is null. */
+  startFacebook(token: string, home: string | null = null) {
     if (!this.facebook) throw new GameError(503, 'facebook_off');
     const tokenHash = validToken(token);
     const now = this.game.now();
     for (const [state, s] of this.facebookStates) if (s.expires < now) this.facebookStates.delete(state);
     if (this.facebookStates.size > 5000) throw new GameError(429, 'slow_down');
     const state = randomBytes(24).toString('hex');
-    this.facebookStates.set(state, { tokenHash, expires: now + CODE_MS, web: body.web === true });
+    this.facebookStates.set(state, { tokenHash, expires: now + CODE_MS, web: home });
     return { url: this.facebook.loginUrl(state) };
   }
 
-  /** Whether the login that comes back began in the game on the website. */
-  isFromWeb(state: string) {
-    return this.facebookStates.get(state)?.web ?? false;
+  /** The website where the login that comes back began, or null for the app. */
+  homeOf(state: string) {
+    return this.facebookStates.get(state)?.web ?? null;
   }
 
   /** Called by the browser when Facebook sends the player back. Returns the code to show. */

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { createServer, type Server } from 'node:http';
+import { once } from 'node:events';
+import { createServer, type IncomingMessage, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -119,7 +120,7 @@ test('facebook: full login through a fake Facebook, retrieval, and forged return
     }),
   );
   const facebook = createFacebook({ appId: 'app', appSecret: 'secret', publicUrl: 'https://game.example', dialogBase: fake, graphBase: fake });
-  const base = await listen(createApp(new Game(':memory:'), { facebook }));
+  const base = await listen(createApp(new Game(':memory:'), { facebook, homes: ['https://game.example', 'https://old.example'] }));
   const post = async (token: string, path: string, body = {}) =>
     (await fetch(base + path, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) })).json() as Promise<any>;
   const login = async (token: string) => {
@@ -147,6 +148,16 @@ test('facebook: full login through a fake Facebook, retrieval, and forged return
   assert.match(landed!, /^\/#login=\d{6}$/);
   assert.equal((await post('d'.repeat(64), '/v1/auth/verify', { code: landed!.slice(-6) })).error, 'code_expired', 'only for the browser that asked');
   assert.equal((await post(OTHER, '/v1/auth/verify', { code: landed!.slice(-6) })).status, 'signed_in');
+  // With two addresses, players return to the one they began on, and never to a stranger's.
+  const from = async (host: string) => {
+    const req = request(base + '/v1/auth/facebook', { method: 'POST', headers: { host, authorization: `Bearer ${OTHER}` } });
+    req.end('{"web":true}');
+    const [res] = (await once(req, 'response')) as [IncomingMessage];
+    const { url } = JSON.parse(Buffer.concat(await res.toArray()).toString()) as { url: string };
+    return back('code=fb-code&state=' + new URL(url).searchParams.get('state'));
+  };
+  assert.match((await from('old.example'))!, /^https:\/\/old\.example\/#login=\d{6}$/);
+  assert.match((await from('evil.example'))!, /^\/#login=\d{6}$/);
   assert.equal(await back('error=access_denied&state=' + (await start(OTHER))), '/#login=failed');
   for (const path of ['/privacy', '/terms', '/delete-data']) assert.match(await (await fetch(base + path)).text(), /Llama Town/);
 });

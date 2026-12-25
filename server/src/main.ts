@@ -16,13 +16,14 @@ const dataDir = env.DATA_DIR || join(root, 'data');
 mkdirSync(dataDir, { recursive: true });
 
 const mailer = createMailer(env);
+const homes = [env.PUBLIC_URL, env.RENDER_EXTERNAL_URL].filter((home) => home !== undefined && home !== '').map((home) => home!.replace(/\/$/, ''));
 const facebook =
   env.FACEBOOK_APP_ID && env.FACEBOOK_APP_SECRET
-    ? createFacebook({ appId: env.FACEBOOK_APP_ID, appSecret: env.FACEBOOK_APP_SECRET, publicUrl: (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || `http://localhost:${port}`).replace(/\/$/, '') })
+    ? createFacebook({ appId: env.FACEBOOK_APP_ID, appSecret: env.FACEBOOK_APP_SECRET, publicUrl: homes[0] ?? `http://localhost:${port}` })
     : null;
 
 const game = new Game(join(dataDir, 'llama-town.db'));
-const app = createApp(game, { mailer, facebook, adminRemote: env.ADMIN_REMOTE === '1', trustProxy: env.TRUST_PROXY === '1', ipHeader: env.CLIENT_IP_HEADER || undefined, contact: env.CONTACT_EMAIL || env.GMAIL_USER || undefined });
+const app = createApp(game, { mailer, facebook, adminRemote: env.ADMIN_REMOTE === '1', trustProxy: env.TRUST_PROXY === '1', ipHeader: env.CLIENT_IP_HEADER || undefined, homes, contact: env.CONTACT_EMAIL || env.GMAIL_USER || undefined });
 const server = app.listen(port, host, () => {
   console.log(`Llama Town server: http://${host}:${port}`);
   console.log(`Admin page:        http://localhost:${port}/admin`);
