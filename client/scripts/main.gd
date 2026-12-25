@@ -44,6 +44,7 @@ const MESSAGES := {
 	"bad_email": "That email does not look right.",
 	"code_just_sent": "A code was just sent. Check your email or wait a minute.",
 	"too_many_codes": "Too many codes. Please try again in an hour.",
+	"mail_off": "Email is not ready yet. Play as guest for now, and save your farm later.",
 	"mail_failed": "The email could not be sent. Please try again later.",
 	"wrong_code": "Wrong code. Check it and try again.",
 	"code_expired": "This code no longer works. Please ask for a new one.",

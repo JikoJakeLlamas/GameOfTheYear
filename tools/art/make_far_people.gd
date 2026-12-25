@@ -2,7 +2,8 @@ extends SceneTree
 ## Makes a light copy of every part of a person, for when the camera is far. Run it after make_people.gd:
 ## godot --headless --path client -s ../tools/art/make_far_people.gd
 ## The game already draws the simpler shape at that distance, but the graphics chip still bends every point of the full one.
-## The copy holds only the points of that simpler shape, so it looks the same and costs much less.
+## The copy holds only the points of that simpler shape, so it looks the same and costs much less. Its bones are in the two
+## custom channels, because person.gdshader bends it while drawing: the engine's own way is very slow in browsers on Windows.
 
 const FOLDER := "res://art/people/"
 const EDGE := 0.015  # how far the shape may be off, in tiles: under a pixel at the usual distance
@@ -42,6 +43,7 @@ func _make(file: String) -> void:
 		if arrays[kind] == null:
 			continue
 		var each: int = arrays[kind].size() / count
+		assert(each == 4 or kind not in [Mesh.ARRAY_BONES, Mesh.ARRAY_WEIGHTS])
 		var less: Variant = arrays[kind].duplicate()
 		less.resize(kept.size() * each)
 		for i in kept.size():
@@ -49,7 +51,16 @@ func _make(file: String) -> void:
 				less[i * each + part] = arrays[kind][kept[i] * each + part]
 		arrays[kind] = less
 	arrays[Mesh.ARRAY_INDEX] = index
+	var which := PackedByteArray()
+	var weight := PackedByteArray()
+	for i in kept.size() * 4:
+		which.append(arrays[Mesh.ARRAY_BONES][i])
+		weight.append(roundi(arrays[Mesh.ARRAY_WEIGHTS][i] * 255.0))
+	arrays[Mesh.ARRAY_CUSTOM0] = which
+	arrays[Mesh.ARRAY_CUSTOM1] = weight
+	arrays[Mesh.ARRAY_BONES] = null
+	arrays[Mesh.ARRAY_WEIGHTS] = null
 	var light := ArrayMesh.new()
-	light.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, full.surface_get_format(0) & ~((1 << Mesh.ARRAY_MAX) - 1))
+	light.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT))
 	ResourceSaver.save(light, FOLDER + "far/" + file, ResourceSaver.FLAG_COMPRESS)
 	print("%s: %d -> %d points, %d -> %d triangles" % [file, count, kept.size(), had / 3, index.size() / 3])

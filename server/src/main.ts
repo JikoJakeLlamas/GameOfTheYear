@@ -15,7 +15,7 @@ const port = Number(env.PORT || 8787);
 const dataDir = env.DATA_DIR || join(root, 'data');
 mkdirSync(dataDir, { recursive: true });
 
-const mailer = createMailer(env.SMTP_URL, env.MAIL_FROM);
+const mailer = createMailer(env);
 const facebook =
   env.FACEBOOK_APP_ID && env.FACEBOOK_APP_SECRET
     ? createFacebook({ appId: env.FACEBOOK_APP_ID, appSecret: env.FACEBOOK_APP_SECRET, publicUrl: (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || `http://localhost:${port}`).replace(/\/$/, '') })
@@ -26,7 +26,12 @@ const app = createApp(game, { mailer, facebook, adminRemote: env.ADMIN_REMOTE ==
 const server = app.listen(port, host, () => {
   console.log(`Llama Town server: http://${host}:${port}`);
   console.log(`Admin page:        http://localhost:${port}/admin`);
-  if (!mailer.live) console.log('Email: TEST MODE. Login codes appear in this window.');
+  if (mailer.off) console.log('Email login: OFF. Set GMAIL_USER and GMAIL_APP_PASSWORD under Environment.');
+  else if (!mailer.live) console.log('Email: TEST MODE. Login codes appear in this window.');
+  mailer.check?.().then(
+    () => console.log('Email login: ready.'),
+    (e: Error) => console.error('Email login: NOT WORKING.', e.message),
+  );
   if (!facebook) console.log('Facebook login: off (no app ID and secret in server/.env).');
 });
 

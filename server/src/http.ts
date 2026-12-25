@@ -64,7 +64,7 @@ const browserPage = (title: string, body: string) => `<!DOCTYPE html><html lang=
 <h1>${title}</h1>${body}</html>`;
 
 export function createApp(game: Game, services: Services = {}) {
-  const accounts = new Accounts(game, services.mailer ?? createMailer(undefined, undefined), services.facebook ?? null);
+  const accounts = new Accounts(game, services.mailer ?? createMailer({}), services.facebook ?? null);
   const admin = new Admin(game);
   const friends = new Friends(game);
   const post = new Post(game, friends);

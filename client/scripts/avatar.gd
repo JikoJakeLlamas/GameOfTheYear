@@ -37,6 +37,8 @@ var _body := "man"
 var _bones: Skeleton3D
 var _since_pose := randf_range(0.0, 0.12)  # so that not everyone moves in the same frame
 var _far := false
+var _skin: Skin
+var _unbend: Array[Transform3D] = []  # takes each bone back to where it was sculpted
 var _face: ShaderMaterial
 var _blink := randf_range(1.0, 4.0)  # seconds until the eyes close
 var _act := ""  # one of ACTS, or empty
@@ -87,19 +89,23 @@ func dress(look: Dictionary) -> void:
 	add_child(_bones)
 	var material := _material(look)
 	_face = material
-	var skin := _bones.create_skin_from_rest_transforms()
+	material.set_shader_parameter("bends", _far)
+	_skin = _bones.create_skin_from_rest_transforms()
+	_unbend.clear()
+	for bone in JOINTS.size():
+		_unbend.append(_bones.get_bone_global_rest(bone).affine_inverse())
 	for part in _parts(look):
 		var model := MeshInstance3D.new()
-		model.mesh = _shape(part, _far)
 		model.set_meta("part", part)
 		model.material_override = material
-		model.skin = skin
 		if part in ["wear_straw", "wear_cap"]:
 			model.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # or the face is always dark
 		_bones.add_child(model)
-		model.skeleton = NodePath("..")
+		_give_shape(model)
 	_bones.set_bone_pose_scale(HEAD, Vector3.ONE * HEAD_SIZE)
 	_pose()
+	if _far:
+		_send_bones()
 
 
 ## On a vehicle everyone is the same size, so that hands and feet reach what they should.
@@ -267,6 +273,8 @@ func _process(delta: float) -> void:
 		if _since_pose >= _pose_every():
 			_since_pose = 0.0
 			_pose()
+			if _far:
+				_send_bones()
 		_blink -= delta
 		if _blink < 0.14:
 			_face.set_shader_parameter("open", clampf(absf(_blink - 0.07) / 0.07, 0.0, 1.0))
@@ -274,14 +282,11 @@ func _process(delta: float) -> void:
 				_blink = randf_range(2.0, 5.5)
 
 
-## Each new pose makes the graphics chip bend the whole skin again. Someone who only stands and breathes, seen from the
-## usual distance, looks the same with fewer of them, and a town full of people stays smooth in a browser.
+## Someone who only stands and breathes, seen from the usual distance, looks the same with fewer new poses.
 func _pose_every() -> float:
 	if _act_weight > 0.0 or not _far:
 		return 0.0
-	if _stride > 0.0:
-		return 0.028 if Graphics.saves_work() else 0.0
-	return 0.12
+	return 0.0 if _stride > 0.0 else 0.1
 
 
 ## Takes the light copies of all parts when the camera is far, and the full ones when it is near.
@@ -291,13 +296,30 @@ func _fit_distance() -> void:
 	if far == _far:
 		return
 	_far = far
+	_since_pose = INF
+	_face.set_shader_parameter("bends", far)
 	for model in _bones.get_children():
 		if model is MeshInstance3D:
-			model.mesh = _shape(model.get_meta("part"), far)
+			_give_shape(model)
 
 
-static func _shape(part: String, far: bool) -> Mesh:
-	return load("res://art/people/%s%s.res" % ["far/" if far else "", part])
+func _give_shape(model: MeshInstance3D) -> void:
+	model.mesh = load("res://art/people/%s%s.res" % ["far/" if _far else "", model.get_meta("part")])
+	model.skin = null if _far else _skin
+	model.skeleton = NodePath() if _far else NodePath("..")
+	model.extra_cull_margin = 1.0 if _far else 0.0  # the engine does not know how far the arms reach
+
+
+## Tells person.gdshader where the bones are now.
+func _send_bones() -> void:
+	var rows := PackedVector4Array()
+	for bone in JOINTS.size():
+		var move := _bones.get_bone_global_pose(bone) * _unbend[bone]
+		var b := move.basis
+		rows.append(Vector4(b.x.x, b.y.x, b.z.x, move.origin.x))
+		rows.append(Vector4(b.x.y, b.y.y, b.z.y, move.origin.y))
+		rows.append(Vector4(b.x.z, b.y.z, b.z.z, move.origin.z))
+	_face.set_shader_parameter("bones", rows)
 
 
 ## Turns the wheels as far as the road went by.

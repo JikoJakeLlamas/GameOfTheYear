@@ -16,6 +16,8 @@ uniform vec4 shadow;
 uniform float glam;
 uniform float freckles;
 uniform float open = 1.0; // the eyes
+uniform bool bends = false; // the light copies for far away: bent here, not by the engine
+uniform vec4 bones[33]; // three rows for each bone
 varying vec3 spot; // where the skin was before the bones moved it, so patterns stay in place
 varying float ahead; // how much this part of the body faces forward
 varying flat int stuff;
@@ -26,6 +28,21 @@ vec3 to_linear(vec3 c) {
 }
 
 void vertex() {
+	if (bends) {
+		ivec4 which = ivec4(CUSTOM0 * 255.0 + 0.5) * 3;
+		vec4 weight = CUSTOM1 / dot(CUSTOM1, vec4(1.0));
+		vec4 x = vec4(0.0);
+		vec4 y = vec4(0.0);
+		vec4 z = vec4(0.0);
+		for (int i = 0; i < 4; i++) {
+			x += bones[which[i]] * weight[i];
+			y += bones[which[i] + 1] * weight[i];
+			z += bones[which[i] + 2] * weight[i];
+		}
+		vec4 at = vec4(VERTEX, 1.0);
+		VERTEX = vec3(dot(x, at), dot(y, at), dot(z, at));
+		NORMAL = normalize(vec3(dot(x.xyz, NORMAL), dot(y.xyz, NORMAL), dot(z.xyz, NORMAL)));
+	}
 	vec4 part = palette[int(COLOR.r * 255.0 + 0.5)];
 	stuff = int(part.a + 0.5);
 	dye = part.rgb * mix(1.0, COLOR.g, stuff == 1 || stuff == 2 ? 0.6 : 1.0);

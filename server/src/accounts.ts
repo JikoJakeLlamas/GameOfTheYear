@@ -49,10 +49,11 @@ export class Accounts {
   }
 
   config() {
-    return { email: this.mailer.live ? 'live' : 'test', facebook: this.facebook !== null };
+    return { email: this.mailer.off ? 'off' : this.mailer.live ? 'live' : 'test', facebook: this.facebook !== null };
   }
 
   async requestEmailCode(token: string, body: Params, ip: string) {
+    if (this.mailer.off) throw new GameError(503, 'mail_off');
     const tokenHash = validToken(token);
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     if (email.length > 254 || !/^[^\s@<>"',;:()[\]\\]+@[^\s@<>"',;:()[\]\\]+\.[a-z\d-]{2,}$/.test(email)) throw new GameError(400, 'bad_email');

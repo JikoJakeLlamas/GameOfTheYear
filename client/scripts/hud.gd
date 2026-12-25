@@ -348,7 +348,10 @@ func show_title() -> void:
 
 func _sign_in_buttons(box: VBoxContainer, account: Dictionary, back: Callable) -> void:
 	if not account.has("email"):
-		box.add_child(_button("Email", "Continue with email", func() -> void: show_email(back), GREEN))
+		var ready: bool = auth_config["email"] != "off"
+		var email := _button("Email", "Continue with email" if ready else "Email (not ready yet)", func() -> void: show_email(back), GREEN)
+		email.disabled = not ready
+		box.add_child(email)
 	if not account.has("facebook"):
 		var on: bool = auth_config["facebook"]
 		var facebook := _button("Facebook", "Continue with Facebook" if on else "Facebook (not ready yet)", func() -> void: facebook_chosen.emit(), Color("#1866d6"))

@@ -29,6 +29,13 @@ $GODOT_HEAD_INCLUDE
 <button id="full" hidden>Full screen</button>
 <script nonce="NONCE" src="$GODOT_URL"></script>
 <script nonce="NONCE">
+// The engine prepares every material for lamps too, and Windows takes 5 to 9 seconds for each: over a minute of a frozen
+// screen on the first visit. The game has one light, the sun (daylight.gd). Take this out if a lamp node is ever added.
+const setSource = WebGL2RenderingContext.prototype.shaderSource;
+WebGL2RenderingContext.prototype.shaderSource = function (shader, text) {
+  const lamps = ['OMNI', 'SPOT', 'AREA'].map((kind) => '#define DISABLE_LIGHT_' + kind + '\n').join('');
+  setSource.call(this, shader, /^#define BASE_PASS$/m.test(text) ? text.replace(/^#version.*\n/, (first) => first + lamps) : text);
+};
 const config = $GODOT_CONFIG;
 const at = (id) => document.getElementById(id);
 const fail = (text) => { at('bar').hidden = true; at('note').textContent = text; at('cover').hidden = false; };

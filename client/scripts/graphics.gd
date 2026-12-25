@@ -13,12 +13,12 @@ static var settings_file := "user://graphics.cfg"
 static var level := "high"
 
 
-## What the player chose, or what suits this phone.
+## What the player chose, or what suits this device. Browsers draw slower than the app, so they start on medium.
 static func load_choice() -> void:
 	var file := ConfigFile.new()
 	file.load(settings_file)
 	var memory := int(OS.get_memory_info()["physical"])
-	var fitting := "medium" if OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile") and memory > 0 and memory < SMALL_PHONE else "high"
+	var fitting := "medium" if OS.has_feature("web") or OS.has_feature("mobile") and memory > 0 and memory < SMALL_PHONE else "high"
 	level = file.get_value("graphics", "level", fitting)
 	if not LEVELS.has(level):
 		level = fitting
