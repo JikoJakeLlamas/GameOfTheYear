@@ -63,6 +63,7 @@ const BAZAAR_KEEPER := Vector2i(49, 40)
 ## Puppies and kittens wait here for a home, next to who looks after them.
 const PET_PEN := Rect2i(30, 39, 4, 3)
 const PET_KEEPER := Vector2i(29, 39)
+const PET_PERCHES: Array[Vector3] = [Vector3(31.55, 1.03, 39.34), Vector3(32.2, 1.03, 39.34), Vector3(33.05, 1.05, 39.75)]
 ## Where last week's best animals of the Animal Show stand, next to its host.
 const STAGE := Rect2i(20, 36, 5, 2)
 const HOST := Vector2i(25, 37)
@@ -1107,6 +1108,13 @@ func _pet_corner() -> void:
 	for side: float in [-1.0, 1.0]:
 		for up: float in [-0.035, 0.035]:
 			kit.ball(home + Vector3(side * 0.12, 0.62 + up, 0.42), Vector3(0.09, 0.09, 0.045), Color("#fff6e4"), 10)
+	# A perch for the birds.
+	var perch := Vector3(31.87, 0, 39.34)
+	kit.tube(perch + Vector3(0, 0.03, 0), 0.24, 0.2, 0.06, plank.darkened(0.12), Vector3.ZERO, 18)
+	kit.tube(perch + Vector3(0, 0.5, 0), 0.05, 0.04, 0.96, plank, Vector3.ZERO, 10)
+	kit.tube(perch + Vector3(0, 1.0, 0), 0.032, 0.032, 1.2, plank.lightened(0.08), Vector3(0, 0, PI / 2.0), 10)
+	for side: float in [-1.0, 1.0]:
+		kit.ball(perch + Vector3(side * 0.6, 1.0, 0), Vector3.ONE * 0.1, Color("#f0c14b"), 10)
 	# A cushion in a basket for the kittens.
 	var nest := Vector3(30.85, 0, 39.70)
 	kit.tube(nest + Vector3(0, 0.07, 0), 0.46, 0.4, 0.14, Color("#b98148", MeshKit.WOODEN), Vector3.ZERO, 26)

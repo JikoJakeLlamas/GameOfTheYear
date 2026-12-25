@@ -173,7 +173,7 @@ test('logins from before accounts existed keep working, and stay signed out afte
     // Rebuild how version 0 stored a login.
     const db = new DatabaseSync(file);
     db.prepare('UPDATE players SET token_hash = ?').run(hash(PHONE));
-    db.exec('DROP TABLE sessions; DROP TABLE buildings; ALTER TABLE furniture DROP COLUMN storey; ALTER TABLE players DROP COLUMN suspended_reason; ALTER TABLE players DROP COLUMN visits_open; ALTER TABLE players DROP COLUMN energy; ALTER TABLE players DROP COLUMN energy_at; ALTER TABLE players DROP COLUMN land; ALTER TABLE players DROP COLUMN wardrobe; ALTER TABLE plantings DROP COLUMN fertilized; ALTER TABLE plantings DROP COLUMN watered; ALTER TABLE plantings DROP COLUMN pest; ALTER TABLE plantings DROP COLUMN pest_at; ALTER TABLE animals DROP COLUMN fur; ALTER TABLE animals DROP COLUMN rest_until; ' + ['points', 'settled'].map((c) => `ALTER TABLE players DROP COLUMN ${c};`).join('') + ' PRAGMA user_version = 0');
+    db.exec('DROP TABLE sessions; DROP TABLE buildings; ALTER TABLE furniture DROP COLUMN storey; ALTER TABLE players DROP COLUMN suspended_reason; ALTER TABLE players DROP COLUMN visits_open; ALTER TABLE players DROP COLUMN energy; ALTER TABLE players DROP COLUMN energy_at; ALTER TABLE players DROP COLUMN land; ALTER TABLE players DROP COLUMN wardrobe; ALTER TABLE plantings DROP COLUMN fertilized; ALTER TABLE plantings DROP COLUMN watered; ALTER TABLE plantings DROP COLUMN pest; ALTER TABLE plantings DROP COLUMN pest_at; ALTER TABLE animals DROP COLUMN fur; ALTER TABLE animals DROP COLUMN rest_until; ' + ['points', 'settled', 'soil_more'].map((c) => `ALTER TABLE players DROP COLUMN ${c};`).join('') + ' PRAGMA user_version = 0');
     db.close();
     game = new Game(file, () => 2000);
     game.authenticate(PHONE);
@@ -251,6 +251,10 @@ test('suspending blocks play and sign-in everywhere, and restoring brings the fa
   assert.throws(() => admin.paid(boss, id, { what: 'license', on: 1, reason: 'GCash 123' }), code('bad_request'));
   assert.equal(admin.paid(boss, id, { what: 'license', on: true, reason: 'GCash 123' }).paid.license, 1);
   assert.equal(admin.paid(boss, id, { what: 'license', on: false, reason: 'Paid back' }).paid.license, 0);
+  assert.equal(admin.cash(boss, id, { amount: 100, reason: 'GCash 123' }).cash, 100);
+  assert.equal(admin.cash(boss, id, { amount: -150, reason: 'Refunded' }).cash, -50);
+  for (const amount of [0, 1.5, '5', null]) assert.throws(() => admin.cash(boss, id, { amount, reason: 'GCash 123' }), code('bad_request'));
+  assert.throws(() => admin.cash(boss, id, { amount: 5, reason: '' }), code('bad_reason'));
   assert.throws(() => admin.paid(boss, id, { what: 'dog', on: false, reason: 'Paid back' }), code('nothing_here'));
   assert.throws(() => admin.paid(boss, id, { what: 'horse', on: true, reason: 'GCash 123' }), code('bad_request'));
   assert.equal(admin.paid(boss, id, { what: 'dog', on: true, reason: 'GCash 124' }).paid.dog, 1);

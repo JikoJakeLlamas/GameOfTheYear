@@ -1,7 +1,7 @@
 // Throwaway in-memory servers for the client end-to-end test, one per scenario so their clocks are independent.
 // POST /test/skip?ms=N moves a server's clock forward.
 // GET /test/suspend suspends everyone. GET /test/code answers with the last emailed code. /test/fb plays the part of Facebook.
-// GET /test/rich gives everyone 500 coins, /test/coins?to=30 that many, /test/points?to=199 so much for levels, /test/give?item=corn&qty=5 those, /test/pantry 10 of everything recipes need, /test/tired 20 energy. /test/graduate finishes everyone's first quests, /test/license gives everyone the pet travel license and two paid puppies and kittens. /test/sick makes everyone's bought animals ill, /test/bugs puts a snail on every growing crop, /test/fur?kind=cow&fur=brown+black colors everyone's first animal of a kind, /test/show fills the Animal Show and its stage, /test/album fills everyone's fish page and counts 150 caught fish. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
+// GET /test/rich gives everyone 500 coins, /test/coins?to=30 that many, /test/points?to=199 so much for levels, /test/give?item=corn&qty=5 those, /test/pantry 10 of everything recipes need, /test/tired 20 energy. /test/graduate finishes everyone's first quests, /test/cash?add=500 gives LlamaCash, /test/saved links everyone's farm to an email, /test/pay pays all open top-ups, /test/license gives everyone the town license for dogs and two paid puppies and kittens. /test/sick makes everyone's bought animals ill, /test/bugs puts a snail on every growing crop, /test/fur?kind=cow&fur=brown+black colors everyone's first animal of a kind, /test/show fills the Animal Show and its stage, /test/album fills everyone's fish page and counts 150 caught fish. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
 // GET /test/visitor?at=barangay brings them to the barangay farm instead, and /test/harvested?total=499 sets what was brought in this week.
 // No festival is held until /test/festival?id= starts one.
 // Every farm starts as one from before players could choose places, with a barn and all homes for animals, until /test/newcomers asks for farms as real new players get them.
@@ -12,9 +12,12 @@ import { createFacebook } from '../src/facebook.ts';
 import { catalog, Game } from '../src/game.ts';
 import { createApp } from '../src/http.ts';
 import { WebSocket } from 'ws';
-import { oldFarms } from './helpers.ts';
+import { oldFarms, wideLand } from './helpers.ts';
 
-const ports = process.argv.slice(2).map(Number);
+const realLand = process.argv.includes('real-land');
+const ports = process.argv.slice(2).filter((a) => a !== 'real-land').map(Number);
+// Most scenarios are about a farm with everything on it, which needs the wide land of before.
+if (!realLand) wideLand();
 const waiting: Record<string, { end(body: string): void }[]> = { '/test/ready': [], '/test/done': [] };
 let listening = 0;
 // Every run starts on the same Tuesday morning, so no test depends on the day it runs: weeks end on Mondays.
@@ -25,15 +28,23 @@ for (const port of ports) {
   let lastCode = '';
   let visitor: WebSocket | undefined;
   const heard: unknown[] = [];
+  const bills = new Map<string, { pesos: number; paid: boolean }>();
   const publicUrl = `http://127.0.0.1:${port}`;
   const fake = `${publicUrl}/test/fb`;
   const game = new Game(':memory:', () => Date.now() + shift + skipped);
   const begin = game.layout.begin;
-  oldFarms(game);
+  if (!realLand) oldFarms(game);
   game.weather.fixed = 'sunny';
   game.festivals.fixed = null; // the tests must not depend on the date
   const app = createApp(game, {
     mailer: { live: true, sendCode: async (_email, code) => void (lastCode = code) },
+    // Plays the payment company: /test/pay says that everything opened so far is paid.
+    payments: {
+      test: true,
+      open: async ({ reference, pesos }) => (bills.set(reference, { pesos, paid: false }), { session: reference, url: `https://pay.test/${reference}` }),
+      look: async (session) => ({ paid: bills.get(session)!.paid, pesos: bills.get(session)!.pesos, payment: `pay_${session}` }),
+      message: () => null,
+    },
     facebook: createFacebook({ appId: 'app', appSecret: 'secret', publicUrl, dialogBase: fake, graphBase: fake }),
   });
   const [handler] = app.listeners('request') as ((...a: unknown[]) => void)[];
@@ -124,6 +135,19 @@ for (const port of ports) {
       const put = game.db.prepare('INSERT OR REPLACE INTO quest_progress SELECT id, 0, ?, ?, 1 FROM players');
       for (const q of guide.slice(0, guide.findIndex((q) => q.id === url.searchParams.get('from')))) put.run(q.id, q.qty);
       game.db.exec('UPDATE players SET rev = rev + 1');
+      return res.end('{}');
+    }
+    if (url.pathname === '/test/pay') {
+      for (const bill of bills.values()) bill.paid = true;
+      return res.end('{}');
+    }
+    if (url.pathname === '/test/saved') {
+      for (const p of game.db.prepare('SELECT id FROM players').all()) game.db.prepare("INSERT INTO identities (provider, subject, player_id, label, created_at) VALUES ('email', ?, ?, 'tala@example.com', 0)").run(`tala${p.id}@example.com`, Number(p.id));
+      game.db.exec('UPDATE players SET rev = rev + 1');
+      return res.end('{}');
+    }
+    if (url.pathname === '/test/cash') {
+      for (const p of game.db.prepare('SELECT id FROM players').all()) game.wallet.adjust(Number(p.id), Number(url.searchParams.get('add')));
       return res.end('{}');
     }
     if (url.pathname === '/test/license') {

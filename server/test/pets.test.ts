@@ -21,19 +21,21 @@ function setup() {
   const me = join('1');
   game.db.exec('UPDATE players SET coins = 5000');
   const pay = (what: 'license' | 'dog' | 'cat', times = 1) => { for (let i = 0; i < times; i++) game.pets.setPaid(me.id, what, true); };
-  return { game, clock, join, pay, ...me };
+  const cash = (amount: number) => game.wallet.adjust(me.id, amount);
+  return { game, clock, join, pay, cash, ...me };
 }
 
 test('a pet is adopted with a name and comes along', () => {
   const { act, state, game, pay } = setup();
-  assert.deepEqual([kinds.dog!.php, kinds.cat!.php, catalog.pets.license.php], [150, 100, 50]);
-  assert.throws(() => act('adopt_pet', { kind: 'dog', coat: 'tan', name: 'Bantay' }), code('not_paid'));
+  assert.deepEqual([kinds.dog!.cash, kinds.cat!.cash, catalog.pets.license.cash], [150, 100, 50]);
+  assert.throws(() => act('adopt_pet', { kind: 'dog', coat: 'tan', name: 'Bantay' }), code('not_enough_cash'));
   pay('dog');
   assert.equal(state().petRules.paid.dog, 1);
-  assert.throws(() => act('adopt_pet', { kind: 'cat', coat: 'gray', name: 'Muning' }), code('not_paid'));
+  assert.throws(() => act('adopt_pet', { kind: 'cat', coat: 'gray', name: 'Muning' }), code('not_enough_cash'));
   act('adopt_pet', { kind: 'dog', coat: 'tan', name: 'Bantay' });
   assert.equal(state().coins, 5000);
-  assert.throws(() => act('adopt_pet', { kind: 'dog', coat: 'tan', name: 'Bantay' }), code('not_paid'));
+  assert.throws(() => act('adopt_pet', { kind: 'dog', coat: 'tan', name: 'Bantay' }), code('not_enough_cash'));
+  assert.throws(() => act('adopt_pet', { kind: 'dog', coat: 'husky', name: 'Bantay' }), code('not_enough_cash'));
   pay('cat', max + 1);
   const [dog] = state().pets;
   assert.deepEqual([dog!.name, dog!.coat, dog!.along, dog!.bond], ['Bantay', 'tan', true, 0]);
@@ -97,17 +99,58 @@ test('pets follow or stay, and need a license to be seen in town', () => {
   const { game, id, act, state, pay } = setup();
   pay('dog');
   act('adopt_pet', { kind: 'dog', coat: 'tan', name: 'Buddy' });
-  assert.deepEqual(state().petRules, { llamaFollows: true, licensed: false, paid: { dog: 0, cat: 0 } });
+  const paid = { dog: 0, cat: 0, llama: 0, bird: 0 };
+  assert.deepEqual(state().petRules, { llamaFollows: true, licensed: false, paid });
   assert.equal(game.pets.along(id), null);
   act('walk_llama', { follow: false });
   assert.equal(state().petRules.llamaFollows, false);
   for (const follow of [1, 'yes', null, undefined]) assert.throws(() => act('walk_llama', { follow }), code('bad_request'));
-  for (const action of ['license', 'set_license', 'buy_license']) assert.throws(() => act(action, { on: true }));
+  for (const action of ['license', 'set_license', 'add_cash', 'topup']) assert.throws(() => act(action, { on: true }));
+  assert.throws(() => act('buy_license'), code('not_enough_cash'));
   game.pets.setPaid(id, 'license', true);
-  assert.deepEqual(state().petRules, { llamaFollows: false, licensed: true, paid: { dog: 0, cat: 0 } });
+  assert.deepEqual(state().petRules, { llamaFollows: false, licensed: true, paid });
   assert.equal(game.pets.along(id)!.kind, 'dog');
   act('walk_llama', { follow: true });
-  assert.deepEqual(state().petRules, { llamaFollows: true, licensed: true, paid: { dog: 0, cat: 0 } });
+  assert.deepEqual(state().petRules, { llamaFollows: true, licensed: true, paid });
   game.pets.setPaid(id, 'license', false);
   assert.equal(game.pets.along(id), null);
+});
+
+test('LlamaCash buys premium pets and the license, once and at the right price', () => {
+  const { act, state, game, id, cash } = setup();
+  cash(2000);
+  let left = 2000;
+  for (const [kind, coat] of [['llama', 'brown'], ['llama', 'white'], ['dog', 'husky'], ['cat', 'persian'], ['bird', 'owl']] as const) {
+    act('adopt_pet', { kind, coat, name: 'Ganda' });
+    left -= kinds[kind]!.premium[coat]!;
+    assert.equal(state().cash, left);
+  }
+  act('adopt_pet', { kind: 'dog', coat: 'tan', name: 'Bantay' }); // an ordinary one costs less
+  assert.equal(state().cash, left -= kinds.dog!.cash);
+  assert.equal(state().coins, 5000);
+  // The same request twice is one purchase.
+  const again = { kind: 'bird', coat: 'parrot', name: 'Loro', requestId: 'same-request-1' };
+  game.act(id, 'adopt_pet', again);
+  game.act(id, 'adopt_pet', again);
+  assert.equal(state().cash, left -= 200);
+  act('buy_license');
+  assert.equal(state().cash, left - 50);
+  assert.throws(() => act('buy_license'), code('already_owned'));
+  for (const { premium, coats, names } of Object.values(kinds)) {
+    assert.equal(names.length, Object.keys(coats).length);
+    for (const coat of Object.keys(premium)) assert.ok(coats[coat]);
+  }
+});
+
+test('only a dog leaves the farm', () => {
+  const { act, state, game, id, cash } = setup();
+  cash(2000);
+  act('buy_license');
+  for (const [kind, coat] of [['cat', 'siamese'], ['bird', 'cockatoo'], ['llama', 'white']] as const) {
+    act('adopt_pet', { kind, coat, name: 'Ganda' });
+    assert.equal(state().pets.at(-1)!.along, true);
+    assert.equal(game.pets.along(id), null);
+  }
+  act('adopt_pet', { kind: 'dog', coat: 'corgi', name: 'Bantay' });
+  assert.equal(game.pets.along(id)!.coat, 'corgi');
 });

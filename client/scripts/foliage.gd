@@ -47,8 +47,15 @@ func crown(middle: Vector3, size: Vector3, count: int, card: float, kind: int, c
 
 ## `solid` holds the trunk and whatever else is not leaves.
 func build(solid: MeshKit, strength: float, stiff_height: float) -> ArrayMesh:
+	if solid._verts.is_empty():
+		return onto(ArrayMesh.new(), strength, stiff_height)
 	var mesh := solid.build()
 	mesh.surface_set_material(0, MeshKit.windy(strength, stiff_height))
+	return onto(mesh, strength, stiff_height)
+
+
+## Adds the leaves to a mesh.
+func onto(mesh: ArrayMesh, strength: float, stiff_height: float) -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = _verts
@@ -63,7 +70,7 @@ func build(solid: MeshKit, strength: float, stiff_height: float) -> ArrayMesh:
 	material.set_shader_parameter("paint", preload("res://art/paint_foliage.png"))
 	material.set_shader_parameter("strength", strength)
 	material.set_shader_parameter("stiff_height", stiff_height)
-	mesh.surface_set_material(1, material)
+	mesh.surface_set_material(mesh.get_surface_count() - 1, material)
 	mesh.custom_aabb = mesh.get_aabb().grow(0.5)  # the cards reach further than their middles
 	mesh.set_meta("own_wind", true)
 	return mesh

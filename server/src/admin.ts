@@ -125,6 +125,18 @@ export class Admin {
     return this.player(playerId);
   }
 
+  /** Adds LlamaCash that was paid another way, or takes back what was refunded. */
+  cash(adminId: number, playerId: number, body: Params) {
+    const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+    if (reason.length < 3 || reason.length > 200) throw new GameError(400, 'bad_reason');
+    this.game.transaction(() => {
+      if (!this.game.db.prepare('SELECT 1 FROM players WHERE id = ?').get(playerId)) throw new GameError(404, 'not_found');
+      this.game.wallet.adjust(playerId, body.amount);
+      this.log(adminId, playerId, 'cash', `${body.amount}: ${reason}`);
+    });
+    return this.player(playerId);
+  }
+
   /** The reported name is fine. */
   dismiss(adminId: number, playerId: number) {
     this.game.transaction(() => {
@@ -203,9 +215,10 @@ export class Admin {
       name: s.name,
       coins: s.coins,
       savings: s.bank.saved,
+      cash: s.cash,
+      topups: this.game.db.prepare('SELECT pesos, reference, payment, opened_at AS openedAt, paid_at AS paidAt FROM topups WHERE player_id = ? ORDER BY id DESC LIMIT 50').all(id),
       account: s.account,
-      paid: { license: s.petRules.licensed ? 1 : 0, ...s.petRules.paid } as Record<string, number>,
-      prices: { license: catalog.pets.license.php, ...Object.fromEntries(Object.entries(catalog.pets.kinds).map(([kind, about]) => [kind, about.php])) },
+      paid: { license: s.petRules.licensed ? 1 : 0, dog: s.petRules.paid.dog, cat: s.petRules.paid.cat } as Record<string, number>,
       devices: this.game.db.prepare('SELECT created_at AS since, seen_at AS seenAt FROM sessions WHERE player_id = ? ORDER BY seen_at DESC').all(id),
       crops: s.plantings.length,
       items: Object.entries(s.inventory).map(([item, qty]) => ({ name: catalog.items[item]?.name ?? item, qty })),

@@ -5,13 +5,14 @@ extends Node3D
 const WALK := 4.5
 ## Parts of a person, each with its own color in the palette.
 enum {SKIN, FACE, HAIR, BROW, SHIRT, TRIM, PANTS, SEAM, THREAD, METAL, SHOE, SOLE, WHITE, DARK, STRAW, ACCENT, LEAF, PARTS}
-enum {HIPS, SPINE, HEAD, ARM_L, FOREARM_L, ARM_R, FOREARM_R, THIGH_L, SHIN_L, THIGH_R, SHIN_R}
-## Where each bone turns, and the bone it hangs from. Left is +x.
+enum {HIPS, SPINE, HEAD, ARM_L, FOREARM_L, ARM_R, FOREARM_R, THIGH_L, SHIN_L, THIGH_R, SHIN_R, FOOT_L, FOOT_R}
+## Where each bone turns, and the bone it hangs from. Left is +x. The adventurers of hero.gd have their own, and feet too.
 const JOINTS: Array = [
 	[Vector3(0, 0.84, 0), -1], [Vector3(0, 0.95, 0), HIPS], [Vector3(0, 1.36, -0.005), SPINE],
 	[Vector3(0.152, 1.222, -0.005), SPINE], [Vector3(0.235, 1.0, -0.012), ARM_L], [Vector3(-0.152, 1.222, -0.005), SPINE], [Vector3(-0.235, 1.0, -0.012), ARM_R],
 	[Vector3(0.078, 0.8, 0), HIPS], [Vector3(0.087, 0.44, 0.008), THIGH_L], [Vector3(-0.078, 0.8, 0), HIPS], [Vector3(-0.087, 0.44, 0.008), THIGH_R],
 ]
+const FEET := [SHIN_L, SHIN_R]  # the bones they hang from
 ## How much further out than in JOINTS the shoulders are, and how tall someone is.
 const BROAD := {"man": 0.03, "woman": -0.017}
 const HEAD_SIZE := 0.92  # a person is about five heads tall
@@ -25,6 +26,7 @@ enum Stuff {PLAIN, SKIN, FACE, HAIR, CLOTH, STRIPES, CHECKS, DOTS, FLOWERS, DENI
 ## Used for whatever a look leaves out, as in farms made before there was a choice.
 const USUAL := {
 	"body": "man", "eyes": "#5b3a22", "style": "short", "outfit": "overalls", "print": "plain", "pants": "#3c5488", "shoes": "boots", "shoe_color": "#8a5630",
+	"nose": "1", "eye_shape": "1", "brows": "1", "chin": "1", "face": "1", "ears": "1", "build": "1", "hairdo": "1",
 	"lips": "none", "shadow": "none", "blush": "none", "lashes": "natural", "freckles": "no", "hat": "none", "extra": "none", "accent": "#c4402c",
 }
 
@@ -40,6 +42,10 @@ var _far := false
 var _skin: Skin
 var _unbend: Array[Transform3D] = []  # takes each bone back to where it was sculpted
 var _face: ShaderMaterial
+var _materials: Array[ShaderMaterial] = []  # all that bend the light copies, with the one of the face
+var _look := {}
+var _hero := false  # one of the adventurers of hero.gd
+var _hips := Vector3.ZERO  # where they are in someone who stands
 var _blink := randf_range(1.0, 4.0)  # seconds until the eyes close
 var _act := ""  # one of ACTS, or empty
 var _act_for := 0.0  # seconds since it began
@@ -75,34 +81,55 @@ func dress(look: Dictionary) -> void:
 		_bones.free()
 	look = look.merged(USUAL)
 	_body = look["body"]
-	_arms_out = (0.26 if look["outfit"] in ["dress", "skirt"] else 0.15) + (0.06 if _body == "man" else 0.0)
+	_look = look
+	_hero = Hero.is_one(look)
+	_arms_out = 0.24 if _hero else (0.26 if look["outfit"] in ["dress", "skirt"] else 0.15) + (0.06 if _body == "man" else 0.0)
 	_bones = Skeleton3D.new()
 	_stand_tall()
-	for i in JOINTS.size():
-		var joint: Array = JOINTS[i].duplicate()
-		if i >= ARM_L and i <= FOREARM_R:
+	var own := Hero.skeleton(_body) if _hero else []
+	for i in JOINTS.size() + (FEET.size() if _hero else 0):
+		var joint: Array = JOINTS[i].duplicate() if i < JOINTS.size() else [Vector3.ZERO, FEET[i - JOINTS.size()]]
+		if _hero:
+			joint[0] = own[i][0]
+		elif i >= ARM_L and i <= FOREARM_R:
 			joint[0].x += BROAD[_body] * signf(joint[0].x)
 		_bones.add_bone(str(i))
 		_bones.set_bone_parent(i, joint[1])
 		_bones.set_bone_rest(i, Transform3D(Basis.IDENTITY, joint[0] - (_bones.get_bone_global_rest(joint[1]).origin if joint[1] >= 0 else Vector3.ZERO)))
+	_hips = _bones.get_bone_rest(HIPS).origin
 	_bones.reset_bone_poses()
 	add_child(_bones)
-	var material := _material(look)
-	_face = material
-	material.set_shader_parameter("bends", _far)
-	_skin = _bones.create_skin_from_rest_transforms()
+	_skin = Skin.new() if _hero else _bones.create_skin_from_rest_transforms()
 	_unbend.clear()
-	for bone in JOINTS.size():
+	for bone in _bones.get_bone_count():
 		_unbend.append(_bones.get_bone_global_rest(bone).affine_inverse())
+		if _hero:  # these were made with their arms out
+			_unbend[bone] *= own[bone][1]
+			_skin.add_bind(bone, _unbend[bone])
+	_materials.clear()
+	var material := _material(look)
+	if _hero:
+		_face = Hero.body_material(look)
+		_materials.assign([_face, Hero.hair_material(look)])
+	else:
+		_face = material
+	for part in _parts(look):
+		if part.begins_with("wear_") and not material in _materials:
+			_materials.append(material)
+	if not _hero:
+		_materials.assign([material])
+	for each in _materials:
+		each.set_shader_parameter("bends", _far)
 	for part in _parts(look):
 		var model := MeshInstance3D.new()
 		model.set_meta("part", part)
-		model.material_override = material
+		model.material_override = material if not _hero or part.begins_with("wear_") else _materials[1 if "_hair_" in part else 0]
 		if part in ["wear_straw", "wear_cap"]:
 			model.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # or the face is always dark
 		_bones.add_child(model)
 		_give_shape(model)
-	_bones.set_bone_pose_scale(HEAD, Vector3.ONE * HEAD_SIZE)
+	if not _hero:
+		_bones.set_bone_pose_scale(HEAD, Vector3.ONE * HEAD_SIZE)
 	_pose()
 	if _far:
 		_send_bones()
@@ -115,6 +142,12 @@ func _stand_tall() -> void:
 
 ## The files this look is made of.
 static func _parts(look: Dictionary) -> PackedStringArray:
+	if Hero.is_one(look):
+		var own := PackedStringArray([look["body"], Hero.hair_of(look)])
+		for item: String in [look["hat"], look["extra"]]:
+			if item != "none" and item != "scarf":  # they wear a scarf or a bow already, which gets the color
+				own.append("wear_" + item)
+		return own
 	var parts := PackedStringArray(["%s_%s" % [look["body"], look["outfit"]], "head_" + look["body"], "shoes_" + look["shoes"]])
 	if look["style"] != "none":
 		parts.append("hair_%s%s" % [look["style"], "_hat" if look["hat"] in ["straw", "cap", "bandana"] else ""])
@@ -266,7 +299,7 @@ func _process(delta: float) -> void:
 		_roll(delta)
 	_was_at = position
 	if _stride > 0.0:
-		_phase += delta * 2.3 * clampf(speed, 1.2, 5.0)
+		_phase += delta * (TAU * speed / lerpf(1.45, 2.75, _running()) if _hero else 2.3 * clampf(speed, 1.2, 5.0))
 	if _bones:
 		_fit_distance()
 		_since_pose += delta
@@ -297,14 +330,21 @@ func _fit_distance() -> void:
 		return
 	_far = far
 	_since_pose = INF
-	_face.set_shader_parameter("bends", far)
+	for material in _materials:
+		material.set_shader_parameter("bends", far)
 	for model in _bones.get_children():
 		if model is MeshInstance3D:
 			_give_shape(model)
 
 
 func _give_shape(model: MeshInstance3D) -> void:
-	model.mesh = load("res://art/people/%s%s.res" % ["far/" if _far else "", model.get_meta("part")])
+	var part: String = model.get_meta("part")
+	if not _hero:
+		model.mesh = load("res://art/people/%s%s.res" % ["far/" if _far else "", part])
+	elif part.begins_with("wear_"):
+		model.mesh = Hero.worn(part.trim_prefix("wear_"), _look, _far)
+	else:
+		model.mesh = Hero.mesh(part, Hero.shapes_of(_look, "_hair_" in part), _far)
 	model.skin = null if _far else _skin
 	model.skeleton = NodePath() if _far else NodePath("..")
 	model.extra_cull_margin = 1.0 if _far else 0.0  # the engine does not know how far the arms reach
@@ -313,13 +353,14 @@ func _give_shape(model: MeshInstance3D) -> void:
 ## Tells person.gdshader where the bones are now.
 func _send_bones() -> void:
 	var rows := PackedVector4Array()
-	for bone in JOINTS.size():
+	for bone in _bones.get_bone_count():
 		var move := _bones.get_bone_global_pose(bone) * _unbend[bone]
 		var b := move.basis
 		rows.append(Vector4(b.x.x, b.y.x, b.z.x, move.origin.x))
 		rows.append(Vector4(b.x.y, b.y.y, b.z.y, move.origin.y))
 		rows.append(Vector4(b.x.z, b.y.z, b.z.z, move.origin.z))
-	_face.set_shader_parameter("bones", rows)
+	for material in _materials:
+		material.set_shader_parameter("bones", rows)
 
 
 ## Turns the wheels as far as the road went by.
@@ -359,8 +400,37 @@ func _pose() -> void:
 		_pose_seated()
 	else:
 		_pose_standing()
+		if _hero:
+			_pose_step()
 	if _act_weight > 0.0:
 		_pose_act()
+
+
+## 0 for someone who walks, 1 for someone who runs.
+func _running() -> float:
+	return smoothstep(2.2, 3.6, speed)
+
+
+## An adventurer walks and runs with the steps of the pack.
+func _pose_step() -> void:
+	if _stride <= 0.0:
+		return
+	var weight := smoothstep(0.0, 1.0, _stride)
+	var run := _running()
+	var walking := Hero.step(_body, "walking", _phase / TAU) if run < 1.0 else []
+	var running := Hero.step(_body, "running", _phase / TAU) if run > 0.0 else []
+	var hips: Vector3 = running[1] if walking.is_empty() else (walking[1] if running.is_empty() else (walking[1] as Vector3).lerp(running[1], run))
+	_bones.set_bone_pose_position(HIPS, _hips + hips * weight)
+	for bone in _bones.get_bone_count():
+		var turn: Quaternion = running[0][bone] if walking.is_empty() else (walking[0][bone] if running.is_empty() else (walking[0][bone] as Quaternion).slerp(running[0][bone], run))
+		var much := weight
+		if bone in [ARM_L, FOREARM_L]:
+			much *= 1.0 - minf(raise_l, 1.0)
+		elif bone in [ARM_R, FOREARM_R]:
+			much *= 1.0 - minf(raise_r, 1.0)
+		elif bone == HEAD:
+			turn *= Quaternion.from_euler(Vector3(-chin_up, 0, 0))
+		_bones.set_bone_pose_rotation(bone, _bones.get_bone_pose_rotation(bone).slerp(turn, much))
 
 
 func _end_act() -> void:
@@ -468,7 +538,7 @@ func _pose_act() -> void:
 				turns[SHIN_L if side > 0.0 else SHIN_R] = Vector3(1.2 * down, 0, 0)
 	var weight := smoothstep(0.0, 1.0, _act_weight)
 	if not _vehicle:
-		_bones.set_bone_pose_position(HIPS, _bones.get_bone_pose_position(HIPS).lerp(JOINTS[HIPS][0] + hips, weight))
+		_bones.set_bone_pose_position(HIPS, _bones.get_bone_pose_position(HIPS).lerp(_hips + hips, weight))
 	for bone: int in turns:
 		if _vehicle and bone not in [HEAD, ARM_L, FOREARM_L, ARM_R, FOREARM_R]:
 			continue
@@ -478,10 +548,13 @@ func _pose_act() -> void:
 
 
 func _pose_standing() -> void:
+	if _hero:
+		_turn(FOOT_L, Vector3.ZERO)
+		_turn(FOOT_R, Vector3.ZERO)
 	var swing := sin(_phase) * _stride
 	var breath := sin(_clock * 1.9) * (1.0 - _stride)
 	var brisk := clampf(speed / WALK, 0.5, 1.0)
-	_bones.set_bone_pose_position(HIPS, JOINTS[HIPS][0] + Vector3(0, absf(cos(_phase)) * 0.035 * _stride * brisk - 0.022 * _stride, 0))
+	_bones.set_bone_pose_position(HIPS, _hips + Vector3(0, absf(cos(_phase)) * 0.035 * _stride * brisk - 0.022 * _stride, 0))
 	_turn(HIPS, Vector3(0, -swing * 0.12, sin(_clock * 0.6) * 0.012 * (1.0 - _stride)))
 	_turn(SPINE, Vector3(0.05 * _stride + breath * 0.012, swing * 0.22, 0))
 	_turn(HEAD, Vector3(-chin_up - 0.03 * _stride - breath * 0.012, -swing * 0.1 + sin(_clock * 0.45) * 0.16 * (1.0 - _stride), 0))
@@ -497,9 +570,12 @@ func _pose_standing() -> void:
 
 
 func _pose_seated() -> void:
+	if _hero:
+		_turn(FOOT_L, Vector3.ZERO)
+		_turn(FOOT_R, Vector3.ZERO)
 	var breath := sin(_clock * 1.9)
 	var horse := _vehicle as HorseMount
-	_bones.set_bone_pose_position(HIPS, JOINTS[HIPS][0] + _seat["hips"] + Vector3(0, horse.lift * 1.25 if horse else 0.0, 0))
+	_bones.set_bone_pose_position(HIPS, _hips + _seat["hips"] + Vector3(0, horse.lift * 1.25 if horse else 0.0, 0))
 	_turn(HIPS, Vector3(horse.lean * 0.5 if horse else 0.0, 0, 0))
 	_turn(SPINE, Vector3(_seat["lean"] + breath * 0.01, 0, 0))
 	_turn(HEAD, Vector3(-chin_up - _seat["lean"] * 0.6, sin(_clock * 0.45) * 0.1, 0))

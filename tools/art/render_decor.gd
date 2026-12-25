@@ -141,6 +141,20 @@ const PORTRAITS := {
 	"cat_orange": [Vector3(0.0, 0.67, 0.34), 0.54, Color("#4f9a8f"), 0.45],
 	"cat_gray": [Vector3(0.0, 0.67, 0.34), 0.54, Color("#d9807a"), 0.45],
 	"cat_calico": [Vector3(0.0, 0.67, 0.34), 0.54, Color("#8a78c4"), -0.45],
+	"dog_shihtzu": [Vector3(0.0, 0.74, 0.38), 0.78, Color("#7a62c0"), 0.5],
+	"dog_golden": [Vector3(0.0, 0.98, 0.5), 0.78, Color("#2f7f8f"), 0.5],
+	"dog_husky": [Vector3(0.0, 0.99, 0.45), 0.86, Color("#c9553f"), 0.5],
+	"dog_corgi": [Vector3(0.0, 0.8, 0.52), 0.8, Color("#3f8f63"), 0.5],
+	"dog_dalmatian": [Vector3(0.0, 1.08, 0.5), 0.72, Color("#c2404a"), 0.5],
+	"cat_persian": [Vector3(0.0, 0.66, 0.32), 0.64, Color("#7d5cc4"), 0.45],
+	"cat_siamese": [Vector3(0.0, 0.86, 0.32), 0.6, Color("#d39a3e"), 0.45],
+	"cat_mainecoon": [Vector3(0.0, 0.87, 0.4), 0.84, Color("#4f8a5a"), 0.45],
+	"cat_bengal": [Vector3(0.0, 0.76, 0.36), 0.58, Color("#2b6f86"), 0.45],
+	"llama_brown": [Vector3(0.0, 1.82, 0.62), 1.3, Color("#2f9a90"), 0.55],
+	"llama_white": [Vector3(0.0, 1.82, 0.62), 1.3, Color("#d8a02e"), 0.55],
+	"bird_parrot": [Vector3(0.0, 0.52, 0.08), 0.62, Color("#3f9a4a"), 0.75],
+	"bird_owl": [Vector3(0.0, 0.58, 0.06), 0.68, Color("#3a4a86"), 0.4],
+	"bird_cockatoo": [Vector3(0.0, 0.62, 0.08), 0.68, Color("#d46a86"), 0.7],
 }
 
 
@@ -148,11 +162,16 @@ func _portrait(view: SubViewport, lens: Camera3D, kind: String) -> void:
 	var spec: Array = PORTRAITS[kind]
 	var holder := Node3D.new()
 	view.add_child(holder)
-	for part: String in ["", "_head"] + (["_wing"] if kind == "duck" else []):
+	for part: String in ["", "_head"] + (["_wing"] if kind == "duck" else ["_fold", "_tail"] if kind.begins_with("bird") else []):
 		var model := MeshInstance3D.new()
 		model.mesh = load("res://art/animals/%s%s.res" % ["horse_chestnut" if kind == "horse" else kind, part])
 		model.material_override = load("res://scripts/mesh_kit.gd").material()
 		holder.add_child(model)
+	if kind == "bird_cockatoo":
+		var crest := MeshInstance3D.new()
+		crest.mesh = load("res://art/animals/bird_cockatoo_crest.res")
+		crest.material_override = load("res://scripts/mesh_kit.gd").material()
+		holder.add_child(crest)
 	holder.rotation.y = spec[3]
 	var before := lens.rotation.x
 	lens.rotation.x = -0.12

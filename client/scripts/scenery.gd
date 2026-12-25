@@ -2,8 +2,8 @@ class_name Scenery
 extends Landscape
 ## The farm: ground, fence, plants, and every building the player owns. Only what is seen.
 
-const YARD := Rect2i(-9, -7, 71, 33)
-const FIRST_ROWS := 20  # of the field. Everything south of it moves when the land grows.
+const FIRST_END := 25  # where the land ended in the south when all of this was drawn. What stands by the gate moves with it.
+const GATE_TREES := 20  # trees south of this move with the gate
 const SALE := Vector2i(14, 23)
 ## Where each building is drawn. It then moves as a whole to where the player put it.
 const DRAWN := {
@@ -22,7 +22,7 @@ const PENS: Array[String] = ["chicken", "cow", "duck", "goat", "pig", "sheep", "
 const SILO := Rect2i(21, -1, 2, 2)
 const BARN := Rect2i(23, -1, 6, 5)
 const HAY := Rect2i(23, 5, 3, 1)
-## A path leads from the gate of the farm to each of these.
+## A lamp stands at the door of each of these.
 const VISITED: Array[String] = ["house", "market", "barn", "greenhouse", "shed", "gazebo", "pergola", "chicken", "cow", "duck", "goat", "pig", "sheep", "bunny", "horse"]
 const POOL := Vector3(45.3, 1.55, 1.3)  # the ducks' own water where it is drawn: middle in x and z, radius in y
 const TREES: Array[Vector2i] = [Vector2i(40, 23), Vector2i(48, 24), Vector2i(40, -6), Vector2i(0, -5), Vector2i(12, -5), Vector2i(18, -5), Vector2i(2, 23), Vector2i(-6, 22), Vector2i(37, 8), Vector2i(37, 21), Vector2i(27, 22), Vector2i(51, -6), Vector2i(60, -6), Vector2i(53, 23), Vector2i(60, 24)]
@@ -38,28 +38,28 @@ var _letter: Node3D
 var _house_node: MeshInstance3D
 var _border: Node3D  # the fence around the farm
 static var wind_speed := 0.3  # how fast the windmill turns
-var _more := 0  # rows added to the field
+var _yard := Rect2i(-9, -7, 32, 32)  # all the ground, up to the fence
+var _more := 0  # how much further south the gate is
 var _settled := true
-var _field := Rect2i()
 var _places := {}  # what stands on the farm -> its tiles
 var _built := {}  # the same -> what is drawn there
-var _ways: Array[PackedVector2Array] = []  # the paths, piece by piece
-var _way_tiles := {}  # and what they cover
+var _turns := {}  # -> quarter turns to the left
 var _ranch_look := {"barn": 1, "fence": 1, "greenhouse": 1}
 var _won := []
 
 
-## places: what stands on the farm -> its tiles. field: where crops grow on the first land, or empty when they may grow everywhere.
+## places: what stands on the farm -> its tiles. turns: how far each of them is turned.
+## yard: all the ground, up to the fence.
 ## settled: false while the player still looks for a place for the house.
-func build(places: Dictionary, field := Rect2i(), rows := FIRST_ROWS, for_sale := false, settled := true) -> void:
+func build(places: Dictionary, turns := {}, land := Rect2i(-9, -7, 32, 32), for_sale := false, settled := true) -> void:
 	_settled = settled
-	_field = field
+	_turns = turns
 	_places = places
 	painted = true
 	_random.seed = 11
-	_more = rows - FIRST_ROWS
-	if settled:
-		_find_ways()
+	_yard = land
+	_wild_in = land
+	_more = land.end.y - 1 - FIRST_END
 	_farm_ground()
 	for kind: String in places:
 		if kind != "house":
@@ -73,10 +73,10 @@ func build(places: Dictionary, field := Rect2i(), rows := FIRST_ROWS, for_sale :
 	for kind: String in places:
 		if kind == "barn":
 			for part: Rect2i in [SILO, BARN, HAY]:
-				_feet.append(Rect2(Rect2i(part.position + shift(kind), part.size)).grow(-0.1))
+				_feet.append(turned(kind, places[kind], turn_of(kind), part).grow(-0.1))
 		elif kind == "house":
 			if settled:
-				_feet.append(Rect2(places[kind]).grow_side(SIDE_BOTTOM, -0.3))
+				_feet.append(turned(kind, places[kind], turn_of(kind), Rect2(DRAWN[kind]).grow_side(SIDE_BOTTOM, -0.3)))
 		elif kind != "pond" and not kind in PENS:
 			_feet.append(Rect2(places[kind]).grow(-0.1))
 	_contact(0.02)
@@ -84,9 +84,26 @@ func build(places: Dictionary, field := Rect2i(), rows := FIRST_ROWS, for_sale :
 		_sale_sign()
 
 
-## How far a building stands from where it is drawn.
-func shift(kind: String) -> Vector2i:
-	return _places[kind].position - DRAWN[kind].position
+func turn_of(kind: String) -> int:
+	return _turns.get(kind, 0)
+
+
+## Brings what is drawn for a building to where it stands.
+static func standing(kind: String, at: Rect2i, turn: int) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, turn * PI / 2.0), _middle(at)) * Transform3D(Basis.IDENTITY, -_middle(DRAWN[kind]))
+
+
+## The same for a piece of the drawn ground.
+static func turned(kind: String, at: Rect2i, turn: int, drawn: Rect2) -> Rect2:
+	var to := standing(kind, at, turn)
+	var a := to * Vector3(drawn.position.x, 0, drawn.position.y)
+	var b := to * Vector3(drawn.end.x, 0, drawn.end.y)
+	return Rect2(a.x, a.z, b.x - a.x, b.z - a.z).abs()
+
+
+## The side where people come in.
+static func out(kind: String, turn := 0) -> Vector2i:
+	return [Vector2i.DOWN, Vector2i.RIGHT, Vector2i.UP, Vector2i.LEFT][((3 if kind in PENS else 0) + turn) % 4]
 
 
 ## Draws a building and puts it in its place. Anything it was before goes away.
@@ -107,7 +124,9 @@ func _raise(kind: String) -> void:
 			var barn := barn_model(int(_ranch_look["barn"]))
 			barn.position = _middle(BARN)
 			holder.add_child(barn)
-			holder.add_child(_silo())
+			holder.add_child(Models.node("farm", "silo", _middle(SILO)))
+			holder.add_child(Models.node("farm", "bales", _middle(HAY)))
+			holder.add_child(Models.node("farm", "barrels", _middle(BARN) + Vector3(-3.55, 0, 2.75)))
 		"greenhouse":
 			_greenhouse()
 			holder.add_child(_greenhouse_front(int(_ranch_look["greenhouse"])))
@@ -138,19 +157,19 @@ func _raise(kind: String) -> void:
 			_pen(kind, int(_ranch_look["fence"]))
 	_into = self
 	add_child(holder)
-	var by := shift(kind)
-	holder.position = Vector3(by.x, 0, by.y)
+	holder.transform = standing(kind, _places[kind], turn_of(kind))
 
 
 ## Shows a building somewhere else while the player looks for a place. It may be a new one.
-func move(kind: String, to: Rect2i) -> void:
+func move(kind: String, to: Rect2i, turn := 0) -> void:
 	_places[kind] = to
+	_turns[kind] = turn
 	if kind == "house":
-		_house_node.position = _middle(to)
+		_house_node.transform = standing(kind, to, turn) * Transform3D(Basis.IDENTITY, _middle(DRAWN[kind]))
 		return
 	if not _built.has(kind):
 		_raise(kind)
-	_built[kind].position = Vector3(shift(kind).x, 0, shift(kind).y)
+	_built[kind].transform = standing(kind, to, turn)
 
 
 ## Takes away a building that was only tried out.
@@ -178,74 +197,44 @@ static func model(kind: String) -> Node3D:
 
 
 ## In front of the door or the gate, where a player stands. Pens open to the west, everything else to the south.
-static func front(kind: String, at: Rect2i) -> Vector2i:
+static func front(kind: String, at: Rect2i, turn := 0) -> Vector2i:
+	var drawn: Rect2i = DRAWN[kind]
+	var tile := Vector2i(drawn.position.x + drawn.size.x / 2 + (1 if kind == "barn" else 0), drawn.end.y)
 	if kind in PENS:
-		return Vector2i(at.position.x - 1, at.position.y + at.size.y / 2)
-	return Vector2i(at.position.x + at.size.x / 2 + (1 if kind == "barn" else 0), at.end.y)
-
-
-## The easiest way from the gate to every door. Later ways join the earlier ones.
-func _find_ways() -> void:
-	var grid := AStarGrid2D.new()
-	grid.region = yard(FIRST_ROWS + _more)
-	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
-	grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
-	grid.update()
-	# Crops may grow here, so paths rather go around it.
-	grid.fill_weight_scale_region(Rect2i(0, 6, 20, FIRST_ROWS + _more - 6) if not _field.has_area() else Rect2i(0, FIRST_ROWS, 20, _more), 4.0)
-	if _field.has_area():
-		grid.fill_solid_region(_field)
-	for kind: String in _places:
-		grid.fill_solid_region(_places[kind])
-	for tile: Vector2i in trees(FIRST_ROWS + _more, taken())[0] + trees(FIRST_ROWS + _more, taken())[1]:
-		grid.set_point_solid(tile)
-	var plaza := Vector2i(10, 22 + _more)
-	for kind in VISITED:
-		if not _places.has(kind):
-			continue
-		var tiles := grid.get_id_path(plaza, front(kind, _places[kind]))
-		if tiles.is_empty():
-			continue
-		var from := tiles[0]
-		for i in range(1, tiles.size()):
-			for near: Vector2i in [Vector2i.ZERO, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
-				_way_tiles[tiles[i] + near] = true
-			if i == tiles.size() - 1 or tiles[i + 1] - tiles[i] != tiles[i] - tiles[i - 1]:
-				var half := Vector2(0.5, 0.5)
-				_ways.append([Vector2(from) + half, Vector2(tiles[i]) + half] as PackedVector2Array)
-				from = tiles[i]
-		for tile in tiles:
-			grid.set_point_weight_scale(tile, 0.4)
+		tile = Vector2i(drawn.position.x - 1, drawn.position.y + drawn.size.y / 2)
+	return Vector2i(turned(kind, at, turn, Rect2(tile, Vector2.ONE)).get_center().floor())
 
 
 ## Everything that has a place, with the side people come from. Trees keep clear of it.
 func taken() -> Array[Rect2i]:
-	var list: Array[Rect2i] = [_field]
+	var list: Array[Rect2i] = []
 	for kind: String in _places:
-		list.append((_places[kind] as Rect2i).grow_side(SIDE_LEFT if kind in PENS else SIDE_BOTTOM, 1))
+		list.append((_places[kind] as Rect2i).merge(Rect2i(_places[kind].position + out(kind, turn_of(kind)), _places[kind].size)))
 	return list
 
 
-static func yard(rows: int) -> Rect2i:
-	return YARD.grow_side(SIDE_BOTTOM, rows - FIRST_ROWS)
-
-
-## [green trees, blossom trees] for a field of this many rows. Added land gets groves on both sides. None stand where something is.
-static func trees(rows: int, used: Array[Rect2i]) -> Array:
-	var more := rows - FIRST_ROWS
-	var lists := []
-	for list: Array[Vector2i] in [TREES, BLOSSOMS]:
-		var moved: Array[Vector2i] = []
-		for tile in list:
-			moved.append(tile + Vector2i(0, more) if tile.y > FIRST_ROWS else tile)
-		lists.append(moved)
-	for y in range(22, FIRST_ROWS + more, 3):
-		lists[y % 2].append(Vector2i(25 + (y * 5) % 11, y))
-		lists[1 - y % 2].append(Vector2i(-7 + y % 4, y))
+## [green trees, blossom trees]. None stand where something is, or where the first land had none.
+func trees() -> Array:
+	var used := taken()
+	var lists: Array = [[], []]
+	for i in 2:
+		for tile: Vector2i in [TREES, BLOSSOMS][i]:
+			lists[i].append(tile + Vector2i(0, _more) if tile.y > GATE_TREES else tile)
 	for i in GROVES.size():
 		if not used.any(func(rect: Rect2i) -> bool: return rect.grow(1).has_point(GROVES[i])):
 			lists[1 if i % 4 == 3 else 0].append(GROVES[i])
-	return lists.map(func(list: Array) -> Array: return list.filter(func(tile: Vector2i) -> bool: return not used.any(func(rect: Rect2i) -> bool: return rect.has_point(tile))))
+	# On wide land a tree here and there, always the same ones however much is bought later.
+	const ROOM := 9
+	for x in range(-1, ceili(_yard.end.x / float(ROOM))):
+		for y in range(-1, ceili((_yard.end.y - 6) / float(ROOM))):
+			var own := hash(Vector2i(x, y))
+			var tile := Vector2i(x * ROOM + 1 + own % 7, y * ROOM + 1 + own / 7 % 7)
+			if own % 10 < 4 or (tile.y < FIRST_END + 2 and tile.x < 62) or (tile.x < 21 and tile.y < 46) or absi(tile.x - 10) < 4:
+				continue
+			if not used.any(func(rect: Rect2i) -> bool: return rect.grow(1).has_point(tile)):
+				lists[1 if own % 9 == 0 else 0].append(tile)
+	var inside := _yard.grow(-1)
+	return lists.map(func(list: Array) -> Array: return list.filter(func(tile: Vector2i) -> bool: return inside.has_point(tile) and not used.any(func(rect: Rect2i) -> bool: return rect.has_point(tile))))
 
 
 func _sale_sign() -> void:
@@ -259,9 +248,9 @@ func _sale_sign() -> void:
 
 
 ## Where animals wander in their home, away from the fence and what stands at the back.
-static func roam(kind: String, at: Rect2i) -> Rect2:
-	var room := Rect2(at).grow(-1.0)
-	return room if kind in ["chicken", "cow"] else room.grow_side(SIDE_TOP, -1.4)
+static func roam(kind: String, at: Rect2i, turn := 0) -> Rect2:
+	var room := Rect2(DRAWN[kind]).grow(-1.0)
+	return turned(kind, at, turn, room if kind in ["chicken", "cow"] else room.grow_side(SIDE_TOP, -1.4))
 
 
 func _process(delta: float) -> void:
@@ -271,22 +260,10 @@ func _process(delta: float) -> void:
 
 
 func _farm_ground() -> void:
-	var paths: Array[PackedVector2Array] = [[Vector2(10, 34 + _more), Vector2(10, 21.6 + _more)], [Vector2(-40, 30 + _more), Vector2(92, 30 + _more)]]
-	paths.append_array(_ways)
-	# Flat stones around the plaza at the gate, and in front of the house.
-	var paved: Array[PackedVector2Array] = [[Vector2(8.6, 22 + _more), Vector2(11.4, 22 + _more)], [Vector2(10, 23.0 + _more), Vector2(10, 27 + _more)]]
-	if _settled:
-		var house: Rect2i = _places["house"]
-		var door := Vector2(house.position.x + house.size.x / 2.0, house.end.y)
-		paved.append_array([[door - Vector2(0.9, 0.2), door + Vector2(-0.9, 0.9)], [door + Vector2(0.9, -0.2), door + Vector2(0.9, 0.9)]])
-	_ground(Rect2(-40, -32, 132, 72 + _more), 0.5, paths, paved)
-	var kit := MeshKit.new()
-	# A round plaza where the paths meet, with flowers around it.
-	var c := Vector3(10, 0.0, 22.0 + _more)
-	kit.tube(c, 1.9, 1.9, 0.05, STONE.lightened(0.1), Vector3.ZERO, 32)
-	kit.ring(c + Vector3(0, 0.02, 0), 1.86, 0.09, STONE.darkened(0.08), Vector3.ZERO, 36)
-	kit.ring(c + Vector3(0, 0.02, 0), 0.8, 0.06, STONE.darkened(0.15), Vector3.ZERO, 24)
-	add_child(kit.node())
+	# The road ends at the gate. Inside, the player makes the paths.
+	var paths: Array[PackedVector2Array] = [[Vector2(10, 34 + _more), Vector2(10, _yard.end.y + 0.4)], [Vector2(-40, 30 + _more), Vector2(_yard.end.x + 30, 30 + _more)]]
+	var paved: Array[PackedVector2Array] = [[Vector2(10, _yard.end.y + 0.2), Vector2(10, 27 + _more)]]
+	_ground(Rect2(-40, -32, _yard.end.x + 70, 72 + _more), 0.5, paths, paved)
 
 
 ## How much higher the roof sits on each barn.
@@ -301,7 +278,7 @@ func paint_house(look: Dictionary) -> void:
 		_house_node.queue_free()
 	var tier := int(look["tier"])
 	_house_node = house_model(Color(look["roof"]), Color(look["walls"]), tier, look["doneAt"] != null)
-	_house_node.position = _middle(_places["house"])
+	_house_node.transform = standing("house", _places["house"], turn_of("house")) * Transform3D(Basis.IDENTITY, _middle(DRAWN["house"]))
 	add_child(_house_node)
 	_house_node.add_child(_smoke(grown(Vector3(-1.6, 4.5 + STOREYS[tier - 1], -0.75))))
 
@@ -313,6 +290,10 @@ static func grown(at: Vector3) -> Vector3:
 
 ## tier: 1 is the starter house, 4 the grand one. building: with the scaffold of the builders.
 static func house_model(roof: Color, walls: Color, tier := 1, building := false) -> MeshInstance3D:
+	if tier == 1 and not building:
+		var house := Models.node("farm", "house_1", Vector3.ZERO, roof, walls)
+		house.add_child(_house_greens())
+		return house
 	var kit := MeshKit.new()
 	var trim := TRIM
 	roof.a = MeshKit.TILED
@@ -393,6 +374,32 @@ static func house_model(roof: Color, walls: Color, tier := 1, building := false)
 			kit.leaves(at, Vector3(0.32, 0.3, 0.3), 7, 0.14, Color("#62a843"), 0.1)
 			kit.ball(at + Vector3(0, 0.18, 0.06), Vector3.ONE * 0.13, PETALS[i % 4], 6)
 	return kit.node()
+
+
+## What grows on the first house: flowers under the windows and along the walls, and ivy up a post.
+static func _house_greens() -> MeshInstance3D:
+	var plant := Foliage.new(21)
+	var green := Color("#4f9a35")
+	for side: float in [-1.0, 1.0]:
+		var box := Vector3(side * 1.8, 1.16, 1.16)
+		for i in 5:
+			var at := box + Vector3((i - 2) * 0.16, 0, 0.02 * (i % 2))
+			plant.bunch(at, Vector3(0, 0.8, 0.6), 0.27, Foliage.SMALL, green.lightened(0.05 * (i % 2)), i * 1.1)
+			plant.bunch(at + Vector3(0.03, 0.08, 0.05), Vector3(0, 0.9, 0.5), 0.17, Foliage.BLOSSOM, PETALS[i % 4], i * 1.7)
+		for i in 4:  # along the wall
+			var at := Vector3(side * (1.42 + i * 0.27), 0.16, 1.26 + 0.05 * (i % 2))
+			if absf(at.x) > 1.75 and at.x > 0.0:
+				continue  # the barrel stands here
+			plant.bunch(at, Vector3(0, 0.8, 0.6), 0.46, Foliage.SMALL, green.darkened(0.06 * (i % 2)), i * 0.9)
+			plant.bunch(at + Vector3(0.02, 0.15, 0.08), Vector3(0, 0.9, 0.5), 0.24, Foliage.BLOSSOM, PETALS[(i + 1) % 4], i * 1.3)
+	for i in 11:  # ivy
+		var up := i / 10.0
+		plant.bunch(Vector3(1.2 + 0.09 * sin(i * 2.3), 0.2 + 2.35 * up, 1.56), Vector3(0.2, 0.5, 0.8), 0.4 - 0.12 * up, Foliage.SMALL, green.lightened(0.08 * up), i * 1.9)
+		if i > 7:
+			plant.bunch(Vector3(1.2 - 0.17 * (i - 7), 2.56, 1.6), Vector3(0, 0.5, 0.8), 0.26, Foliage.SMALL, green.lightened(0.1), i * 1.2)
+	var greens := MeshInstance3D.new()
+	greens.mesh = plant.onto(ArrayMesh.new(), 0.03, 0.3)
+	return greens
 
 
 ## What a bigger house has above the first floor.
@@ -594,6 +601,8 @@ func _market(rect: Rect2i) -> void:
 
 
 static func barn_model(step := 1) -> MeshInstance3D:
+	if step == 1:
+		return Models.node("farm", "barn_1")
 	var c := Vector3.ZERO
 	var tall_by := LOFTS[step - 1]
 	var up := Vector3(0, tall_by, 0)
@@ -1138,32 +1147,61 @@ func _countryside() -> void:
 
 
 func _fence() -> void:
-	var b := Vector2(yard(FIRST_ROWS + _more).end)
+	var b := Vector2(_yard.end)
 	var kit := MeshKit.new()
 	_arch(kit, Vector3(10, 0, b.y), "Town")
 	var lamps: Array[Vector2] = [Vector2(7.2, 23.6 + _more), Vector2(12.8, 23.6 + _more)]
 	for kind: String in VISITED:
 		if _places.has(kind) and (kind != "house" or _settled):
-			var door := Vector2(front(kind, _places[kind]))
-			lamps.append_array([door + Vector2(0.5, -1.3), door + Vector2(0.5, 2.3)] if kind in PENS else [door + Vector2(-1.4, 0.35), door + Vector2(2.4, 0.35)])
+			var door := Vector2(front(kind, DRAWN[kind]))
+			for at: Vector2 in [door + Vector2(0.5, -1.3), door + Vector2(0.5, 2.3)] if kind in PENS else [door + Vector2(-1.4, 0.35), door + Vector2(2.4, 0.35)]:
+				var there := standing(kind, _places[kind], turn_of(kind)) * Vector3(at.x, 0, at.y)
+				lamps.append(Vector2(there.x, there.z))
 	for at in lamps:
 		if not _is_used(at.x, at.y):
 			_lamp(kit, Vector3(at.x, 0, at.y))
 	add_child(kit.node())
 
 
+## Rocks with a bush in bloom beside them, at the corners of buildings and pens. bloom: where bushes stand, by color.
+func _rocks(bloom: Array) -> void:
+	var stones: Array = [[], [], []]
+	for kind: String in _places if _settled else {}:
+		if not (kind in PENS or kind in ["barn", "market", "house"]):
+			continue
+		var area := Rect2(_places[kind]).grow(0.45)
+		var corners: Array[Vector2] = [area.position, Vector2(area.end.x, area.position.y), Vector2(area.position.x, area.end.y), area.end]
+		for i in 4:
+			var out := Vector2(-1.0 if i % 2 == 0 else 1.0, -1.0 if i < 2 else 1.0)
+			var turn := float(hash(kind) % 7) + i * 2.1
+			var spots: Array[Vector2] = [corners[i], corners[i] - Vector2(out.x * 0.75, out.y * -0.05), corners[i] - Vector2(out.x * -0.1, out.y * 0.8)]
+			if spots.any(func(at: Vector2) -> bool: return _is_used(at.x, at.y)):
+				continue
+			for k in 2:
+				var size := [0.95, 0.6][k] as float
+				stones[(i + k) % 3].append(Transform3D(Basis(Vector3.UP, turn + k * 1.9).scaled(Vector3.ONE * size), Vector3(spots[k].x, 0, spots[k].y)))
+			_feet.append(Rect2(corners[i], Vector2.ZERO).grow(0.45))
+			bloom[(i + kind.length()) % 3].append(Vector3(spots[2].x, 0, spots[2].y))
+	for i in 3:
+		var places: Array[Transform3D] = []
+		places.assign(stones[i])
+		if not places.is_empty():
+			var rocks := Models.many("farm", "rock_%d" % (i + 1), places)
+			add_child(rocks)
+			for k in places.size():
+				_remember(rocks.multimesh, k, places[k])
+
+
 ## Tall grass and wild flowers where nobody walks: along the field, the fence and the walls.
 func _wild_edges() -> void:
 	var spots: Array = [[], [], [], []]
-	var b := Rect2(yard(FIRST_ROWS + _more)).grow(-0.6)
+	var b := Rect2(_yard).grow(-0.6)
 	var lines := [
 		[Vector2(b.position.x, b.end.y - 0.8), Vector2(7.6, b.end.y - 0.8)], [Vector2(12.4, b.end.y - 0.8), Vector2(b.end.x, b.end.y - 0.8)],
-		[Vector2(b.position.x, -5.4), Vector2(b.end.x, -5.4)], [Vector2(-30, 27.6 + _more), Vector2(6, 27.8 + _more)], [Vector2(14, 27.8 + _more), Vector2(50, 27.6 + _more)],
+		[Vector2(b.position.x, -5.4), Vector2(b.end.x, -5.4)], [Vector2(-30, 27.6 + _more), Vector2(6, 27.8 + _more)], [Vector2(14, 27.8 + _more), Vector2(_yard.end.x - 12.0, 27.6 + _more)],
 	]
 	var around: Array[Rect2] = []
 	if _settled:
-		if _field.has_area():
-			around.append(Rect2(_field).grow(0.55))
 		for kind: String in _places:
 			around.append(Rect2(_places[kind]).grow(0.3))
 	for area in around:
@@ -1224,17 +1262,39 @@ func _greenhouse_front(step: int) -> MeshInstance3D:
 	return kit.node()
 
 
-func _outer_fence(step: int) -> MeshInstance3D:
+func _outer_fence(step: int) -> Node3D:
 	var kit := MeshKit.new()
-	var a := Vector2(YARD.position)
-	var b := Vector2(yard(FIRST_ROWS + _more).end)
+	var a := Vector2(_yard.position)
+	var b := Vector2(_yard.end)
 	var runs: Array[PackedVector2Array] = [
 		[a, Vector2(b.x, a.y)], [a, Vector2(a.x, b.y)], [Vector2(b.x, a.y), b],
 		[Vector2(a.x, b.y), Vector2(8.4, b.y)], [Vector2(11.6, b.y), b],
 	]
+	if step == 1:
+		return _rails(runs)
 	for run in runs:
 		fence(kit, run[0], run[1], 0.8, step)
 	return kit.node()
+
+
+## Wooden rails along these lines, in pieces that are drawn together.
+static func _rails(runs: Array[PackedVector2Array]) -> Node3D:
+	const SPAN := 1.6  # how long the model is
+	var rails: Array[Transform3D] = []
+	var posts: Array[Transform3D] = []
+	for run in runs:
+		var way := run[1] - run[0]
+		var count := maxi(1, roundi(way.length() / SPAN))
+		var turn := Basis(Vector3.UP, -way.angle())
+		for i in count + 1:
+			var at := run[0] + way * i / count
+			posts.append(Transform3D(turn.scaled(Vector3(1, 1.0 + 0.06 * (i * 7 % 3 - 1), 1)), Vector3(at.x, 0, at.y)))
+			if i < count:
+				rails.append(Transform3D(turn * Basis.from_scale(Vector3(way.length() / count / SPAN, 1, 1)), Vector3(at.x, 0, at.y)))
+	var both := Node3D.new()
+	both.add_child(Models.many("farm", "fence", rails))
+	both.add_child(Models.many("farm", "post", posts))
+	return both
 
 
 ## step: 1 for wooden rails, 2 for white pickets, 3 for stone walls with flowers.
@@ -1292,9 +1352,10 @@ func _pen(kind: String, step: int) -> void:
 	for y: float in [0.25, 0.5]:
 		kit.box(Vector3(pen.position.x, y, entry), Vector3(0.08, 0.1, 1.6), TRIM)
 	kit.box(Vector3(pen.position.x, 0.4, entry), Vector3(0.07, 0.09, 1.55), TRIM, Vector3(0.3, 0, 0))
+	var posts: Array[Transform3D] = []
 	for z: float in [-0.82, 0.82]:
-		kit.box(Vector3(pen.position.x, 0.5, entry + z), Vector3(0.2, 1.0, 0.2), TRIM)
-		kit.ball(Vector3(pen.position.x, 1.04, entry + z), Vector3.ONE * 0.2, Color("#e2574c"), 8)
+		posts.append(Transform3D(Basis.IDENTITY, Vector3(pen.position.x, 0, entry + z)))
+	_into.add_child(Models.many("farm", "gatepost", posts))
 	var trough := Vector3(pen.end.x - 1.6, 0, pen.end.y - 0.7)
 	kit.box(trough + Vector3(0, 0.24, 0), Vector3(1.4, 0.26, 0.5), WOOD)
 	for x: float in [-0.6, 0.6]:
@@ -1303,19 +1364,21 @@ func _pen(kind: String, step: int) -> void:
 	for i in 16:
 		kit.leaf(trough + Vector3(-0.55 + i * 0.073, 0.36, 0.1 * (i % 3 - 1)), Vector3(0.06 * (i % 3 - 1), 0.13, 0.07), 0.06, Color("#f0cd66"))
 	var tub := Vector3(pen.position.x + 1.2, 0, pen.end.y - 0.8)
-	kit.tube(tub + Vector3(0, 0.15, 0), 0.4, 0.44, 0.3, Color("#8d979f"))
-	kit.tube(tub + Vector3(0, 0.3, 0), 0.38, 0.38, 0.02, Color("#5cc3dd"))
-	kit.ring(tub + Vector3(0, 0.3, 0), 0.42, 0.035, Color("#b4bdc4"))
+	_into.add_child(Models.node("farm", "tub", tub))
 	for i in 26:
 		var at := Vector3(random.randf_range(pen.position.x + 0.5, pen.end.x - 0.5), 0.03, random.randf_range(pen.position.y + 0.5, pen.end.y - 0.5))
 		var turn := random.randf() * TAU
 		kit.leaf(at, Vector3(cos(turn) * 0.24, 0.03, sin(turn) * 0.24), 0.06, Color("#e6c566") if kind in ["chicken", "pig"] else Color("#a5d05c"))
-	for run: PackedVector2Array in [
+	var runs: Array[PackedVector2Array] = [
 		[pen.position, Vector2(pen.end.x, pen.position.y)], [Vector2(pen.end.x, pen.position.y), pen.end],
 		[Vector2(pen.position.x, pen.end.y), pen.end], [pen.position, Vector2(pen.position.x, entry - 0.8)],
 		[Vector2(pen.position.x, entry + 0.8), Vector2(pen.position.x, pen.end.y)],
-	] as Array[PackedVector2Array]:
-		fence(kit, run[0], run[1], 0.7, step)
+	]
+	if step == 1:
+		_into.add_child(_rails(runs))
+	else:
+		for run in runs:
+			fence(kit, run[0], run[1], 0.7, step)
 	match kind:
 		"chicken":
 			_coop(kit)
@@ -1357,8 +1420,6 @@ func _coop(kit: MeshKit) -> void:
 ## Whether something stands here or crops grow here, so that nothing wild does.
 func _is_used(x: float, y: float) -> bool:
 	var at := Vector2(x, y)
-	if _way_tiles.has(Vector2i(floori(x), floori(y))) or (_field.has_area() and _settled and Rect2(_field).grow(0.3).has_point(at)):
-		return true
 	return _places.keys().any(func(kind: String) -> bool: return (kind != "house" or _settled) and Rect2(_places[kind]).has_point(at))
 
 
@@ -1587,29 +1648,37 @@ func _plants() -> void:
 	var pines: Array[Vector3] = []
 	var bushes: Array[Vector3] = []
 	var flowers: Array[Vector3] = []
-	var yard := Rect2(yard(FIRST_ROWS + _more))
-	var planted := trees(FIRST_ROWS + _more, taken())
+	var yard := Rect2(_yard)
+	var planted := trees()
 	for tile: Vector2i in planted[0]:
 		greens.append(Vector3(tile.x + 0.5, 0, tile.y + 0.5))
 	# Woods outside the fence, leaving the road clear.
-	for i in 1100 + _more * 20:
-		var at := Vector2(_random.randf_range(-22, 75), _random.randf_range(-20, 38 + _more))
+	var stands := {}  # the trees so far, by squares of three meters
+	for spot: Vector3 in greens:
+		stands[Vector2i(floori(spot.x / 3.0), floori(spot.z / 3.0))] = [spot]
+	var woods := Rect2(-22, -20, _yard.end.x + 35, 58 + _more)
+	for i in int(woods.get_area() * 0.195):
+		var at := Vector2(_random.randf_range(woods.position.x, woods.end.x), _random.randf_range(woods.position.y, woods.end.y))
 		if yard.grow(1.6).has_point(at) or (at.x > -19.0 and at.x < -10.5 and at.y < 22.0) or absf(at.y - 30.0 - _more) < 2.4 or (absf(at.x - 10.0) < 3.0 and at.y > 20.0):
 			continue
 		var spot := Vector3(at.x, 0, at.y)
 		var free := true
-		for other: Vector3 in greens + pines:
-			if other.distance_squared_to(spot) < 8.5:
-				free = false
-				break
+		var square := Vector2i(floori(at.x / 3.0), floori(at.y / 3.0))
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				for other: Vector3 in stands.get(square + Vector2i(x, y), []):
+					free = free and other.distance_squared_to(spot) >= 8.5
 		if free:
+			if not stands.has(square):
+				stands[square] = []
+			stands[square].append(spot)
 			(pines if _random.randf() < 0.25 else greens).append(spot)
-	for i in 48:
+	for i in int(yard.size.x / 1.45) - 1:
 		bushes.append(Vector3(yard.position.x + 0.8 + i * 1.45, 0, yard.position.y + 0.7))
-	for i in 78 + _more * 2:
+	for i in int((yard.size.x + yard.size.y) * 0.75):
 		var side := i % 3
 		var along := _random.randf()
-		var at := [Vector2(lerpf(-8, 60, along), 24.8 + _more), Vector2(-8.3, lerpf(5, 24 + _more, along)), Vector2(61.2, lerpf(-5, 24 + _more, along))][side] as Vector2
+		var at := [Vector2(lerpf(-8, yard.end.x - 2.0, along), 24.8 + _more), Vector2(-8.3, lerpf(5, 24 + _more, along)), Vector2(yard.end.x - 0.8, lerpf(-5, 24 + _more, along))][side] as Vector2
 		if absf(at.x - 10.0) > 2.4:
 			flowers.append(Vector3(at.x + _random.randf_range(-0.4, 0.4), 0, at.y + _random.randf_range(-0.6, 0.6)))
 	var blossoms: Array[Vector3] = []
@@ -1634,11 +1703,14 @@ func _plants() -> void:
 	var south := 22.9 + _more
 	var corners := [[7.5, south, 0], [6.5, south + 0.3, 1], [12.5, south, 1], [12.4, south + 0.9, 2], [13.5, south + 0.3, 0], [7.6, south + 0.9, 2]]
 	if _settled:  # beside the house too
-		var walls := Rect2(_places["house"])
-		corners.append_array([[walls.position.x - 0.6, walls.end.y - 0.4, 0], [walls.position.x - 0.7, walls.end.y - 1.5, 1], [walls.end.x + 0.6, walls.end.y - 0.4, 2], [walls.end.x + 0.7, walls.end.y - 1.5, 0]])
+		var walls := Rect2(DRAWN["house"])
+		for spot: Array in [[walls.position.x - 0.6, walls.end.y - 0.4, 0], [walls.position.x - 0.7, walls.end.y - 1.5, 1], [walls.end.x + 0.6, walls.end.y - 0.4, 2], [walls.end.x + 0.7, walls.end.y - 1.5, 0]]:
+			var there := standing("house", _places["house"], turn_of("house")) * Vector3(spot[0], 0, spot[1])
+			corners.append([there.x, there.z, spot[2]])
 	for spot: Array in corners:
 		if not _is_used(spot[0], spot[1]):
 			bloom[spot[2]].append(Vector3(spot[0], 0, spot[1]))
+	_rocks(bloom)
 	var colors: Array[Color] = [Color("#f07fb4"), Color("#a987e0"), Color("#f6f0f4")]
 	for i in 3:
 		var spots: Array[Vector3] = []
@@ -1647,7 +1719,7 @@ func _plants() -> void:
 		_stands_at(spots, 0.8)
 	_scatter(_flower_patch(), flowers, 0.8, 1.3, MeshKit.windy(0.3, 0.05))
 	var slim: Array[Vector3] = []
-	for x: float in [-4.0, 6.0, 21.0, 31.0, 45.0]:
+	for x: float in range(-4, _yard.end.x - 1, 10):
 		if not _is_used(x, -5.6):
 			slim.append(Vector3(x, 0, -5.6))
 	_scatter(_cypress(), slim, 0.95, 1.2, MeshKit.windy(0.1, 0.4))
@@ -1662,14 +1734,14 @@ func _plants() -> void:
 	for kind: String in _places:
 		var area: Rect2i = _places[kind]
 		if kind == "duck":
-			covered.append(Rect2i(area.position + Vector2i(2, 2), Vector2i(5, 5)))
-		covered.append(Rect2i(area.position, Vector2i(area.size.x, 2)) if kind in PENS and not kind in ["chicken", "pig"] else area)
-	for i in 1650 + _more * 46:
-		var spot := Vector3(_random.randf_range(-8.5, 61.5), 0, _random.randf_range(-6.5, 25.5 + _more))
+			covered.append(Rect2i(turned(kind, area, turn_of(kind), Rect2(DRAWN[kind].position + Vector2i(2, 2), Vector2i(5, 5)))))
+		covered.append(Rect2i(turned(kind, area, turn_of(kind), Rect2(DRAWN[kind].position, Vector2i(DRAWN[kind].size.x, 2)))) if kind in PENS and not kind in ["chicken", "pig"] else area)
+	for i in mini(int(yard.get_area() * 0.75), 5000):
+		var spot := Vector3(_random.randf_range(yard.position.x + 0.5, yard.end.x - 0.5), 0, _random.randf_range(yard.position.y + 0.5, yard.end.y - 0.5))
 		var tile := Vector2i(floori(spot.x), floori(spot.z))
-		if _way_tiles.has(tile) or (_field.has_area() and _settled and Rect2(_field).grow(0.3).has_point(Vector2(spot.x, spot.z))) or covered.any(func(rect: Rect2i) -> bool: return rect.has_point(tile)):
+		if covered.any(func(rect: Rect2i) -> bool: return rect.has_point(tile)):
 			continue
-		var in_field := Rect2(0, 0, 20, FIRST_ROWS + _more).has_point(Vector2(spot.x, spot.z))
+		var in_field := Rect2(0, 0, 20, 20).has_point(Vector2(spot.x, spot.z))
 		if i % 18 == 2 and i % 4:
 			continue  # few mushrooms
 		low[3 if in_field and i % 18 in [1, 2] else mini(3, i % 18)].append(spot)
@@ -1678,4 +1750,5 @@ func _plants() -> void:
 	var places: Array[Vector3] = [Vector3(1, 0, 6), Vector3(7, 0, 6), Vector3(-5, 0, 11), Vector3(-5, 0, 14), Vector3(-7, 0, 19), Vector3(11, 0, 0), Vector3(20, 0, 2), Vector3(28, 0, 16), Vector3(35, 0, 9), Vector3(42, 0, 10), Vector3(44, 0, 21), Vector3(50, 0, 9), Vector3(54, 0, 7)]
 	for z in range(23, 25 + _more, 5):
 		places.append_array([Vector3(5, 0, z), Vector3(18, 0, z), Vector3(-5, 0, z), Vector3(28, 0, z)])
+	places = places.filter(func(at: Vector3) -> bool: return yard.has_point(Vector2(at.x, at.z)))
 	_flutter(places)

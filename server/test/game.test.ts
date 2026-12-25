@@ -365,7 +365,7 @@ test('fruit trees grow once, then give fruit again and again', () => {
 
 test('more land gives room to the south, one step at a time', () => {
   const { act, game, id } = setup();
-  const beyond = { x: 5, y: catalog.land[0].rows };
+  const beyond = { x: 5, y: 21 };
   assert.equal(game.state(id).land, 1);
   assert.throws(() => act('plant', { ...beyond, crop: 'tomato' }), code('not_field'));
   assert.throws(() => act('expand_land', { land: 2 }), code('not_enough_coins'));
@@ -376,9 +376,9 @@ test('more land gives room to the south, one step at a time', () => {
   const again = act('expand_land', { land: 2 }, request);
   assert.equal(again.state.land, 2);
   assert.throws(() => act('expand_land', { land: 2 }), code('bad_request'));
+  assert.throws(() => act('plant', { ...beyond, crop: 'tomato' }), code('not_field'));
+  act('lay_ground', { kind: 'soil', tiles: [[beyond.x, beyond.y]] });
   act('plant', { ...beyond, crop: 'tomato' });
-  assert.throws(() => act('plant', { x: 5, y: catalog.land[1].rows, crop: 'tomato' }), code('not_field'));
-  assert.throws(() => act('plant', { x: catalog.farm.size, y: 21, crop: 'tomato' }), code('not_field'));
   for (let land = 3; land <= catalog.land.length; land++) act('expand_land', { land });
   assert.equal(game.state(id).coins, 0);
   assert.throws(() => act('expand_land', { land: catalog.land.length + 1 }), code('no_more_land'));
@@ -386,7 +386,7 @@ test('more land gives room to the south, one step at a time', () => {
   // Each step gives more room than the last, for a higher price.
   for (const [i, l] of catalog.land.entries()) {
     const before = catalog.land[i - 1];
-    if (before) assert.ok(l.rows > before.rows && l.price > before.price && l.trees >= before.trees);
+    if (before) assert.ok(l.soil > before.soil && l.paths > before.paths && l.price > before.price && l.trees >= before.trees);
   }
 });
 

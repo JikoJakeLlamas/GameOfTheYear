@@ -27,12 +27,11 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	for what: String in args[0].split(",") if args.size() else ["man", "woman", "hair", "wear", "shoes", "faces"]:
 		match what:
-			"man", "woman":
-				head(what)
+			"man", "woman":  # their heads come from Blender: tools/blender/people.py
 				for outfit: String in OUTFITS:
 					body(what, outfit)
 			"hair":
-				STYLES.map(hair)
+				STYLES.filter(func(style: String) -> bool: return style != "short").map(hair)  # that one too
 			"wear":
 				WEAR.map(wear)
 			"shoes":
@@ -829,22 +828,23 @@ func face(who: String) -> void:
 			var p := Vector2(x - 0.063, at.y - 1.512)  # from the middle of the eye, x going out
 			# The opening of the eye: an egg, a little flat below, with the outer corner higher.
 			var q := Vector2(p.x, p.y - p.x * 0.1)
-			var r := Vector2(0.0315, 0.0345 if woman else 0.0305)
+			var r := Vector2(0.0345, 0.0425 if woman else 0.0385)
 			if q.y < 0.0:
 				r.y *= 0.88
 			var open: float = egg.call(q, r)
 			var eye: float = fill.call(open)
 			var i_at := p - Vector2(-0.0025, 0.0)
-			var iris: float = fill.call(egg.call(i_at, Vector2(0.0222, 0.0262)))
-			var pupil: float = fill.call(egg.call(i_at, Vector2(0.0108, 0.0138)))
-			var rim := smoothstep(0.62, 1.0, (i_at / Vector2(0.0222, 0.0262)).length())
+			var iris_size := Vector2(0.0265, 0.036 if woman else 0.0335)  # large, as in an anime
+			var iris: float = fill.call(egg.call(i_at, iris_size))
+			var pupil: float = fill.call(egg.call(i_at, iris_size * 0.5))
+			var rim := smoothstep(0.62, 1.0, (i_at / iris_size).length())
 			var shade := clampf(maxf(rim * 0.8, smoothstep(-0.012, 0.024, i_at.y) * 0.62), 0.0, 1.0)
 			# The same light in both eyes.
 			var shine_at := Vector2(p.x * side, p.y)
-			var shine: float = maxf(fill.call(egg.call(shine_at - Vector2(-0.0075, 0.0105), Vector2(0.0078, 0.0088))), 0.8 * fill.call(egg.call(shine_at - Vector2(0.0085, -0.0115), Vector2(0.0042, 0.0046))))
+			var shine: float = maxf(fill.call(egg.call(shine_at - Vector2(-0.0085, 0.0135), Vector2(0.0082, 0.0102))), 0.8 * fill.call(egg.call(shine_at - Vector2(0.0095, -0.0155), Vector2(0.0045, 0.0052))))
 			# The lash line grows thicker toward the outer corner.
 			var out := clampf((p.x + 0.032) / 0.064, 0.0, 1.0)
-			var heavy := lerpf(0.0014, 0.0046 if woman else 0.0034, out)
+			var heavy := lerpf(0.0022, 0.0056 if woman else 0.0044, out)
 			var above := smoothstep(-0.006, 0.006, q.y - 0.004)
 			var lash: float = fill.call(absf(open - heavy * 0.5) - heavy) * above
 			var tip := Vector2(0.034, 0.011)
@@ -861,12 +861,12 @@ func face(who: String) -> void:
 			glam = maxf(glam, fill.call(absf(open - heavy) - heavy * 1.25) * above)
 			var under: float = fill.call(absf(open - 0.0006) - 0.0007) * smoothstep(0.004, -0.012, q.y) * 0.55
 			# Eye shadow: from the lashes up to the crease, softly out toward the temple.
-			var lid: float = egg.call(q - Vector2(0.003, 0.008), Vector2(0.041, 0.042))
+			var lid: float = egg.call(q - Vector2(0.003, 0.008), Vector2(0.044, 0.05))
 			var shadow := smoothstep(0.004, -0.011, lid) * smoothstep(-0.004, 0.012, q.y) * (1.0 - eye)
-			var crease: float = fill.call(absf(egg.call(q - Vector2(0.001, 0.006), Vector2(0.034, 0.0375 if woman else 0.034))) - 0.0009) * smoothstep(0.012, 0.022, q.y) * 0.5
+			var crease: float = fill.call(absf(egg.call(q - Vector2(0.001, 0.006), Vector2(0.037, 0.0455 if woman else 0.042))) - 0.0009) * smoothstep(0.012, 0.022, q.y) * 0.5
 			# Brow.
-			var brow_y := 1.5705 + 0.0125 * (1.0 - pow((x - 0.07) / 0.036, 2.0)) if x > 0.07 else 1.5735 + 0.0095 * (1.0 - pow((x - 0.07) / 0.062, 2.0))
-			var brow_thick := (0.004 if woman else 0.0082) * smoothstep(0.112, 0.06, x) * lerpf(0.7, 1.0, smoothstep(0.024, 0.046, x))
+			var brow_y := 1.5795 + 0.0125 * (1.0 - pow((x - 0.07) / 0.036, 2.0)) if x > 0.07 else 1.5825 + 0.0095 * (1.0 - pow((x - 0.07) / 0.062, 2.0))
+			var brow_thick := (0.0036 if woman else 0.0062) * smoothstep(0.112, 0.06, x) * lerpf(0.35, 1.0, smoothstep(0.024, 0.05, x))
 			var brow: float = fill.call(absf(at.y - brow_y) - brow_thick) * smoothstep(0.022, 0.03, x) * smoothstep(0.108, 0.1, x)
 			# Mouth: a gentle smile.
 			var half := 0.034 if woman else 0.037

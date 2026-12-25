@@ -16,6 +16,7 @@ func _lay_out(region: Rect2i, solid: Array, solid_tiles: Array) -> void:
 	_grid.region = region
 	_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	_grid.update()
+	_grid.fill_solid_region(region, false)  # what stood somewhere else before is not in the way any more
 	for rect: Rect2i in solid:
 		_grid.fill_solid_region(rect)
 	for tile: Vector2i in solid_tiles:

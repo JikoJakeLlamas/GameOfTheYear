@@ -109,9 +109,11 @@ func _process(delta: float) -> void:
 			person.walk(path(person.position, _spots.pick_random()))
 
 
-## The young dogs and cats that wait for a home notice whoever comes by.
+## The young pets that wait for a home notice whoever comes by. The birds sit on their perch and on the kennel.
 func fill_pet_pen(visitor: Node3D) -> void:
-	for look: Array in [["dog", "tan"], ["cat", "orange"], ["dog", "patch"], ["cat", "calico"]]:
+	var looks: Array = [["dog", "husky"], ["cat", "persian"], ["dog", "corgi"], ["cat", "orange"]]
+	var birds := ["parrot", "cockatoo", "owl"]
+	for look: Array in looks + birds.map(func(coat: String) -> Array: return ["bird", coat]):
 		var one := Critter.new()
 		one.kind = look[0]
 		one.coat = look[1]
@@ -120,6 +122,10 @@ func fill_pet_pen(visitor: Node3D) -> void:
 		one.info = {"bornAt": 0.0, "grownAt": 4.0}
 		one.pen = Rect2(TownScenery.PET_PEN).grow_individual(-0.5, -1.35, -0.5, -0.5)
 		one.position = Vector3(randf_range(one.pen.position.x, one.pen.end.x), 0, randf_range(one.pen.position.y, one.pen.end.y))
+		if one.kind == "bird":
+			one.info = {"bornAt": 0.0, "grownAt": 1.0}
+			one.position = TownScenery.PET_PERCHES[birds.find(one.coat)]
+			one.rotation.y = randf_range(-0.4, 0.4)
 		add_child(one)
 		one.refresh(1.0, "")
 

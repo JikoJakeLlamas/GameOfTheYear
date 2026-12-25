@@ -15,3 +15,9 @@ server/.env
 *.log
 server/.env.*
 !server/.env.example
+
+# Backups of Blender and Python
+*.blend1
+__pycache__/
+# Made again by tools/blender/heroes.py, and too big for the repository
+art_src/heroes.blend

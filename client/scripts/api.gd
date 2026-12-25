@@ -67,6 +67,21 @@ func post_office() -> Dictionary:
 	return await _send(HTTPClient.METHOD_GET, "/v1/post")
 
 
+## LlamaCash: how much there is, and whether more can be bought.
+func cash() -> Dictionary:
+	return await _send(HTTPClient.METHOD_GET, "/v1/cash")
+
+
+## Starts a payment and gets the address of the page for it. The payment company can take a moment, so this waits longer and is sent once.
+func top_up(pesos: int) -> Dictionary:
+	return await _send(HTTPClient.METHOD_POST, "/v1/cash/topup", {"pesos": pesos}, 1, 15.0)
+
+
+## Whether a payment arrived.
+func check_cash() -> Dictionary:
+	return await _send(HTTPClient.METHOD_POST, "/v1/cash/check", {}, 1, 30.0)
+
+
 ## path is email, facebook, verify, signout or delete.
 func auth(path: String, body := {}) -> Dictionary:
 	if not _ensure_token():
@@ -105,7 +120,7 @@ func act(action: String, params: Dictionary) -> Dictionary:
 
 
 ## Returns {ok = true, data} or {ok = false, error}.
-func _send(method: HTTPClient.Method, path: String, body: Dictionary = {}, attempts := ATTEMPTS) -> Dictionary:
+func _send(method: HTTPClient.Method, path: String, body: Dictionary = {}, attempts := ATTEMPTS, patience := TIMEOUT) -> Dictionary:
 	var headers := PackedStringArray(["Content-Type: application/json"])
 	if not token.is_empty():
 		headers.append("Authorization: Bearer " + token)
@@ -116,7 +131,7 @@ func _send(method: HTTPClient.Method, path: String, body: Dictionary = {}, attem
 			retrying.emit()
 			await get_tree().create_timer(0.5 * attempt).timeout
 		var http := HTTPRequest.new()
-		http.timeout = TIMEOUT * (3.0 if OS.has_feature("web") else 1.0)  # a browser can be busy for a while
+		http.timeout = maxf(patience, TIMEOUT * (3.0 if OS.has_feature("web") else 1.0))  # a browser can be busy for a while
 		add_child(http)
 		var reply: Array = [HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray()]
 		if http.request(base_url + path, headers, method, payload) == OK:

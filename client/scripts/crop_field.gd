@@ -14,6 +14,8 @@ var _meshes := {}  # crop -> one mesh per stage
 var _drawn := ""
 var _pests := {}  # tile -> the bug on it
 var _ground: MultiMesh  # the plowed earth
+var _plowed: Array[Vector2i] = []  # the field
+var _planted := []  # tiles with a crop
 var _growing := {}  # tile -> how long ago its crop came out of the ground, in seconds
 var _spots := {}  # tile -> [MultiMesh, index] of what is drawn there
 
@@ -21,13 +23,10 @@ var _spots := {}  # tile -> [MultiMesh, index] of what is drawn there
 ## `edged` beds have stones around them.
 func build(crops: Array, edged := false) -> void:
 	if edged:
-		var stones := MeshKit.new()
-		for i in 4:
-			var tint := Color(Color("#b8ab95").darkened(0.13 * fposmod(i * 0.618, 1.0)), MeshKit.STONY)
-			stones.box(Vector3(-0.375 + i * 0.25, 0.09, 0.53), Vector3(0.235, 0.17 + 0.03 * (i % 2), 0.13), tint, Vector3(0, 0.08 * (i % 3 - 1), 0))
-		_edging = _layer(stones.build(), false)
+		_edging = _layer(Models.copy("crops", "edge", Models.look()), false)
+		_ground = _layer(CropModels.soil(), false)
 	for crop: String in crops:
-		_meshes[crop] = CropModels.stages(crop)
+		_meshes[crop] = CropModels.stages(crop, not edged)
 	var pellets := MeshKit.new()
 	for i in 16:
 		var turn := i * 2.4
@@ -39,10 +38,18 @@ func build(crops: Array, edged := false) -> void:
 
 ## The plowed field, with stones around it. Crops then need no stones of their own.
 func show_ground(tiles: Array[Vector2i]) -> void:
-	if tiles.is_empty() and _ground == null:
-		return
-	if _ground == null:
-		_ground = _layer(CropModels.soil(), false)
+	_plowed = tiles
+	_lay_ground()
+
+
+## Earth under the field, and under crops that grow outside of it on older farms.
+func _lay_ground() -> void:
+	var beds := {}
+	for tile in _plowed:
+		beds[tile] = true
+	for tile: Vector2i in _planted:
+		beds[tile] = true
+	var tiles := beds.keys()
 	_ground.instance_count = tiles.size()
 	for i in tiles.size():
 		# Turned around now and then, so the earth does not repeat.
@@ -145,8 +152,9 @@ func show_crops(plantings: Array, now_ms: float) -> void:
 	if signature == _drawn:
 		return
 	_drawn = signature
-	if _edging and (_ground == null or _ground.instance_count == 0):
-		_lay_stones(plantings.map(func(p: Dictionary) -> Vector2i: return Vector2i(int(p["x"]), int(p["y"]))))
+	if _edging:
+		_planted = plantings.map(func(p: Dictionary) -> Vector2i: return Vector2i(int(p["x"]), int(p["y"])))
+		_lay_ground()
 	_spots.clear()
 	_pellets.instance_count = fed.size()
 	for i in fed.size():

@@ -8,6 +8,7 @@ import type { Facebook } from './facebook.ts';
 import { Friends } from './friends.ts';
 import { catalog, GameError, type Game } from './game.ts';
 import { createMailer, type Mailer } from './mailer.ts';
+import type { Payments } from './payments.ts';
 import { POLICIES } from './policies.ts';
 import { Post } from './post.ts';
 import { Town } from './town.ts';
@@ -21,6 +22,8 @@ const ADMIN_PAGE = readFileSync(join(import.meta.dirname, 'admin.html'), 'utf8')
 export type Services = {
   mailer?: Mailer;
   facebook?: Facebook | null;
+  /** Takes real money for LlamaCash. Without it top-ups are closed. */
+  payments?: Payments | null;
   /** Admin pages answer only on this PC unless this is set. Turn it on only behind HTTPS. */
   adminRemote?: boolean;
   /** Set when a reverse proxy in front adds X-Forwarded-For, so limits apply per visitor. */
@@ -35,16 +38,21 @@ export type Services = {
   contact?: string;
 };
 
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readText(req: IncomingMessage, most: number) {
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY) throw new GameError(413, 'too_large');
+    if (size > most) throw new GameError(413, 'too_large');
     chunks.push(chunk);
   }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const text = await readText(req, MAX_BODY);
   try {
-    const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const value = JSON.parse(text);
     if (value && typeof value === 'object' && !Array.isArray(value)) return value;
   } catch {}
   throw new GameError(400, 'bad_json');
@@ -76,6 +84,7 @@ const policyPage = ({ title, body }: { title: string; body: string }, contact?: 
 
 export function createApp(game: Game, services: Services = {}) {
   const accounts = new Accounts(game, services.mailer ?? createMailer({}), services.facebook ?? null);
+  game.wallet.use(services.payments ?? null);
   const admin = new Admin(game);
   const friends = new Friends(game);
   const post = new Post(game, friends);
@@ -129,7 +138,7 @@ export function createApp(game: Game, services: Services = {}) {
       }
     }
     const adminId = admin.authenticate(token);
-    const change = /^players\/(\d{1,15})\/(suspend|restore|rename|dismiss|paid)$/.exec(path);
+    const change = /^players\/(\d{1,15})\/(suspend|restore|rename|dismiss|paid|cash)$/.exec(path);
     if (req.method === 'POST' && change) {
       const id = Number(change[1]);
       if (change[2] === 'suspend') return admin.suspend(adminId, id, await readJson(req));
@@ -138,9 +147,10 @@ export function createApp(game: Game, services: Services = {}) {
         town.refresh(id);
         return player;
       }
+      if (change[2] === 'cash') return admin.cash(adminId, id, await readJson(req));
       return admin[change[2] as 'restore' | 'rename' | 'dismiss'](adminId, id);
     }
-    if (req.method === 'GET' && path === 'overview') return { ...admin.overview(accounts.config()), inTown: town.size };
+    if (req.method === 'GET' && path === 'overview') return { ...admin.overview(accounts.config()), inTown: town.size, payments: !services.payments ? 'off' : services.payments.test ? 'test' : 'live' };
     if (req.method === 'GET' && path === 'players') return admin.players(query);
     const id = /^players\/(\d{1,15})$/.exec(path)?.[1];
     if (req.method === 'GET' && id) return admin.player(Number(id));
@@ -178,6 +188,11 @@ export function createApp(game: Game, services: Services = {}) {
       if (path.startsWith('/admin/api/')) return adminApi(req, res, path.slice('/admin/api/'.length), url.searchParams);
     }
     if (req.method === 'GET' && Object.hasOwn(POLICIES, path)) return sendPage(res, 200, policyPage(POLICIES[path], services.contact));
+    if (is('GET', '/paid')) return sendPage(res, 200, browserPage('Thank you!', '<p>Go back to the game. If you paid, your LlamaCash arrives there in a moment.</p><p>You can close this page.</p>'));
+    if (is('POST', '/payments/paymongo')) {
+      await game.wallet.hear(await readText(req, 256 * 1024), String(req.headers['paymongo-signature'] ?? ''));
+      return { ok: true };
+    }
     if (is('GET', '/auth/facebook/callback')) {
       const state = url.searchParams.get('state') ?? '';
       const home = accounts.homeOf(state);
@@ -200,8 +215,11 @@ export function createApp(game: Game, services: Services = {}) {
     if (is('GET', '/v1/state')) return game.state(game.authenticate(token));
     if (is('POST', '/v1/ping')) {
       const player = game.authenticate(token);
-      return { friendRequests: friends.waiting(player), gifts: game.giftsWaiting(player), helped: game.helpers.waiting(player), sold: game.bazaar.sold(player), rewards: game.barangay.waiting(player), weather: game.weather.forecast() };
+      return { friendRequests: friends.waiting(player), gifts: game.giftsWaiting(player), helped: game.helpers.waiting(player), sold: game.bazaar.sold(player), rewards: game.barangay.waiting(player), cash: game.wallet.balance(player), weather: game.weather.forecast() };
     }
+    if (is('GET', '/v1/cash')) return game.wallet.view(game.authenticate(token));
+    if (is('POST', '/v1/cash/topup')) return game.wallet.topUp(game.authenticate(token), await readJson(req), services.homes?.find((home) => new URL(home).host === req.headers.host) ?? services.homes?.[0] ?? `http://${req.headers.host}`);
+    if (is('POST', '/v1/cash/check')) return game.wallet.check(game.authenticate(token));
     if (is('GET', '/v1/bazaar')) return game.bazaar.browse(game.authenticate(token), url.searchParams);
     if (is('GET', '/v1/barangay')) return game.barangay.field(game.authenticate(token));
     if (is('GET', '/v1/post')) return post.view(game.authenticate(token));
@@ -219,7 +237,7 @@ export function createApp(game: Game, services: Services = {}) {
     if (req.method === 'POST' && action) {
       const player = game.authenticate(token);
       const reply = game.act(player, action, await readJson(req));
-      if (['dress', 'ride', 'groom', 'buy_vehicle', 'paint_vehicle', 'adopt_pet', 'walk_pet', 'wear_title'].includes(action)) town.refresh(player);
+      if (['dress', 'ride', 'groom', 'buy_vehicle', 'paint_vehicle', 'adopt_pet', 'buy_license', 'walk_pet', 'wear_title'].includes(action)) town.refresh(player);
       return reply;
     }
     throw new GameError(404, 'not_found');

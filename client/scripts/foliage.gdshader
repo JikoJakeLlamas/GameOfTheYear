@@ -35,7 +35,7 @@ void vertex() {
 void fragment() {
 	vec4 look = texture(paint, UV);
 	bool blooms = COLOR.r > COLOR.g;
-	vec3 dark = COLOR.rgb * (blooms ? vec3(0.42, 0.2, 0.3) : vec3(0.26, 0.38, 0.36));
+	vec3 dark = COLOR.rgb * (blooms ? vec3(0.42, 0.2, 0.3) : vec3(0.36, 0.48, 0.38));
 	vec3 bright = blooms ? min(COLOR.rgb * 1.25 + 0.05, vec3(1.0)) : COLOR.rgb * vec3(1.4, 1.22, 0.95);
 	ALBEDO = mix(dark, bright, smoothstep(0.1, 0.98, look.r));
 	NORMAL = normalize(NORMAL);

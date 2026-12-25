@@ -82,6 +82,8 @@ async function load() {
   }));
   const missing = [];
   if (o.services.email !== 'live') missing.push('Email is in test mode: codes appear in the server window and are not sent.');
+  if (o.payments === 'off') missing.push('Top-ups are closed until the PayMongo keys are set.');
+  if (o.payments === 'test') missing.push('Top-ups are in TEST MODE: LlamaCash is given for play money.');
   if (!o.services.facebook) missing.push('Facebook login is off until the app ID and secret are set.');
   $('note').hidden = !missing.length; $('note').textContent = missing.join(' ');
   $('rows').replaceChildren(...list.players.map((p) => {
@@ -97,7 +99,7 @@ async function load() {
 async function detail(id) { showPlayer(await api('players/' + id)); }
 function showPlayer(p) {
   const d = $('detail'), info = make('dl');
-  for (const [k, v] of [['Player ID', p.id], ['Email', p.account.email ?? 'Not linked'], ['Facebook', p.account.facebook ?? 'Not linked'], ['Status', p.suspended !== null ? 'Suspended' : 'OK'], ['Joined', date(p.createdAt)], ['Coins', p.coins.toLocaleString()], ['In the bank', p.savings.toLocaleString()], ['Growing crops', p.crops], ['Pet travel license', p.paid.license ? 'Yes' : 'No'], ['Paid, not taken home yet', `${p.paid.dog} puppies, ${p.paid.cat} kittens`]]) info.append(make('dt', k), make('dd', v));
+  for (const [k, v] of [['Player ID', p.id], ['Email', p.account.email ?? 'Not linked'], ['Facebook', p.account.facebook ?? 'Not linked'], ['Status', p.suspended !== null ? 'Suspended' : 'OK'], ['Joined', date(p.createdAt)], ['Coins', p.coins.toLocaleString()], ['In the bank', p.savings.toLocaleString()], ['LlamaCash', p.cash.toLocaleString()], ['Growing crops', p.crops], ['Pet travel license', p.paid.license ? 'Yes' : 'No'], ['Given, not taken home yet', `${p.paid.dog} puppies, ${p.paid.cat} kittens`]]) info.append(make('dt', k), make('dd', v));
   const list = (title, rows) => { const ul = make('ul'); ul.append(...rows.map((r) => make('li', r))); return [make('h3', title), rows.length ? ul : make('p', 'None', 'soft')]; };
   const status = make('form', undefined, 'bar'), problem = make('p', '', 'error'); problem.setAttribute('role', 'alert');
   const suspended = p.suspended !== null, change = make('button', suspended ? 'Restore player' : 'Suspend player'), why = make('input');
@@ -112,7 +114,7 @@ function showPlayer(p) {
   const reports = make('div', undefined, 'bar'); reports.append(act('Replace this name', 'rename'), act('Name is fine', 'dismiss'));
   const pass = make('form', undefined, 'bar'), give = make('button', 'Do it'), paid = make('input'), what = make('select');
   for (const [id, label] of [['license', 'Pet travel license'], ['dog', 'Puppy'], ['cat', 'Kitten']]) {
-    if (id !== 'license' || !p.paid.license) { const o = make('option', `Paid: ${label} (PHP ${p.prices[id]})`); o.value = id + ' on'; what.append(o); }
+    if (id !== 'license' || !p.paid.license) { const o = make('option', 'Give: ' + label); o.value = id + ' on'; what.append(o); }
     if (p.paid[id]) { const o = make('option', 'Take back: ' + label); o.value = id + ' off'; what.append(o); }
   }
   what.setAttribute('aria-label', 'What was paid');
@@ -123,14 +125,25 @@ function showPlayer(p) {
     try { showPlayer(await api(`players/${p.id}/paid`, { what: what.value.split(' ')[0], on: what.value.endsWith(' on'), reason: paid.value })); }
     catch { problem.textContent = 'That did not work. Try again.'; give.disabled = false; }
   };
-  const past = { paid: (h) => 'paid, ' + h.reason, unpaid: (h) => 'taken back, ' + h.reason, suspend: (h) => 'suspended, ' + h.reason, restore: () => 'restored', rename: (h) => 'name replaced, was ' + h.reason, dismiss: () => 'reports closed, name is fine' };
+  const money = make('form', undefined, 'bar'), move = make('button', 'Change'), sum = make('input'), note = make('input');
+  sum.type = 'number'; sum.step = 1; sum.required = true; sum.placeholder = '100 or -100'; sum.setAttribute('aria-label', 'LlamaCash to add, or to take with a minus');
+  note.placeholder = 'Reference number, or why'; note.setAttribute('aria-label', note.placeholder); note.required = true; note.minLength = 3; note.maxLength = 200;
+  money.append(sum, note, move);
+  money.onsubmit = async (e) => {
+    e.preventDefault(); move.disabled = true;
+    try { showPlayer(await api(`players/${p.id}/cash`, { amount: Number(sum.value), reason: note.value })); }
+    catch { problem.textContent = 'That did not work. Try again.'; move.disabled = false; }
+  };
+  const past = { cash: (h) => 'LlamaCash ' + h.reason, paid: (h) => 'paid, ' + h.reason, unpaid: (h) => 'taken back, ' + h.reason, suspend: (h) => 'suspended, ' + h.reason, restore: () => 'restored', rename: (h) => 'name replaced, was ' + h.reason, dismiss: () => 'reports closed, name is fine' };
   const close = make('button', 'Close'); close.onclick = () => d.close();
   d.replaceChildren(make('h2', p.name), info,
     ...list('Animals', p.animals.map((a) => `${a.name} (${a.kind}, ${a.grown ? 'adult' : 'growing'}), ${Math.floor((Date.now() - a.bornAt) / 86400000)} days old`)),
     ...list('Inventory', p.items.map((i) => `${i.name}: ${i.qty}`)),
     ...list('Signed-in devices', p.devices.map((s) => `Since ${date(s.since)}, last seen ${ago(s.seenAt)}`)),
     ...(p.reports.length ? [...list('Reported by other players', p.reports.map((r) => `${date(r.at)}: name “${r.name}”`)), reports] : []),
-    make('h3', 'Paid with real money'), pass,
+    ...list('Top-ups', p.topups.map((t) => `${date(t.openedAt)}: PHP ${t.pesos}, ${t.paidAt ? `paid, ${t.payment}` : 'not paid'}, reference ${t.reference}`)),
+    make('h3', 'Add or take LlamaCash'), money,
+    make('h3', 'Give a pet or the license'), pass,
     make('h3', suspended ? `Suspended: ${p.suspended}` : 'Suspend'), status, problem,
     ...(p.history.length ? list('History', p.history.map((h) => `${date(h.at)}: ${past[h.action](h)}`)) : []), close);
   if (!d.open) d.showModal();

@@ -36,6 +36,10 @@ signal photo_closed
 signal shutter_pressed
 signal move_chosen(what: String)
 signal map_chosen(where: String)  # farm, town, forest or barangay
+signal cash_pressed
+signal topup_chosen(pesos: int)
+signal payment_page_pressed(url: String)
+signal payment_checked
 signal trick_pressed(id: int, trick: String)
 signal ride_pressed(on: Dictionary)  # what the ride action wants: a kind of vehicle, a horse, or null to get off
 signal inside_pressed
@@ -94,9 +98,13 @@ var _root: Control
 var _play: Control
 var _name: Label
 var _coins: Label
+var _cash: Button
+var _pet_page := "llama"  # of the pets to adopt
+var paying := false  # the panel about a payment is open
 var _level: Label
 var _level_ring: Control
 var _clock: Label
+var hints := TouchHints.new()  # around the finger
 var _festival: Button  # only there while one is held
 var _place: Label
 var _weather: Button
@@ -155,6 +163,7 @@ func _ready() -> void:
 	_play = _layer()
 	_play.visible = false
 	_root.add_child(_play)
+	_root.add_child(hints)
 	_build_profile()
 	_build_top_right()
 	_build_sidebar()
@@ -273,6 +282,7 @@ func show_state(state: Dictionary, catalog: Dictionary) -> void:
 	_level_ring.queue_redraw()
 	_guest_note.visible = state["account"].is_empty()
 	_coins.text = _number(int(state["coins"]))
+	_cash.text = "%s  +" % _number(int(state["cash"]))
 	if new_look:
 		_draw_portrait(state["avatar"])
 	_draw_hotbar()
@@ -313,6 +323,7 @@ func is_modal_open() -> bool:
 func close_modal() -> void:
 	_redraw_modal = Callable()
 	_update_modal = Callable()
+	paying = false
 	_post_page = ""
 	show_page = -1
 	_bazaar_page = ""
@@ -585,6 +596,8 @@ func _deal_rows(page: VBoxContainer, look: Dictionary, on_change: Callable) -> v
 			if part == "style" and not choice in _catalog["hairstyles"][look["body"]]:
 				look["body"] = _state["avatar"]["body"]
 			look[part] = choice if look[part] != choice else (_state["avatar"][part] if _state["avatar"][part] != choice else _catalog["avatar"][part][0])
+			if Hero.is_one(look) and part in ["style", "print", "shoes"]:
+				look["outfit"] = "overalls"  # an adventurer has clothes and hair of their own
 			on_change.call())
 		button.custom_minimum_size = Vector2(190, 56)
 		button.set_pressed_no_signal(look[part] == choice)
@@ -598,9 +611,14 @@ const LOOK_TABS := {
 	"Face": ["body", "skin", "eyes", "freckles"], "Hair": ["style", "hair"], "Make-up": ["lips", "shadow", "blush", "lashes"],
 	"Clothes": ["outfit", "print", "shirt", "pants"], "Shoes": ["shoes", "shoe_color"], "Extras": ["hat", "extra", "accent"],
 }
+## An adventurer has a face and a body with five choices for each part, and clothes of their own.
+const HERO_TABS := {
+	"Build": ["body", "build"], "Skin": ["skin"], "Face": ["face"], "Eyes": ["eye_shape", "eyes"], "Eyebrows": ["brows"], "Nose": ["nose"],
+	"Chin": ["chin"], "Ears": ["ears"], "Hair": ["hairdo", "hair"], "Clothes": ["outfit"], "Extras": ["hat", "extra", "accent"],
+}
 const HAIR_NAMES := {"short": "Short", "crew": "Crew cut", "parted": "Side part", "swept": "Swept back", "spiky": "Spiky", "undercut": "Undercut", "topknot": "Man bun", "locks": "Dreadlocks",
 	"halfup": "Half up", "twinbuns": "Twin buns", "sidebraid": "Side braid", "curls": "Long curls", "none": "No hair"}
-const LOOK_NAMES := {"style": "Hair", "hair": "Color", "shadow": "Eyes", "blush": "Cheeks", "shirt": "Top", "pants": "Bottom", "shoe_color": "Color", "extra": "Extra", "accent": "Color"}
+const LOOK_NAMES := {"hairdo": "Hair", "eye_shape": "Shape", "brows": "Eyebrows", "style": "Hair", "hair": "Color", "shadow": "Eyes", "blush": "Cheeks", "shirt": "Top", "pants": "Bottom", "shoe_color": "Color", "extra": "Extra", "accent": "Color"}
 
 ## Hair for this body with a picture of each: the free ones first, then the premium ones with their price.
 ## What cannot be chosen yet, as when making a farmer, is shown with a lock.
@@ -690,20 +708,48 @@ func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, but
 	row.add_child(column)
 	if above:
 		column.add_child(above)
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 6)
+	var tabs := GridContainer.new()
+	tabs.add_theme_constant_override("h_separation", 6)
+	tabs.add_theme_constant_override("v_separation", 6)
 	column.add_child(tabs)
 	var page := VBoxContainer.new()
 	page.add_theme_constant_override("separation", 10)
-	page.custom_minimum_size.y = 322  # the same for every tab, so nothing jumps
 	column.add_child(page)
 	if not _in_shop and not above:
 		column.add_child(_label("Some things cost less today at the Clothing Shop in town.", 17))
-	var open := {"tab": "Today" if _in_shop else "Face"}
+	var open := {"tab": "Today" if _in_shop else ("Build" if Hero.is_one(look) else "Face"), "hero": null}
 	var last_hair := {}
+	var last_hairdo := {}
+	# The tabs of an adventurer are others than those of everyone else.
+	var draw_tabs := func(again: Callable) -> void:
+		var hero := Hero.is_one(look)
+		if open["hero"] == hero:
+			return
+		open["hero"] = hero
+		_clear(tabs)
+		var all: Dictionary = HERO_TABS if hero else LOOK_TABS
+		if open["tab"] != "Today" and not all.has(open["tab"]):
+			open["tab"] = "Clothes"
+		var tab_group := ButtonGroup.new()
+		var ids: Array = (["Today"] if _in_shop else []) + all.keys()
+		ids = ids.filter(func(id: String) -> bool: return id == "Today" or all[id].any(func(part: String) -> bool: return options[part].size() > 1))
+		tabs.columns = 6 if hero else ids.size()
+		page.custom_minimum_size.y = 266 if hero else 322  # the same for every tab, so nothing jumps
+		for id: String in ids:
+			var tab := _choice("Look_" + id, id, tab_group, func() -> void:
+				open["tab"] = id
+				again.call(again))
+			tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			tab.custom_minimum_size.x = 0
+			tab.add_theme_font_size_override("font_size", 17 if _in_shop or hero else 18)
+			tab.set_pressed_no_signal(id == open["tab"])
+			tabs.add_child(tab)
 	var draw := func(again: Callable) -> void:
+		draw_tabs.call(again)
 		var full_length := [Vector3(0, 0.95, 4.2), 0.0]
-		var view: Array = {"Today": full_length, "Clothes": full_length, "Shoes": [Vector3(0, 0.95, 1.9), -0.4], "Extras": [Vector3(0, 1.5, 2.2), 0.0]}.get(open["tab"], [Vector3(0, 1.45, 1.75), 0.0])
+		var view: Array = {"Today": full_length, "Clothes": full_length, "Build": full_length, "Shoes": [Vector3(0, 0.95, 1.9), -0.4], "Extras": [Vector3(0, 1.5, 2.2), 0.0]}.get(open["tab"], [Vector3(0, 1.45, 1.75), 0.0])
+		if open["hero"] and open["tab"] in ["Face", "Eyes", "Eyebrows", "Nose", "Chin", "Ears"]:
+			view = [Vector3(0, 1.47 if look["body"] == "man" else 1.43, 1.3), 0.0]
 		lens.position = view[0]
 		lens.rotation.x = view[1]
 		_clear(page)
@@ -712,7 +758,8 @@ func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, but
 				farmer.dress(look)
 				changed.call())
 			return
-		for part: String in LOOK_TABS[open["tab"]]:
+		for part: String in (HERO_TABS if open["hero"] else LOOK_TABS)[open["tab"]]:
+			var values: Array = options[part] if part != "skin" or not open["hero"] else Hero.SKINS
 			if options[part].size() < 2 or part == "pants" and look["outfit"] == "dress":
 				continue
 			if part == "style":
@@ -728,27 +775,43 @@ func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, but
 			title.custom_minimum_size.x = 82
 			line.add_child(title)
 			var choices := GridContainer.new()
-			choices.columns = 5 if not options[part].back().begins_with("#") else 8
+			choices.columns = 4 if part == "outfit" else 5 if not options[part].back().begins_with("#") else 8
 			choices.add_theme_constant_override("h_separation", 6)
 			choices.add_theme_constant_override("v_separation", 6)
 			line.add_child(choices)
 			var group := ButtonGroup.new()
-			for i in options[part].size():
-				var value: String = options[part][i]
+			for each: String in values:
+				var i: int = options[part].find(each)
+				var value := each
 				var choose := func() -> void:
 					if part == "body" and look["body"] != value:
 						# Each body remembers its own hair.
 						last_hair[look["body"]] = look["style"]
 						look["style"] = last_hair.get(value, _catalog["hairstyles"][value][0])
+						last_hairdo[look["body"]] = look["hairdo"]
+						look["hairdo"] = last_hairdo.get(value, "1")
+						if look["hair"] == Hero.OWN_HAIR[look["body"]]:
+							look["hair"] = Hero.OWN_HAIR[value]
 						if value == "woman" and look["extra"] in ["mustache", "beard"]:
 							look["extra"] = "none"
 					look[part] = value
 					farmer.dress(look)
-					if part == "outfit":
+					if part == "outfit" or part == "body" and open["hero"]:
 						again.call_deferred(again)
 					if changed.is_valid():
 						changed.call()
-				var button := _swatch(value, group, choose) if value.begins_with("#") else _choice("Choice", value.capitalize(), group, choose)
+				var button := _swatch(value, group, choose) if value.begins_with("#") else _choice("Choice", Hero.NAMES[part][i] if Hero.NAMES.has(part) else value.capitalize(), group, choose)
+				if part == "hairdo":
+					button.text = ""
+					button.tooltip_text = Hero.HAIR_NAMES[look["body"]][i]
+					button.custom_minimum_size = Vector2(92, 104)
+					var face := TextureRect.new()
+					face.texture = load("res://art/heroes/hairdo_%s_%s.png" % [look["body"], value])
+					face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+					face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+					face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+					face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 4)
+					button.add_child(face)
 				button.name = "%s_%d" % [part, i]
 				button.set_pressed_no_signal(value == look[part])
 				var price := _look_price(part, value)
@@ -759,18 +822,6 @@ func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, but
 					button.add_theme_color_override("font_outline_color", Color(0.08, 0.05, 0.02, 0.8))
 				choices.add_child(button)
 			page.add_child(line)
-	var tab_group := ButtonGroup.new()
-	for id: String in (["Today"] if _in_shop else []) + LOOK_TABS.keys():
-		if id != "Today" and LOOK_TABS[id].all(func(part: String) -> bool: return options[part].size() < 2):
-			continue
-		var tab := _choice("Look_" + id, id, tab_group, func() -> void:
-			open["tab"] = id
-			draw.call(draw))
-		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tab.custom_minimum_size.x = 0
-		tab.add_theme_font_size_override("font_size", 17 if _in_shop else 18)
-		tab.set_pressed_no_signal(id == open["tab"])
-		tabs.add_child(tab)
 	draw.call(draw)
 	var last := HBoxContainer.new()
 	last.add_theme_constant_override("separation", 12)
@@ -961,7 +1012,6 @@ func open_animals(kind: String) -> void:
 		box.add_child(naming)
 		var follows: bool = _state["petRules"]["llamaFollows"]
 		box.add_child(_button("WalkLlama", "Stay at home" if follows else "Follow me", func() -> void: action_requested.emit("walk_llama", {"follow": not follows}), BLUE))
-		_license_row(box, open_animals.bind(kind))
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 12)
 	var collect := _button("Collect", "Collect", func() -> void: action_requested.emit("collect", {"kind": kind}), GREEN)
@@ -1237,6 +1287,20 @@ func is_building() -> bool:
 	return not build_tool.is_empty()
 
 
+## Whether a tap or a drag plows, paves or brings back the grass.
+func is_laying() -> bool:
+	return build_tool in LAID
+
+
+## How many more tiles can be plowed, or be paths.
+func ground_left(kind: String) -> int:
+	var used := 0
+	for other: String in _state["ground"]["kinds"]:
+		if (other == "soil") == (kind == "soil"):
+			used += _state["ground"]["kinds"][other].size() / 2
+	return maxi(0, int(_state["ground"]["most"]["soil" if kind == "soil" else "paths"]) - used)
+
+
 func open_build() -> void:
 	if _where == "room":
 		open_furniture()
@@ -1256,10 +1320,13 @@ func open_build() -> void:
 			grid.add_child(_button("Place_" + kind, "Place your %s" % _catalog["buildings"][kind]["name"].to_lower(), func() -> void:
 				close_modal()
 				plan_pressed.emit(kind), GREEN))
+	grid.add_child(_button("Plow", "Plow and make paths", func() -> void:
+		close_modal()
+		_start_building("soil"), GREEN))
 	grid.add_child(_button("Decorate", "Decorate the farm", func() -> void:
 		close_modal()
 		_start_building(), GREEN))
-	grid.add_child(_button("MoveThings", "Move the house or other things", open_moving, GREEN))
+	grid.add_child(_button("MoveThings", "Move or turn buildings", open_moving, GREEN))
 	grid.add_child(_button("Builder", "Buy buildings in town", func() -> void:
 		close_modal()
 		plan_pressed.emit("builder"), GREEN))
@@ -1281,7 +1348,7 @@ func open_build() -> void:
 
 ## Everything on the farm that can get another place.
 func open_moving() -> void:
-	var box := _open_panel("What do you want to move?")
+	var box := _open_panel("What do you want to move or turn?")
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER | Control.SIZE_EXPAND
@@ -1299,6 +1366,7 @@ func open_moving() -> void:
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
+const LAID := {"soil": "Plow", "dirt": "Dirt path", "stones": "Stone path", "bricks": "Brick path", "grass": "Grass"}  # what the ground can become
 const BUILDING_GROUPS := {"Animal homes": ["chicken", "duck", "cow", "sheep", "goat", "bunny", "pig", "horse"], "Farm": ["barn", "greenhouse", "shed", "well", "windmill"], "Garden": ["sunflowers", "lavender", "tulips", "trophies", "hives", "pergola", "pond", "gazebo"]}
 var _picked_building := "chicken"  # at the Construction Company
 
@@ -1398,7 +1466,7 @@ func show_planning(kind: String, first: bool, fresh: bool) -> void:
 	sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var words := VBoxContainer.new()
 	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var title := "Step 1 of 2: Where should your house stand?" if first and kind == "house" else "Step 2 of 2: Where do you want to plow and plant?" if first else "Where should your %s be?" % called
+	var title := "Step 1 of 2: Where should your house stand?" if first and kind == "house" else "Step 2 of 2: Where should your first field be? You can change it any time." if first else "Where should your %s be?" % called
 	for line: Array in [[title, 26], ["Drag the %s anywhere on your land, or tap a place. Green means it fits." % called, 18]]:
 		var label := _label(line[0], line[1])
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1415,6 +1483,8 @@ func show_planning(kind: String, first: bool, fresh: bool) -> void:
 		bar.add_child(_button("PlanBack", "Back", func() -> void: plan_pressed.emit("back"), BROWN))
 	elif not first:
 		bar.add_child(_button("PlanCancel", "Later" if fresh else "Leave it there", func() -> void: plan_pressed.emit("cancel"), BROWN))
+	if kind != "field":
+		bar.add_child(_button("PlanTurn", "Turn", func() -> void: plan_pressed.emit("turn"), BLUE))
 	bar.add_child(_button("PlanNext", "Next: the field" if first and kind == "house" else "Start farming!" if first else "Build it here" if fresh else "Move it here", func() -> void: plan_pressed.emit("next"), GREEN))
 	for button: Button in bar.get_children():
 		button.custom_minimum_size.x = 210
@@ -1425,7 +1495,6 @@ func open_land() -> void:
 	var box := _open_panel("Your land")
 	var tiers: Array = _catalog["land"]
 	var land := int(_state["land"])
-	var wide := int(_catalog["farm"]["size"])
 	var now: Dictionary = tiers[land - 1]
 	var steps := HBoxContainer.new()
 	steps.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1437,11 +1506,11 @@ func open_land() -> void:
 		step.color = GREEN if i < land else Color("#5a4636")
 		steps.add_child(step)
 	box.add_child(steps)
-	box.add_child(_label("Field %d of %d: %d x %d tiles, up to %d fruit trees." % [land, tiers.size(), wide, int(now["rows"]), int(now["trees"])], 20))
+	box.add_child(_label("Land %d of %d: %d x %d tiles, up to %d plowed and %d fruit trees." % [land, tiers.size(), int(now["w"]), int(now["h"]), int(_state["ground"]["most"]["soil"]), int(now["trees"])], 20))
 	if land < tiers.size():
 		var next: Dictionary = tiers[land]
 		var price := int(next["price"])
-		box.add_child(_label("Next: %d x %d tiles, up to %d fruit trees.\nEverything on your farm stays where it is." % [wide, int(next["rows"]), int(next["trees"])], 20))
+		box.add_child(_label("Next: %d x %d tiles, up to %d plowed and %d fruit trees.\nEverything on your farm stays where it is." % [int(next["w"]), int(next["h"]), int(next["soil"]), int(next["trees"])], 20))
 		var buy := _button("BuyLand", "Buy for %d coins" % price, func() -> void:
 			close_modal()
 			action_requested.emit("expand_land", {"land": land + 1}), GREEN)
@@ -1454,13 +1523,13 @@ func open_land() -> void:
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
-func _start_building() -> void:
-	build_tool = _catalog["decor"].keys()[0]
+func _start_building(tool := "") -> void:
+	build_tool = _catalog["decor"].keys()[0] if tool.is_empty() else tool
 	seed_crop = ""
 	sapling = ""
 	fertilizing = false
 	_show_building(true)
-	toast("Pick something below, then tap your field.")
+	toast("Pick something below, then tap your land." if tool.is_empty() else "Drag over the ground to plow it. Hold still for a moment to walk.", 3.5)
 
 
 func stop_building() -> void:
@@ -1481,9 +1550,18 @@ func _draw_build_bar() -> void:
 	if not is_building() or _held(_build_bar, _draw_build_bar):
 		return
 	_clear(_build_bar)
-	if build_tool != "remove" and not _catalog["decor"][build_tool].has("price") and owned(build_tool) == 0:
+	if build_tool != "remove" and not is_laying() and not _catalog["decor"][build_tool].has("price") and owned(build_tool) == 0:
 		build_tool = _catalog["decor"].keys()[0]
-	for kind: String in _catalog["decor"].keys() + ["remove"]:
+	# The tools for the ground have a bar of their own.
+	for kind: String in LAID if is_laying() else {}:
+		var left := ground_left(kind) if kind != "grass" else 0
+		var tile := _bar_tile("Build_" + kind, "ground_" + kind, build_tool == kind, str(left) if kind != "grass" else "")
+		tile.pressed.connect(func() -> void:
+			build_tool = kind
+			toast({"soil": "Drag to plow. %d more tiles on this land." % left, "grass": "Drag to turn soil or a path back into grass."}.get(kind, "%s: drag to draw it. %d more tiles on this land." % [LAID[kind], left]))
+			_draw_build_bar.call_deferred())
+		_build_bar.add_child(tile)
+	for kind: String in [] if is_laying() else _catalog["decor"].keys() + ["remove"]:
 		var stock := owned(kind) if kind != "remove" else 0
 		if kind != "remove" and stock == 0 and not _catalog["decor"][kind].has("price"):
 			continue  # made with Craft first
@@ -3423,82 +3501,212 @@ func show_fishing(line_is_out: bool) -> void:
 const TRICKS := {"sit": "Sit", "spin": "Spin", "roll": "Roll over"}
 
 
-## Where to adopt a dog or a cat.
-func open_adoption() -> void:
+## Where to get a pet, one page for each kind. The finest ones come first.
+func open_adoption(kind := "") -> void:
+	var rules: Dictionary = _catalog["pets"]
+	if kind.is_empty():
+		kind = _pet_page
+	_pet_page = kind
 	var box := _open_panel("A home for everyone")
 	_redraw_modal = open_adoption
-	var rules: Dictionary = _catalog["pets"]
 	var full: bool = _state["pets"].size() >= int(rules["max"])
-	box.add_child(_centered_line("Lea: You have all the pets a house can hold. Thank you!" if full else "Lea: Who would you like to take home?"))
+	var tabs := HBoxContainer.new()
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	tabs.add_theme_constant_override("separation", 10)
+	for page: String in ["llama", "dog", "cat", "bird"]:
+		tabs.add_child(_button("Pets_" + page, {"llama": "Llamas", "dog": "Dogs", "cat": "Cats", "bird": "Birds"}[page], open_adoption.bind(page), GREEN if page == kind else BROWN))
+	tabs.add_child(_cash_button("PetCash"))
+	box.add_child(tabs)
+	if full:
+		box.add_child(_centered_line("Lea: You have all the pets a farm can hold. Thank you!"))
+	var about: Dictionary = rules["kinds"][kind]
+	var coats: Array = about["coats"].keys()
 	var grid := GridContainer.new()
-	grid.columns = 3
+	grid.columns = mini(3, coats.size() if coats.size() < 4 else 3)
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 10)
-	for kind: String in rules["kinds"]:
-		var about: Dictionary = rules["kinds"][kind]
-		var i := 0
-		for coat: String in about["coats"]:
-			var card := _card(grid)
-			card.add_child(_picture("%s_%s" % [kind, coat], 104))
-			var side := VBoxContainer.new()
-			side.custom_minimum_size.x = 164
-			side.alignment = BoxContainer.ALIGNMENT_CENTER
-			side.add_child(_label(about["baby"], 21))
-			side.add_child(_label(about["coats"][coat], 16))
-			var take := _button("Adopt_%s_%s" % [kind, coat], "Take it home" if int(_state["petRules"]["paid"][kind]) > 0 else "PHP %d" % int(about["php"]), open_adopt.bind(kind, coat, about["names"][i]) if int(_state["petRules"]["paid"][kind]) > 0 else open_pet_price.bind(kind, coat), GREEN if int(_state["petRules"]["paid"][kind]) > 0 else BLUE)
-			take.disabled = full
-			side.add_child(take)
-			card.add_child(side)
-			i += 1
-	box.add_child(grid)
-	_my_pets(box)
-	box.add_child(_centered_line("Pets need no food and never fall ill. One can walk with you, the others stay by your house."))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	var fine: Array = coats.filter(func(coat: String) -> bool: return about["premium"].has(coat))
+	for coat: String in fine + coats.filter(func(each: String) -> bool: return not each in fine):
+		var card := _card(grid)
+		if coat in fine:
+			(card.get_parent() as PanelContainer).add_theme_stylebox_override("panel", _box(Color("#3a2352"), 14, 8, GOLD, 3))
+		card.add_child(_picture("%s_%s" % [kind, coat], 104 if coats.size() > 3 else 150))
+		var side := VBoxContainer.new()
+		side.custom_minimum_size.x = 164
+		side.alignment = BoxContainer.ALIGNMENT_CENTER
+		side.add_child(_label(about["coats"][coat], 19))
+		if coat in fine:
+			var tag := _label("Premium", 15)
+			tag.add_theme_color_override("font_color", Color("#ffd873"))
+			side.add_child(tag)
+		var given := _is_given(kind, coat)
+		var take := _button("Adopt_%s_%s" % [kind, coat], "Take it home" if given else _number(_pet_price(kind, coat)), open_adopt.bind(kind, coat, about["names"][coats.find(coat)]), GREEN)
+		if not given:
+			take.icon = load("res://art/cash.png")
+			take.add_theme_constant_override("icon_max_width", 32)
+		take.disabled = full
+		side.add_child(take)
+		card.add_child(side)
+	var middle := CenterContainer.new()
+	middle.add_child(grid)
+	_scrolled(box, middle, "adoption_" + kind, 400.0)
+	box.add_child(_centered_line({
+		"llama": "Fine llamas live on your farm and walk with you there.",
+		"dog": "Dogs walk with you on your farm. With a town license one may come to town too.",
+		"cat": "Cats walk with you on your farm and in your house.",
+		"bird": "Tame birds fly freely over your farm, and never leave it.",
+	}[kind] + " Pets need no food and never fall ill."))
+	var last := HBoxContainer.new()
+	last.alignment = BoxContainer.ALIGNMENT_CENTER
+	last.add_theme_constant_override("separation", 12)
+	if kind == "dog" and not _state["petRules"]["licensed"]:
+		last.add_child(_button("License", "Town license for dogs", open_license.bind(open_adoption), BLUE))
+	last.add_child(_button("Close", "Close", close_modal, BROWN))
+	box.add_child(last)
 
 
-## Real money. The server knows when a pet is paid; this panel cannot take payments yet.
-func open_pet_price(kind: String, coat: String) -> void:
+func _pet_price(kind: String, coat: String) -> int:
 	var about: Dictionary = _catalog["pets"]["kinds"][kind]
-	var box := _open_panel(about["baby"])
-	_redraw_modal = open_adoption
-	var picture := _picture("%s_%s" % [kind, coat], 170)
-	picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	box.add_child(picture)
-	box.add_child(_centered_line("%s. PHP %d, paid once.\nIt lives on your farm and stays yours." % [about["coats"][coat], int(about["php"])]))
-	var buy := _button("BuyPet", "Not for sale yet", Callable(), GREEN)
-	buy.disabled = true
-	box.add_child(buy)
-	box.add_child(_button("Back", "Back", open_adoption, BROWN))
+	return int(about["premium"].get(coat, about["cash"]))
 
 
-## Choosing a name before it comes home.
+## One that was paid before there was LlamaCash. Only ordinary ones.
+func _is_given(kind: String, coat: String) -> bool:
+	return int(_state["petRules"]["paid"][kind]) > 0 and not _catalog["pets"]["kinds"][kind]["premium"].has(coat)
+
+
+## Its name and its price. Nothing is paid before the last button.
 func open_adopt(kind: String, coat: String, idea: String) -> void:
 	var about: Dictionary = _catalog["pets"]["kinds"][kind]
-	var box := _open_panel("What is its name?")
-	_redraw_modal = open_adoption
-	var picture := _picture("%s_%s" % [kind, coat], 170)
+	var cost := 0 if _is_given(kind, coat) else _pet_price(kind, coat)
+	var box := _open_panel(about["coats"][coat])
+	_redraw_modal = open_adopt.bind(kind, coat, idea)
+	var picture := _picture("%s_%s" % [kind, coat], 190)
 	picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.add_child(picture)
-	var edit := LineEdit.new()
-	edit.name = "NewPetName"
-	edit.text = idea
-	edit.max_length = 16
-	edit.custom_minimum_size.x = 420
-	box.add_child(edit)
-	box.add_child(_button("AdoptNow", "Take it home", func() -> void:
-		var called := edit.text.strip_edges()
-		close_modal()
-		action_requested.emit("adopt_pet", {"kind": kind, "coat": coat, "name": called}), GREEN))
+	if int(_state["cash"]) < cost:
+		_too_little(box, cost)
+	else:
+		box.add_child(_centered_line("What is its name?"))
+		var edit := LineEdit.new()
+		edit.name = "NewPetName"
+		edit.text = idea
+		edit.max_length = 16
+		edit.custom_minimum_size.x = 420
+		box.add_child(edit)
+		if cost > 0:
+			box.add_child(_centered_line("Paid once. You have %s LlamaCash." % _number(int(_state["cash"]))))
+		box.add_child(_button("AdoptNow", "Take it home" if cost == 0 else "Take it home for %d LlamaCash" % cost, func() -> void:
+			var called := edit.text.strip_edges()
+			close_modal()
+			action_requested.emit("adopt_pet", {"kind": kind, "coat": coat, "name": called}), GREEN))
 	box.add_child(_button("Back", "Back", open_adoption, BROWN))
+
+
+## Says how much is missing, and where to get it.
+func _too_little(box: Container, cost: int) -> void:
+	box.add_child(_centered_line("This costs %d LlamaCash. You have %s, so you need %s more." % [cost, _number(int(_state["cash"])), _number(cost - int(_state["cash"]))]))
+	box.add_child(_button("GetCash", "Get LlamaCash", func() -> void: cash_pressed.emit(), GREEN))
+
+
+# --- LlamaCash: real money. The server gives it once the payment has arrived; these panels cannot. ---
+
+func _cash_button(id: String) -> Button:
+	var button := _button(id, _number(int(_state["cash"])) if _state else "0", func() -> void: cash_pressed.emit(), Color("#5a3a86"))
+	button.icon = load("res://art/cash.png")
+	button.add_theme_constant_override("icon_max_width", 32)
+	button.tooltip_text = "LlamaCash"
+	return button
+
+
+func open_cash(wallet: Dictionary) -> void:
+	var box := _open_panel("LlamaCash")
+	_redraw_modal = func() -> void:
+		wallet["cash"] = _state["cash"]
+		open_cash(wallet)
+	var have := HBoxContainer.new()
+	have.alignment = BoxContainer.ALIGNMENT_CENTER
+	have.add_theme_constant_override("separation", 12)
+	have.add_child(_picture("cash", 64))
+	have.add_child(_label("You have %s" % _number(int(wallet["cash"])), 28))
+	box.add_child(have)
+	box.add_child(_centered_line("PHP 1 is 1 LlamaCash. It gets you premium pets\nand the license that lets a dog come to town."))
+	if not wallet["open"]:
+		box.add_child(_centered_line("Buying LlamaCash is not open yet. Please come back soon!"))
+	elif _state["account"].is_empty():
+		box.add_child(_centered_line("Save your farm first, so that what you buy is never lost."))
+		_sign_in_buttons(box, _state["account"], func() -> void: cash_pressed.emit())
+	else:
+		if wallet["test"]:
+			box.add_child(_centered_line("TEST MODE: no real money is taken."))
+		var grid := GridContainer.new()
+		grid.columns = 3
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 12)
+		for pesos: int in _catalog["cash"]["packs"]:
+			var card := _card(grid)
+			card.add_child(_picture("cash", 60))
+			var side := VBoxContainer.new()
+			side.custom_minimum_size.x = 150
+			side.add_child(_label(_number(pesos), 24))
+			side.add_child(_button("TopUp_%d" % pesos, "PHP %s" % _number(pesos), func() -> void: topup_chosen.emit(pesos), GREEN))
+			card.add_child(side)
+		box.add_child(grid)
+		box.add_child(_centered_line("Pay with GCash, Maya, QR Ph or a card on the safe page of PayMongo.\nIf you are under 18, ask a parent first."))
+	var last := HBoxContainer.new()
+	last.alignment = BoxContainer.ALIGNMENT_CENTER
+	last.add_theme_constant_override("separation", 12)
+	last.add_child(_button("SeePets", "Premium pets", open_adoption.bind("llama"), BLUE))
+	if not wallet["history"].is_empty():
+		last.add_child(_button("CashHistory", "History", open_cash_history.bind(wallet), BROWN))
+	last.add_child(_button("Close", "Close", close_modal, BROWN))
+	box.add_child(last)
+
+
+func open_cash_history(wallet: Dictionary) -> void:
+	var box := _open_panel("LlamaCash history")
+	var list := VBoxContainer.new()
+	list.custom_minimum_size.x = 560
+	for entry: Dictionary in wallet["history"]:
+		var what: String = entry["what"]
+		var parts := what.split("_")
+		if parts.size() == 2 and _catalog["pets"]["kinds"].has(parts[0]):
+			what = _catalog["pets"]["kinds"][parts[0]]["coats"].get(parts[1], what)
+		else:
+			what = {"topup": "Bought", "admin": "Changed by the game team", "license": "Town license for dogs"}.get(what, what)
+		var line := HBoxContainer.new()
+		var words := _label("%s   %s" % [Time.get_date_string_from_unix_time(int(entry["at"] / 1000.0)), what], 19)
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(words)
+		line.add_child(_label("%+d" % int(entry["amount"]), 20))
+		list.add_child(line)
+	_scrolled(box, list, "cash_history", 360.0)
+	box.add_child(_button("Back", "Back", open_cash.bind(wallet), BROWN))
+
+
+## While the player pays in the browser. The game keeps asking the server until it arrives.
+func open_paying(pesos: int, url: String) -> void:
+	var box := _open_panel("Paying PHP %s" % _number(pesos))
+	paying = true
+	_toast.hide()
+	var picture := _picture("cash", 110)
+	picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(picture)
+	box.add_child(_centered_line("Pay on the page that opened in your browser, then come back here.\nYour LlamaCash arrives by itself, usually within a minute."))
+	box.add_child(_button("OpenPayment", "Open the payment page", func() -> void: payment_page_pressed.emit(url), GREEN))
+	box.add_child(_button("CheckPayment", "I have paid", func() -> void: payment_checked.emit(), BLUE))
+	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
 ## One button with a face for each pet.
 func _my_pets(box: Container, shown := -1) -> void:
 	if _state["pets"].size() < (1 if shown < 0 else 2):
 		return
-	var line := HBoxContainer.new()
-	line.alignment = BoxContainer.ALIGNMENT_CENTER
-	line.add_theme_constant_override("separation", 12)
+	var line := GridContainer.new()
+	line.columns = 4
+	line.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	line.add_theme_constant_override("h_separation", 12)
+	line.add_theme_constant_override("v_separation", 8)
 	for pet: Dictionary in _state["pets"]:
 		var face := _button("Pet_%d" % pet["id"], pet["name"], open_pet.bind(int(pet["id"])), GOLD if pet["along"] else BROWN)
 		face.icon = load("res://art/%s_%s.png" % [pet["kind"], pet["coat"]])
@@ -3569,31 +3777,41 @@ func open_pet(id: int) -> void:
 	naming.add_child(edit)
 	naming.add_child(_button("NamePet", "Save name", func() -> void: action_requested.emit("name_pet", {"pet": id, "name": edit.text.strip_edges()}), BLUE))
 	box.add_child(naming)
-	box.add_child(_button("WalkPet", "Stay at home" if pet["along"] else "Follow me", func() -> void: action_requested.emit("walk_pet", {"pet": null if pet["along"] else id}), BLUE))
-	_license_row(box, open_pet.bind(id))
+	var ways := HBoxContainer.new()
+	ways.add_theme_constant_override("separation", 12)
+	box.add_child(ways)
+	ways.add_child(_button("WalkPet", "Stay at home" if pet["along"] else "Follow me", func() -> void: action_requested.emit("walk_pet", {"pet": null if pet["along"] else id}), BLUE))
+	if pet["kind"] == "dog":
+		_license_row(ways, open_pet.bind(id))
+	for button: Button in ways.get_children():
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_my_pets(box, id)
 	box.add_child(_button("Close", "Close", close_modal, BROWN))
 
 
 func _license_row(box: Container, back: Callable) -> void:
 	if not _state["petRules"]["licensed"]:
-		box.add_child(_button("License", "Take pets out of the farm", func() -> void: open_license(back), BROWN))
+		box.add_child(_button("License", "Take your dog to town", open_license.bind(back), Color("#5a3a86")))
 
 
-## Real money. The server gives the license once the payment has arrived; this panel cannot.
 func open_license(back: Callable) -> void:
-	var box := _open_panel("Pet travel license")
+	if _state["petRules"]["licensed"]:
+		back.call()
+		return
+	var cost := int(_catalog["pets"]["license"]["cash"])
+	var box := _open_panel("Town license for dogs")
+	_redraw_modal = open_license.bind(back)
 	var line := HBoxContainer.new()
 	line.alignment = BoxContainer.ALIGNMENT_CENTER
 	line.add_theme_constant_override("separation", 14)
-	for face: String in ["llama", "dog_tan", "cat_orange"]:
+	for face: String in ["dog_golden", "dog_husky", "dog_corgi"]:
 		line.add_child(_picture(face, 110))
 	box.add_child(line)
-	box.add_child(_centered_line("On your farm and in your house your pets follow you for free.\nWith a license they also come along to town, the forest,\nthe community farm and the farms of friends."))
-	box.add_child(_centered_line("PHP %d, paid once, for all your pets." % int(_catalog["pets"]["license"]["php"])))
-	var buy := _button("BuyLicense", "Not for sale yet", Callable(), GREEN)
-	buy.disabled = true
-	box.add_child(buy)
+	box.add_child(_centered_line("With a license the dog that follows you also comes along to town,\nthe forest, the community farm and the farms of friends.\nPaid once, for all your dogs. Other pets stay on your farm."))
+	if int(_state["cash"]) < cost:
+		_too_little(box, cost)
+	else:
+		box.add_child(_button("BuyLicense", "Get the license for %d LlamaCash" % cost, func() -> void: action_requested.emit("buy_license", {}), GREEN))
 	box.add_child(_button("Back", "Back", back, BROWN))
 
 
@@ -4427,6 +4645,17 @@ func _build_top_right() -> void:
 	row.add_child(_coins)
 	purse.add_child(row)
 	_play.add_child(purse)
+	_cash = _cash_button("Cash")
+	_cash.add_theme_font_size_override("font_size", 20)
+	_cash.custom_minimum_size = Vector2(0, 46)
+	for style: String in ["normal", "hover", "pressed"]:
+		_cash.add_theme_stylebox_override(style, _box(Color("#4a2f70") if style == "normal" else Color("#5f3f8e"), 22, 5, GOLD.darkened(0.1), 2))
+	_cash.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_cash.offset_right = -186
+	_cash.offset_left = -186
+	_cash.offset_top = 70
+	_cash.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_play.add_child(_cash)
 
 
 func _tick() -> void:
@@ -4649,7 +4878,7 @@ func _draw_hotbar() -> void:
 			sapling = ""
 			fertilizing = false
 			seed_changed.emit()
-			toast("Tap a tile to plant %s." % crop if not picked else "Seed put away.")
+			toast("Tap a tile to plant %s, or drag over many." % crop if not picked else "Seed put away.")
 			_draw_hotbar.call_deferred())
 		_hotbar.add_child(tile)
 	_draw_saplings()

@@ -54,7 +54,7 @@ test('the guide leads from the first seed to the first egg and pays once per que
   assert.equal(game.state(id).coins, 73);
   assert.throws(() => act('buy_animal', { kind: 'chicken' }), { code: 'no_pen' });
   assert.deepEqual(act('buy_building', { kind: 'chicken' }).done, []);
-  assert.deepEqual(act('place_building', { kind: 'chicken', x: 25, y: 5 }).done, ['Build a chicken coop']);
+  assert.deepEqual(act('place_building', { kind: 'chicken', x: 13, y: 8 }).done, ['Build a chicken coop']);
   assert.deepEqual(act('buy_animal', { kind: 'chicken' }).done, ['Get a chicken']);
   clock.t += 600_000;
   assert.deepEqual(act('feed', { kind: 'chicken' }).done, ['Feed a chicken']);

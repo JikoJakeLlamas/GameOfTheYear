@@ -11,6 +11,7 @@ import { Garage, GARAGE_SCHEMA, type VehicleCatalog } from './garage.ts';
 import { Health, HEALTH_SCHEMA, type HealthCatalog } from './health.ts';
 import { Supplies, type SuppliesCatalog } from './supplies.ts';
 import { type PetCatalog, Pets, PETS_SCHEMA } from './pets.ts';
+import { type CashCatalog, WALLET_SCHEMA, Wallet } from './wallet.ts';
 import { FESTIVAL_SCHEMA, type FestivalCatalog, Festivals } from './festivals.ts';
 import { HELP_SCHEMA, type HelpCatalog, Helpers } from './helpers.ts';
 import { Deliveries, DELIVERY_SCHEMA, type DeliveryCatalog } from './deliveries.ts';
@@ -72,14 +73,15 @@ export type Catalog = {
   animals: Record<string, Animal>;
   /** After giving something, an animal may feel ill: at most one every gapHours. It gets well with medicine, at the clinic, or by itself after restHours. */
   vet: { medicine: string; visitPrice: number; chance: number; gapHours: number; restHours: number };
-  /** How deep the land is, farm.size tiles wide, for each step a player buys. */
-  land: { rows: number; price: number; trees: number }[];
+  /** For each step a player buys. w and h: all the ground inside the fence. soil and paths: how many tiles can be plowed, and made into paths. rows, like farm.size, is only for apps from before that. */
+  land: { w: number; h: number; rows: number; soil: number; paths: number; price: number; trees: number }[];
   trees: Record<string, Tree>;
   /** The key of a recipe is also the item it makes. One batch fills one spot, and takes the same time for any amount. */
   /** spotPrices: for each extra spot. Recipes with a price are bought at the Craft Shop. */
   craft: { spots: number; spotPrices: number[]; batch: number; recipes: Record<string, { needs: Record<string, number | undefined>; seconds: number; price?: number }> };
   weather: WeatherCatalog;
   pets: PetCatalog;
+  cash: CashCatalog;
   forest: ForestCatalog;
   festivals: FestivalCatalog;
   help: HelpCatalog;
@@ -87,8 +89,8 @@ export type Catalog = {
   barangay: BarangayCatalog;
   energy: Energy;
   fishing: Fishing;
-  /** size: how wide bought land is. yard: all the ground inside the fence. gate: the way in, which stays free. Both reach further south with more land. */
-  farm: { size: number; yard: Rect; gate: Rect };
+  /** size: how wide bought land is. yard: all the ground inside the fence of the first land. gate: the way in, which stays free. More land reaches further east and south, and takes the gate south. */
+  farm: { size: number; paths: string[]; yard: Rect; gate: Rect };
   levels: LevelCatalog;
   /** Also the house and the field. An animal lives in the building with its own name. */
   buildings: Record<string, Building>;
@@ -135,7 +137,8 @@ export class GameError extends Error {
 
 export type Params = Record<string, unknown>;
 
-const plainAvatar = Object.fromEntries(Object.entries(catalog.avatar).map(([part, options]) => [part, options[0]!]));
+/** For whatever a look leaves out. Looks from before the adventurers, and older apps, never name an outfit without meaning the overalls. */
+const plainAvatar: Record<string, string> = { ...Object.fromEntries(Object.entries(catalog.avatar).map(([part, options]) => [part, options[0]!])), outfit: 'overalls' };
 
 const lookPrice = (part: string, choice: string) => catalog.wardrobePrices[part]?.[choice] ?? 0;
 
@@ -176,6 +179,7 @@ function validAvatar(chosen: unknown, worn: Record<string, string> = {}): Record
   return avatar;
 }
 const MAX_QTY = 999;
+const MOST_WORK = 200; // tiles in one request
 const SEEN_EVERY_MS = 30_000;
 const REQUEST_KEEP_MS = 7 * 24 * 3600 * 1000;
 
@@ -377,13 +381,14 @@ export class Game {
   private pests: Pests;
   private deliveries: Deliveries;
   pets: Pets;
+  wallet: Wallet;
 
   constructor(dbPath: string, now: () => number = Date.now) {
     this.db = new DatabaseSync(dbPath);
     this.now = now;
     this.weather = new Weather(now);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + STABLE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA + FOREST_SCHEMA + FESTIVAL_SCHEMA + HELP_SCHEMA + BAZAAR_SCHEMA + BARANGAY_SCHEMA + DELIVERY_SCHEMA + HOME_SCHEMA + ALBUM_SCHEMA + RANCH_SCHEMA + LAYOUT_SCHEMA + SHOW_SCHEMA + GREENHOUSE_SCHEMA);
+    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + STABLE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA + FOREST_SCHEMA + FESTIVAL_SCHEMA + HELP_SCHEMA + BAZAAR_SCHEMA + BARANGAY_SCHEMA + DELIVERY_SCHEMA + HOME_SCHEMA + ALBUM_SCHEMA + RANCH_SCHEMA + LAYOUT_SCHEMA + SHOW_SCHEMA + GREENHOUSE_SCHEMA + WALLET_SCHEMA);
     this.quests = new Quests(this.db, now, (id, { coins, items }) => {
       if (coins) this.db.prepare('UPDATE players SET coins = coins + ? WHERE id = ?').run(coins, id);
       for (const [item, qty] of Object.entries(items ?? {})) if (qty) this.addItem(id, item, qty);
@@ -412,6 +417,7 @@ export class Game {
     this.deliveries = new Deliveries(this);
     this.festivals = new Festivals(this, this.quests);
     this.pets = new Pets(this);
+    this.wallet = new Wallet(this);
     this.beforeDelete.push((id) => this.ranks.forget(id));
     this.moreActions.give_heart = (id) => this.ranks.giveHeart(id);
     this.moreActions.see_trophies = (id) => this.ranks.seen(id);
@@ -463,7 +469,20 @@ export class Game {
         INSERT OR IGNORE INTO quest_progress (player_id, day, quest, amount, done)
           SELECT player_id, 0, 'coop', 1, 1 FROM quest_progress WHERE quest = 'chicken' AND done = 1 UNION SELECT player_id, 0, 'coop', 1, 1 FROM animals WHERE kind = 'chicken';
         PRAGMA user_version = 12;`);
+    if (!this.db.prepare('PRAGMA table_info(buildings)').all().some((c) => c.name === 'turn'))
+      this.db.exec(`ALTER TABLE buildings ADD COLUMN turn INTEGER NOT NULL DEFAULT 0; -- quarter turns to the left
+        ALTER TABLE players ADD COLUMN soil_more INTEGER NOT NULL DEFAULT 0; -- plowed tiles beyond what the land allows, for farms from before`);
     if (Number(user_version) < 12) for (const p of this.db.prepare('SELECT id FROM players').all()) this.layout.asBefore(Number(p.id));
+    if (Number(user_version) < 13) {
+      // The first land became 30 by 30, and each step after it 30 more both ways.
+      for (const p of this.db.prepare('SELECT id FROM players').all()) this.layout.refit(Number(p.id));
+      this.db.exec('PRAGMA user_version = 13;');
+    }
+    if (Number(user_version) < 14) {
+      // Every tile of the field is the player's own choice from now on.
+      for (const p of this.db.prepare('SELECT id FROM players').all()) this.layout.freeField(Number(p.id));
+      this.db.exec('PRAGMA user_version = 14;');
+    }
   }
 
   /** The client makes the secret token, so repeating a lost registration returns the same player. */
@@ -502,7 +521,7 @@ export class Game {
   deletePlayer(id: number) {
     this.transaction(() => {
       for (const erase of this.beforeDelete) erase(id);
-      for (const table of ['pots', 'greenhouses', 'orders', 'houses', 'ranches', 'buildings', 'album', 'deeds', 'titles', 'festival_days', 'festival_stars', 'forest_spots', 'pets', 'pet_rules', 'paid_goods', 'workshops', 'recipes', 'vehicles', 'health', 'savings', 'rooms', 'furniture', 'stairs', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'horses', 'animals', 'inventory'])
+      for (const table of ['pots', 'greenhouses', 'orders', 'houses', 'ranches', 'buildings', 'ground', 'album', 'deeds', 'titles', 'festival_days', 'festival_stars', 'forest_spots', 'pets', 'pet_rules', 'paid_goods', 'cash', 'workshops', 'recipes', 'vehicles', 'health', 'savings', 'rooms', 'furniture', 'stairs', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'horses', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
       this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
@@ -573,6 +592,7 @@ export class Game {
       avatar: { ...plainAvatar, ...(JSON.parse(String(p.avatar)) as Record<string, string>) },
       wardrobe: JSON.parse(String(p.wardrobe)) as string[],
       coins: Number(p.coins),
+      cash: this.wallet.balance(playerId),
       energy: this.energy(playerId),
       level: this.levels.view(playerId),
       inventory,
@@ -591,6 +611,7 @@ export class Game {
       album: this.album.view(playerId),
       ranch: this.ranch.view(playerId),
       layout: this.layout.view(playerId),
+      ground: this.layout.tiles(playerId),
       greenhouse: this.greenhouse.view(playerId),
       room: this.room.view(playerId),
       bank: this.bank.view(playerId),
@@ -630,7 +651,7 @@ export class Game {
   /** Runs one player action at most once per requestId, inside a single transaction. */
   act(playerId: number, action: string, body: Params) {
     const all = { ...this.actions, ...this.animalActions, ...this.buildActions, ...this.craftActions, ...this.foodActions, ...this.fishingActions, ...this.treeActions, ...this.moreActions };
-    const handler = Object.hasOwn(all, action) ? all[action] : undefined;
+    const handler = Object.hasOwn(all, action) ? all[action] : action === 'work_field' ? () => ({}) : undefined;
     if (!handler) throw new GameError(404, 'not_found');
     const { requestId, ...params } = body;
     if (typeof requestId !== 'string' || !/^[\w-]{8,64}$/.test(requestId)) throw new GameError(400, 'bad_request_id');
@@ -644,22 +665,61 @@ export class Game {
         if (done.fingerprint !== fingerprint) throw new GameError(409, 'request_id_reused');
         return { result: JSON.parse(String(done.result)), state: this.state(playerId) };
       }
-      const outcome = handler(playerId, params) as { item?: string; kind?: string; planted?: string; qty?: number; fed?: number; items?: Record<string, number> };
-      const goods = HARVESTS.has(action) || action === 'gather' ? (outcome.items ?? { [outcome.item!]: outcome.qty! }) : {};
-      if (HARVESTS.has(action)) this.ranks.earn(playerId, goods);
-      const { found, finished: pages } = this.album.add(playerId, goods);
-      const effort = catalog.energy.costs[action];
-      if (effort && !this.health.boosted(playerId)) this.addEnergy(playerId, -effort);
-      const level = this.levels.earn(playerId, action);
-      const came = level ? this.giveGifts(playerId) : [];
-      const { finished } = this.track(playerId, action, outcome.item ?? outcome.kind ?? outcome.planted, outcome.qty ?? outcome.fed ?? 1);
-      const result = { ...outcome, help: this.helpIfBroke(playerId), quests: [...finished, ...pages], ...(found.length ? { found } : {}), ...(level ? { level, came } : {}) };
+      const ran = action === 'work_field' ? this.workField(playerId, params) : this.run(playerId, action, handler, params);
+      const result = { ...ran, help: this.helpIfBroke(playerId) };
       this.db
         .prepare('INSERT INTO requests (player_id, request_id, fingerprint, result, at) VALUES (?, ?, ?, ?, ?)')
         .run(playerId, requestId, fingerprint, JSON.stringify(result), this.now());
       this.db.prepare('UPDATE players SET rev = rev + 1 WHERE id = ?').run(playerId);
       return { result, state: this.state(playerId) };
     });
+  }
+
+  /** One action, and everything that follows from it. */
+  private run(playerId: number, action: string, handler: (playerId: number, p: Params) => object, params: Params) {
+    const outcome = handler(playerId, params) as { item?: string; kind?: string; planted?: string; qty?: number; fed?: number; items?: Record<string, number> };
+    const goods = HARVESTS.has(action) || action === 'gather' ? (outcome.items ?? { [outcome.item!]: outcome.qty! }) : {};
+    if (HARVESTS.has(action)) this.ranks.earn(playerId, goods);
+    const { found, finished: pages } = this.album.add(playerId, goods);
+    const effort = catalog.energy.costs[action];
+    if (effort && !this.health.boosted(playerId)) this.addEnergy(playerId, -effort);
+    const level = this.levels.earn(playerId, action);
+    const came = level ? this.giveGifts(playerId) : [];
+    const { finished } = this.track(playerId, action, outcome.item ?? outcome.kind ?? outcome.planted, outcome.qty ?? outcome.fed ?? 1);
+    return { ...outcome, quests: [...finished, ...pages], ...(found.length ? { found } : {}), ...(level ? { level, came } : {}) };
+  }
+
+  /** Plants, harvests or fertilizes many tiles at once. Each one counts as if it was done alone; those where it is not possible are skipped. */
+  private workField(playerId: number, p: Params) {
+    const { what, tiles } = p;
+    if (typeof what !== 'string' || !['plant', 'harvest', 'fertilize'].includes(what)) throw new GameError(400, 'bad_request');
+    if (!Array.isArray(tiles) || tiles.length === 0 || tiles.length > MOST_WORK) throw new GameError(400, 'bad_request');
+    const handler = this.actions[what]!;
+    const all = { what, done: 0, items: {} as Record<string, number>, eaten: 0, quests: [] as unknown[], found: [] as unknown[], came: [] as string[] };
+    let [level, problem]: [number | undefined, GameError | undefined] = [undefined, undefined];
+    for (const tile of tiles) {
+      const [x, y] = Array.isArray(tile) ? tile : [];
+      this.db.exec('SAVEPOINT tile');
+      try {
+        const one = this.run(playerId, what, handler, { x, y, crop: p.crop }) as { item?: string; qty?: number; eaten?: number; quests: unknown[]; found?: unknown[]; level?: number; came?: string[] };
+        all.done++;
+        if (one.item) all.items[one.item] = (all.items[one.item] ?? 0) + (one.qty ?? 0);
+        all.eaten += one.eaten ?? 0;
+        all.quests.push(...one.quests);
+        all.found.push(...(one.found ?? []));
+        all.came.push(...(one.came ?? []));
+        level = one.level ?? level;
+      } catch (e) {
+        this.db.exec('ROLLBACK TO tile');
+        if (!(e instanceof GameError)) throw e;
+        problem = e;
+      }
+      this.db.exec('RELEASE tile');
+      if (problem?.code === 'not_enough_items') break; // no seeds left
+    }
+    if (!all.done) throw problem!;
+    const { found, came, ...rest } = all;
+    return { ...rest, ...(found.length ? { found } : {}), ...(level ? { level, came } : {}), ...(problem?.code === 'not_enough_items' ? { ranOut: true } : {}) };
   }
 
   /** Counts towards the quests and the festival. */
@@ -819,8 +879,8 @@ export class Game {
 
   /** What visitors may see. No coins, bag, account or quests. Null when the owner does not want this visitor. */
   publicFarm(playerId: number, toFriend: boolean) {
-    const { name, plantings, trees, animals, decor, house, ranch, layout, room, land, visits, trophies, horse, greenhouse } = this.state(playerId);
-    return visits === 'everyone' || (visits === 'friends' && toFriend) ? { name, plantings, trees, animals: animals.filter((a) => a.id !== horse), decor, house, ranch: { ...ranch, greenhouse: greenhouse.step }, layout, room: { walls: room.walls, floor: room.floor, furniture: room.furniture, upstairs: room.upstairs, stairs: room.stairs && { ...room.stairs, owned: [] } }, pets: this.pets.atHome(playerId), land, trophies: trophies.map(({ board, place }) => ({ board, place })) } : null;
+    const { name, plantings, trees, animals, decor, house, ranch, layout, ground, room, land, visits, trophies, horse, greenhouse } = this.state(playerId);
+    return visits === 'everyone' || (visits === 'friends' && toFriend) ? { name, plantings, trees, animals: animals.filter((a) => a.id !== horse), decor, house, ranch: { ...ranch, greenhouse: greenhouse.step }, layout, ground, room: { walls: room.walls, floor: room.floor, furniture: room.furniture, upstairs: room.upstairs, stairs: room.stairs && { ...room.stairs, owned: [] } }, pets: this.pets.atHome(playerId), land, trophies: trophies.map(({ board, place }) => ({ board, place })) } : null;
   }
 
   private buildActions: Record<string, (playerId: number, p: Params) => object> = {
@@ -860,10 +920,11 @@ export class Game {
       const now = catalog.land.indexOf(this.land(id)) + 1;
       if (now === catalog.land.length) throw new GameError(409, 'no_more_land');
       if (p.land !== now + 1) throw new GameError(409, 'bad_request');
-      const { rows, price } = catalog.land[now];
+      const { w, h, price } = catalog.land[now];
+      const before = catalog.land[now - 1];
       this.pay(id, price);
       this.db.prepare('UPDATE players SET land = ? WHERE id = ?').run(now + 1, id);
-      return { land: now + 1, tiles: (rows - catalog.land[now - 1].rows) * catalog.farm.size, coins: -price };
+      return { land: now + 1, tiles: w * h - before.w * before.h, coins: -price };
     },
 
     /** Wears a look, and first buys whatever in it the player does not have yet. */

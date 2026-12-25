@@ -48,6 +48,8 @@ test('planting uses the weather, and players see the forecast', () => {
   const token = 'a'.repeat(64);
   const state = game.register(token, { name: 'Tala', avatar: { skin: '#d9a37a', hair: '#2b1d17', shirt: '#e2574c' } });
   assert.equal(state.weather.length, catalog.weather.forecast);
+  const { house, field } = catalog.buildings;
+  game.act(game.authenticate(token), 'settle', { house: house!.start, field: field!.start, requestId: 'weather-req-0' });
   const planted = game.act(game.authenticate(token), 'plant', { x: 8, y: 11, crop: 'tomato', requestId: 'weather-req-1' });
   assert.equal(planted.state.plantings[0]!.readyAt, clock.t + 300_000 / catalog.weather.kinds.storm!.growth);
 });

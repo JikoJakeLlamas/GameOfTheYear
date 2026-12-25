@@ -20,6 +20,12 @@ var _random := RandomNumberGenerator.new()
 var _lamps: Array[Vector3] = []
 var _banks: Array[Vector3] = []  # both sides of the river, left and right in turn
 var _feet: Array[Rect2] = []  # where things touch the ground
+var _wild_in := Rect2i()  # plants in here can be cleared away
+var _wild_at := {}  # tile -> what grows there: [MultiMesh, index, Transform3D]
+var _cleared := {}  # tiles without plants
+var _noise := FastNoiseLite.new()
+var _ground_step := {}  # piece of the ground -> how far apart its points are
+var ground_look: ShaderMaterial
 
 
 static func _middle(rect: Rect2i) -> Vector3:
@@ -29,23 +35,44 @@ static func _middle(rect: Rect2i) -> Vector3:
 ## Grass with sandy paths. ground.gdshader paints it.
 ## `paved` ways lie under flat stones.
 func _ground(area: Rect2, step: float, paths: Array[PackedVector2Array], paved: Array[PackedVector2Array] = []) -> void:
-	var noise := FastNoiseLite.new()
-	noise.frequency = 0.09
-	var columns := int(area.size.x / step) + 1
-	var rows := int(area.size.y / step) + 1
+	_noise.frequency = 0.09
+	var look := MeshKit.shaded(preload("res://scripts/ground_painted.gdshader") if painted else preload("res://scripts/ground.gdshader"))
+	if painted:
+		for paint: String in ["grass", "sand", "stone"]:
+			look.set_shader_parameter(paint + "_paint", load("res://art/paint_%s.png" % {"stone": "stones"}.get(paint, paint)))
+	ground_look = look
+	# In pieces, so that the land out of sight costs nothing. Only those near a path need fine points.
+	var from := Vector2i((area.position / PATCH).floor())
+	var to := Vector2i((area.end / PATCH).ceil())
+	for x in range(from.x, to.x):
+		for y in range(from.y, to.y):
+			var piece := Rect2(x * PATCH, y * PATCH, PATCH, PATCH)
+			var close := func(way: PackedVector2Array) -> bool: return piece.grow(2.5).intersects(Rect2(way[0], Vector2.ZERO).expand(way[1]).grow(0.01))
+			_ground_piece(piece, step, paths.filter(close), paved.filter(close), look)
+	# Fine pieces beside coarse ones may leave gaps as thin as a hair. This lies under them.
+	var under := MeshKit.new()
+	var a := Vector2(from) * PATCH
+	var b := Vector2(to) * PATCH
+	under.append_raw(PackedVector3Array([Vector3(a.x, -0.04, a.y), Vector3(b.x, -0.04, a.y), Vector3(b.x, -0.04, b.y), Vector3(a.x, -0.04, b.y)]), PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP]), PackedColorArray([Color(0.5, 1, 0), Color(0.5, 1, 0), Color(0.5, 1, 0), Color(0.5, 1, 0)]), PackedInt32Array([0, 1, 2, 0, 2, 3]))
+	var bottom := under.node()
+	bottom.material_override = look
+	bottom.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(bottom)
+
+
+func _ground_piece(piece: Rect2, step: float, paths: Array[PackedVector2Array], paved: Array[PackedVector2Array], look: ShaderMaterial) -> void:
+	var count := roundi(PATCH / step) if paths or paved else 7
+	_ground_step[Vector2i((piece.position / PATCH).round())] = PATCH / count
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
-	var pieces := {}
-	for row in rows:
-		# Only the pieces of paths that come near this row.
-		var south := area.position.y + row * step
-		var near := paths.filter(func(path: PackedVector2Array) -> bool: return minf(path[0].y, path[1].y) < south + 2.2 and maxf(path[0].y, path[1].y) > south - 2.2)
-		for column in columns:
-			var at := area.position + Vector2(column, row) * step
-			var wobble := noise.get_noise_2d(at.x * 5.0, at.y * 5.0)
+	var indices := PackedInt32Array()
+	for row in count + 1:
+		for column in count + 1:
+			var at := piece.position + Vector2(column, row) * PATCH / count
+			var wobble := _noise.get_noise_2d(at.x * 5.0, at.y * 5.0)
 			var nearest := 99.0
-			for path: PackedVector2Array in near:
+			for path in paths:
 				nearest = minf(nearest, at.distance_to(Geometry2D.get_closest_point_to_segment(at, path[0], path[1])))
 			var stones := 99.0
 			for path in paved:
@@ -53,35 +80,59 @@ func _ground(area: Rect2, step: float, paths: Array[PackedVector2Array], paved: 
 			nearest = minf(nearest, stones)
 			verts.append(Vector3(at.x, 0, at.y))
 			normals.append(Vector3.UP)
-			colors.append(Color(clampf(0.5 + noise.get_noise_2dv(at) * 1.1 + wobble * 0.35, 0, 1), smoothstep(0.65, 1.3, nearest + wobble * 0.35), smoothstep(1.7, 0.9, stones + wobble * 0.4)))
+			colors.append(Color(_patch(at), smoothstep(0.65, 1.3, nearest + wobble * 0.35), smoothstep(1.7, 0.9, stones + wobble * 0.4)))
 			if row > 0 and column > 0:
-				var i := row * columns + column
-				var piece := Vector2i(floori(at.x / PATCH), floori(at.y / PATCH))
-				if not pieces.has(piece):
-					pieces[piece] = []
-				pieces[piece].append(i)
-	var look := MeshKit.shaded(preload("res://scripts/ground_painted.gdshader") if painted else preload("res://scripts/ground.gdshader"))
-	if painted:
-		for paint: String in ["grass", "sand", "stone"]:
-			look.set_shader_parameter(paint + "_paint", load("res://art/paint_%s.png" % {"stone": "stones"}.get(paint, paint)))
-	# In pieces, so that the land out of sight costs nothing.
-	for piece: Array in pieces.values():
-		var used := {}
-		var arrays := [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
-		for i: int in piece:
-			for corner: int in [i - columns - 1, i - columns, i, i - columns - 1, i, i - 1]:
-				if not used.has(corner):
-					used[corner] = used.size()
-					arrays[0].append(verts[corner])
-					arrays[1].append(normals[corner])
-					arrays[2].append(colors[corner])
-				arrays[3].append(used[corner])
-		var kit := MeshKit.new()
-		kit.append_raw(arrays[0], arrays[1], arrays[2], arrays[3])
-		var ground := kit.node()
-		ground.material_override = look
-		ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(ground)
+				var i := row * (count + 1) + column
+				var above := i - count - 1
+				indices.append_array([above - 1, above, i, above - 1, i, i - 1])
+	var kit := MeshKit.new()
+	kit.append_raw(verts, normals, colors, indices)
+	var ground := kit.node()
+	ground.material_override = look
+	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ground)
+
+
+## Which kind of grass grows at a point of the ground: 0 to 1.
+func _patch(at: Vector2) -> float:
+	return clampf(0.5 + _noise.get_noise_2dv(at) * 1.1 + _noise.get_noise_2d(at.x * 5.0, at.y * 5.0) * 0.35, 0, 1)
+
+
+## The same between the points, exactly as the ground shows it.
+func patch_at(at: Vector2) -> float:
+	var step: float = _ground_step.get(Vector2i((at / PATCH).floor()), 2.0)
+	var corner := (at / step).floor()
+	var inside := at / step - corner
+	corner *= step
+	var first := _patch(corner)
+	var last := _patch(corner + Vector2(step, step))
+	if inside.x > inside.y:
+		var right := _patch(corner + Vector2(step, 0))
+		return first + (right - first) * inside.x + (last - right) * inside.y
+	var below := _patch(corner + Vector2(0, step))
+	return first + (below - first) * inside.y + (last - below) * inside.x
+
+
+## Something wild that has to go when the player plows or paves its tile.
+func _remember(multi: MultiMesh, index: int, at: Transform3D) -> void:
+	var tile := Vector2i(floori(at.origin.x), floori(at.origin.z))
+	if _wild_in.has_point(tile):
+		if not _wild_at.has(tile):
+			_wild_at[tile] = []
+		_wild_at[tile].append([multi, index, at])
+
+
+## No wild plants on these tiles. On all others they grow again.
+func clear(tiles: Dictionary) -> void:
+	for tile: Vector2i in _cleared:
+		if not tiles.has(tile):
+			for one: Array in _wild_at.get(tile, []):
+				(one[0] as MultiMesh).set_instance_transform(one[1], one[2])
+	for tile: Vector2i in tiles:
+		if not _cleared.has(tile):
+			for one: Array in _wild_at.get(tile, []):
+				(one[0] as MultiMesh).set_instance_transform(one[1], Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(tile.x, -1, tile.y)))
+	_cleared = tiles.duplicate()
 
 
 ## A round pool. The shader draws ripples, and foam along the edge.
@@ -277,7 +328,8 @@ func _arch(kit: MeshKit, arch: Vector3, text: String) -> void:
 
 
 func _lamp(kit: MeshKit, at: Vector3) -> void:
-	lamp_post(kit, at)
+	if not painted:
+		lamp_post(kit, at)
 	_lamps.append(at)
 
 
@@ -297,6 +349,11 @@ static func lamp_post(kit: MeshKit, at: Vector3) -> void:
 
 ## Call once every lamp stands.
 func _light_pools() -> void:
+	if painted:
+		var stands: Array[Transform3D] = []
+		for at in _lamps:
+			stands.append(Transform3D(Basis.IDENTITY, at))
+		add_child(Models.many("farm", "lamp", stands))
 	var pools := MultiMeshInstance3D.new()
 	pools.multimesh = MultiMesh.new()
 	pools.multimesh.transform_format = MultiMesh.TRANSFORM_3D
@@ -343,17 +400,9 @@ func _tree(leaf: Color, rich := false) -> ArrayMesh:
 
 ## A grown tree of about three meters, to be scaled up. Its crown is lumpy: a few round parts around the middle.
 func _painted_tree(kit: MeshKit, leaf: Color, rich: bool) -> ArrayMesh:
-	var bark := Color("#6b4a30", MeshKit.BARK)
-	kit.tube(Vector3(0, 0.55, 0), 0.19, 0.12, 1.2, bark, Vector3.ZERO, 8)
-	for i in 5:
-		var angle := TAU * i / 5.0 + 0.5
-		kit.tube(Vector3(cos(angle) * 0.17, 0.07, sin(angle) * 0.17), 0.09, 0.03, 0.34, bark.darkened(0.12), Vector3(sin(angle) * 0.9, 0, -cos(angle) * 0.9) * -1.0, 5)
-		if i < 4:
-			var reach := Vector3(cos(angle + 0.6), 1.5, sin(angle + 0.6)).normalized()
-			kit.tube(Vector3(0, 0.9, 0) + reach * 0.3, 0.07, 0.04, 0.7, bark, Basis(Quaternion(Vector3.UP, reach)).get_euler(), 5)
 	var blooms := leaf.h < 0.15 or leaf.h > 0.45
 	var kind := Foliage.BLOSSOM if blooms else Foliage.BROAD
-	kit.ball(Vector3(0, 1.85, 0), Vector3(1.75, 1.3, 1.75), leaf.darkened(0.45), 7)
+	kit.ball(Vector3(0, 1.85, 0), Vector3(1.6, 1.15, 1.6), leaf.darkened(0.5), 7)
 	var plant := Foliage.new(3)
 	plant.crown(Vector3(0, 1.85, 0), Vector3(2.35, 1.75, 2.35), 58 if rich else 28, 0.56 if rich else 0.85, kind, leaf)
 	for i in 5:
@@ -361,7 +410,10 @@ func _painted_tree(kit: MeshKit, leaf: Color, rich: bool) -> ArrayMesh:
 		plant.crown(Vector3(cos(angle) * 0.72, 1.72 + 0.22 * (i % 2), sin(angle) * 0.72), Vector3(1.2, 1.0, 1.2), 20 if rich else 7, 0.46 if rich else 0.72, kind, leaf.lightened(0.05 * (i % 3)), -0.3)
 	plant.crown(Vector3(0, 2.28, 0), Vector3(0.9, 0.7, 0.9), 9 if rich else 4, 0.56 if rich else 0.8, kind, leaf, -0.2)
 	plant.crown(Vector3(0.1, 2.4, 0), Vector3(1.45, 0.95, 1.45), 22 if rich else 8, 0.46 if rich else 0.72, kind, leaf.lightened(0.07), -0.1)
-	return plant.build(kit, 0.26, 0.5)
+	var tree := plant.build(kit, 0.26, 0.5)
+	tree.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, Models.mesh("farm", "trunk_1" if blooms else "trunk_2").surface_get_arrays(0))
+	tree.surface_set_material(2, Models.look())
+	return tree
 
 
 func _pine() -> ArrayMesh:
@@ -458,7 +510,9 @@ func _pads(feet: Array[Rect2], height: float) -> Node3D:
 	pads.multimesh.instance_count = feet.size()
 	for i in feet.size():
 		var foot := feet[i]
-		pads.multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(foot.size.x * 1.45, 1, foot.size.y * 1.45)), Vector3(foot.get_center().x, height, foot.get_center().y)))
+		var at := Transform3D(Basis.from_scale(Vector3(foot.size.x * 1.45, 1, foot.size.y * 1.45)), Vector3(foot.get_center().x, height, foot.get_center().y))
+		pads.multimesh.set_instance_transform(i, at)
+		_remember(pads.multimesh, i, at)
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://scripts/contact.gdshader")
 	pads.material_override = material
@@ -608,6 +662,7 @@ func _scatter(mesh: ArrayMesh, spots: Array[Vector3], smallest: float, biggest: 
 			own.seed = hash(group[i])
 			var basis := Basis(Vector3.UP, own.randf() * TAU).scaled(Vector3.ONE * own.randf_range(smallest, biggest))
 			multi.set_instance_transform(i, Transform3D(basis, group[i]))
+			_remember(multi, i, Transform3D(basis, group[i]))
 		instance.multimesh = multi
 		if not multi.mesh.has_meta("own_wind"):
 			instance.material_override = wind

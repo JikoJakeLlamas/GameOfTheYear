@@ -116,7 +116,7 @@ test('http: friends need a login, and answers never contain player ids', async (
     const { id } = (await call(1, '/friends')).data.requests[0];
     const accepted = await call(1, '/friends/accept', { id });
     assert.deepEqual(accepted.data.friends, [{ id, name: 'Player 2', status: 'online', helps: true }]);
-    assert.deepEqual(Object.keys((await call(2, '/friends/farm', { id })).data.farm).sort(), ['animals', 'decor', 'hearted', 'house', 'land', 'layout', 'mayHelp', 'name', 'pets', 'plantings', 'ranch', 'room', 'trees', 'trophies']);
+    assert.deepEqual(Object.keys((await call(2, '/friends/farm', { id })).data.farm).sort(), ['animals', 'decor', 'ground', 'hearted', 'house', 'land', 'layout', 'mayHelp', 'name', 'pets', 'plantings', 'ranch', 'room', 'trees', 'trophies']);
     assert.equal((await call(2, '/friends/farm', { id: 'x' })).status, 400);
   } finally {
     app.town.close();

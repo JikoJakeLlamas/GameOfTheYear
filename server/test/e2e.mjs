@@ -13,15 +13,17 @@ const only = process.argv[3]?.split(',');
 const batches = [
   { farming: 8799, animals: 8801, crowd: 8804 },
   { account: 8802, build: 8805, friends: 8806 },
-  { trees: 8807, ranks: 8809, pets: 8811 },
+  { trees: 8807, ranks: 8809, pets: 8811, premium: 8833 },
   { pasture: 8808, house: 8810, forest: 8812 },
   { festival: 8813, helping: 8814, bazaar: 8815 },
   { photo: 8816, barangay: 8817, horses: 8818 },
   { deliveries: 8819, homes: 8820, show: 8824 },
   { album: 8821, ranch: 8822, babies: 8823 },
   { greenhouse: 8825, guide: 8827, lessons: 8828 },
-  { start: 8829 },
+  { start: 8829, land: 8831, custom: 8832 },
+  { heroes: 8840 },
   { settings: 8826 },
+  { benchmark: 8830 },
   { camera: 8800, town: 8803 },
 ]
   .map((batch) => Object.fromEntries(Object.entries(batch).filter(([scenario]) => !only || only.includes(scenario))))
@@ -50,7 +52,7 @@ const play = ([scenario, port]) =>
   });
 let failed = false;
 for (const scenarios of batches) {
-  const server = spawn(process.execPath, [join(import.meta.dirname, 'e2e-server.ts'), ...Object.values(scenarios).map(String)], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const server = spawn(process.execPath, [join(import.meta.dirname, 'e2e-server.ts'), ...Object.values(scenarios).map(String), ...('start' in scenarios || 'land' in scenarios || 'custom' in scenarios ? ['real-land'] : [])], { stdio: ['ignore', 'pipe', 'inherit'] });
   const started = await new Promise((r) => {
     server.stdout.once('data', () => r(true));
     server.once('exit', () => r(false));

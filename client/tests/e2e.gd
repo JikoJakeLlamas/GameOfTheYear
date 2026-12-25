@@ -53,7 +53,7 @@ func _ready() -> void:
 	DirAccess.remove_absolute(Coach.settings_file)
 	await call_test("ready")
 	await wait(0.5)
-	if scenario in ["guide", "lessons", "start"]:
+	if scenario in ["guide", "lessons", "start", "land"]:
 		await call_test("newcomers")
 	await create_farmer()
 	if scenario == "camera":
@@ -61,6 +61,8 @@ func _ready() -> void:
 	elif scenario == "animals":
 		await run_animals()
 		await run_food()
+	elif scenario == "benchmark":
+		await run_benchmark()
 	elif scenario == "photo":
 		await run_photo()
 	elif scenario == "barangay":
@@ -91,8 +93,16 @@ func _ready() -> void:
 		await restart()
 		game.hud.open_welcome()
 		await run_guide()
+	elif scenario == "premium":
+		await run_premium()
+	elif scenario == "custom":
+		await run_custom()
+	elif scenario == "heroes":
+		await HeroesTest.run(self)
 	elif scenario == "start":
 		await run_start()
+	elif scenario == "land":
+		await run_sizes()
 	elif scenario == "settings":
 		await run_settings()
 	elif scenario == "greenhouse":
@@ -149,16 +159,21 @@ func create_farmer() -> void:
 	check(panel_fits(), "the farmer panel fits the screen")
 	await shot("1-create")
 	if scenario == "account":
+		await press(find("Look_Clothes"))
+		await choose("outfit", "overalls")
+		await wait(0.2)
 		await press(find("Look_Hair"))
 		await choose("style", "parted")
 		check((find("style_3") as Button).disabled and (find("FreeHair") as Label).text == "Free: Side part", "premium hair waits for the game")
 		check(panel_fits(), "the hair fits the screen")
 		await shot("1-create-hair")
+	if scenario == "heroes":
+		await HeroesTest.create(self)
 	(find("NameEdit") as LineEdit).text = "Tester"
 	await press(find("Start"))
 	await until(func() -> bool: return game.is_playing())
 	check(coins() == 20, "starts with 20 coins")
-	if scenario == "start":
+	if scenario in ["start", "land", "custom"]:
 		return
 	if scenario in ["guide", "lessons"]:  # leaves everything where it is
 		for i in 2:
@@ -248,8 +263,8 @@ func run_start() -> void:
 	await shot("301-no-room")
 	await press(find("PlanNext"))
 	check(game._plan["kind"] == "house" and game.hud._toast.text.contains("gate"), "and the game says why")
-	await drag_plan(Vector3(24, 0, 4))
-	check(game._plan_problem().is_empty() and game._plan["at"].x > 17, "dragging moves the house, also far to the east")
+	await drag_plan(Vector3(18, 0, 4))
+	check(game._plan_problem().is_empty() and game._plan["at"].x > 12, "dragging moves the house, also to the east")
 	var house: Vector2i = game._plan["at"]
 	await wait(0.8)
 	await shot("302-house-east")
@@ -266,7 +281,7 @@ func run_start() -> void:
 	await until(func() -> bool: return find("KnowHow") != null)
 	await shot("304-welcome")
 	await press(find("KnowHow"))
-	check(game.farm.settled and game.farm.house.position == house and game.farm.field == Rect2i(field, Vector2i(12, 8)), "the farm is as the player wanted it")
+	check(game.farm.settled and game.farm.house.position == house and game.farm.soil.size() == 96 and Farm.tiles_in(Rect2i(field, Vector2i(12, 8))).all(func(tile: Vector2i) -> bool: return game.farm.soil.has(tile)), "the farm is as the player wanted it")
 	check(not game.hud.planning and game.avatar.visible and game.farm.tile_at(game.avatar.position) == game.farm.doorstep(), "the farmer stands at the door")
 	check(game.state["animals"].is_empty() and int(game.state["level"]["level"]) == 1, "no llama yet, at level 1")
 	await wait(0.6)
@@ -275,7 +290,7 @@ func run_start() -> void:
 	# Only the brown field takes seeds.
 	await press(find("Seed_tomato"))
 	await tap_tile(field + Vector2i(-2, 1))
-	await until(func() -> bool: return game.hud._toast.text.contains("brown field"))
+	await until(func() -> bool: return game.hud._toast.text.contains("plowed earth"))
 	check(game.state["plantings"].is_empty(), "nothing grows beside the field")
 	await tap_tile(field + Vector2i(3, 1))
 	await until(func() -> bool: return game.state["plantings"].size() == 1)
@@ -340,8 +355,13 @@ func run_start() -> void:
 	await wait(0.2)
 	check(panel_fits(), "the build menu fits the screen")
 	await shot("312-build-menu")
+	check(await game.perform("expand_land", {"land": 2}), "more room for all that follows")
+	await until(func() -> bool: return not game.hud._cover.visible)
+	game.hud.open_build()
 	await press(find("Place_chicken"))
-	await drag_plan(Vector3(game._plan["at"].x + 9, 0, game._plan["at"].y + 2))
+	var began: Vector2i = game._plan["at"]
+	await drag_plan(game._plan_center() + Vector3(5, 0, -5))
+	check(game._plan["at"] != began and game._plan_problem().is_empty(), "the coop follows the finger")
 	var coop: Vector2i = game._plan["at"]
 	await press(find("PlanNext"))
 	await until(func() -> bool: return game.farm.places.has("chicken"))
@@ -355,7 +375,7 @@ func run_start() -> void:
 	# Everything can move, and the animals go along.
 	game.hud.open_build()
 	await press(find("MoveThings"))
-	check(find("Move_house") != null and find("Move_field") != null and find("Move_market") != null and find("Move_cow") == null and panel_fits(), "all that is owned can move")
+	check(find("Move_house") != null and find("Move_field") == null and find("Move_market") != null and find("Move_cow") == null and panel_fits(), "all that is owned can move")
 	await shot("314-move-list")
 	await press(find("Move_chicken"))
 	var next: Vector2i = game.farm.free_spot("chicken", Vector2i(40, 14))
@@ -436,7 +456,7 @@ func drag_plan(to: Vector3) -> void:
 		var away := to - game._plan_center()
 		if Vector2(away.x, away.z).length() < 0.8:
 			break
-		var edge := Rect2(Vector2(220, 130), Vector2(840, 440))
+		var edge := Rect2(Vector2(220, 145), Vector2(770, 425))
 		var goal := to_screen(to).clamp(edge.position, edge.end)
 		await slide(from, goal)
 		from = goal
@@ -626,6 +646,297 @@ func _voices_heard() -> int:
 
 
 ## The crops and animals that came after the first ones.
+## The farm that every new look is judged on: always the same place, the same light and the camera of the game.
+## The land at each of its sizes: 30 by 30, and 30 more both ways with every step.
+func run_sizes() -> void:
+	await until(func() -> bool: return find("PlanNext") != null)
+	await wait(0.6)
+	await press(find("PlanNext"))
+	await until(func() -> bool: return find("PlanBack") != null)
+	await press(find("PlanNext"))
+	await until(func() -> bool: return find("KnowHow") != null)
+	await press(find("KnowHow"))
+	await call_test("graduate")
+	await call_test("coins?to=20000")
+	await call_test("give?item=wood&qty=60")
+	await game._connect_again()
+	for kind: String in ["chicken", "cow", "barn"]:
+		check(await game.perform("buy_building", {"kind": kind}), "bought a " + kind)
+	for step in range(1, 6):
+		if step > 1:
+			game.hud.open_land()
+			await wait(0.2)
+			check(panel_fits(), "the panel about land fits")
+			if step == 2:
+				await shot("land-panel")
+			var began := Time.get_ticks_msec()
+			await press(find("BuyLand"))
+			await until(func() -> bool: return game.state["land"] == step and game.farm.land == step and not game.hud._cover.visible)
+			print("moving the fence took %d ms" % (Time.get_ticks_msec() - began))
+		var ground: Rect2i = game.farm.ground
+		check(ground == Rect2i(-8, -6, 30 * step, 30 * step), "the land is %d by %d" % [30 * step, 30 * step])
+		if step == 1:
+			var coop: Vector2i = game.farm.free_spot("chicken", Vector2i(13, 8))
+			check(await game.perform("place_building", {"kind": "chicken", "x": coop.x, "y": coop.y}), "a coop fits the first land")
+			check(not game.farm.why_not_place("cow", Vector2i(30, 5)).is_empty(), "nothing goes behind the fence")
+		if step == 2:
+			for spot: Array in [["cow", Vector2i(30, 5)], ["barn", Vector2i(28, 16)]]:
+				check(await game.perform("place_building", {"kind": spot[0], "x": spot[1].x, "y": spot[1].y}), "%s stands on the new land" % spot[0])
+		var far := ground.end - Vector2i(2, 3)
+		check(game.farm.is_open(game.farm.arrival) and not game.farm.path(game.farm.center(game.farm.arrival), game.farm.doorstep()).is_empty(), "there is a way from the gate to the house")
+		check(game.farm.is_open(game.farm.tile_at(game.farm.nearest_open(game.farm.center(far)))) and not game.farm._grid.region.has_point(ground.end + Vector2i(1, 1)), "the corner can be reached and the fence holds")
+		for spot: Array in [["gate", Vector2(10.5, ground.end.y - 5.0)], ["corner", Vector2(ground.end.x - 6.0, ground.end.y - 8.0)], ["home", Vector2(9.5, 8.5)]]:
+			game.avatar.position = game.farm.nearest_open(Vector3(spot[1].x, 0, spot[1].y))
+			game.camera.zoom = 0.8
+			game.camera.snap()
+			await wait(0.5)
+			if step in [1, 2, 5]:
+				await shot("land-%d-%s" % [30 * step, spot[0]])
+			await wait(1.1)
+			var info := func(what: RenderingServer.RenderingInfo) -> int: return RenderingServer.get_rendering_info(what)
+			print("land %d %s: %d draw calls, %d triangles, %d MB meshes, %d fps" % [30 * step, spot[0], info.call(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), info.call(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), info.call(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED) / 1048576, Engine.get_frames_per_second()])
+	game.camera.zoom = 1.0
+	# Nobody has to walk across all of it to leave.
+	await press(find("Town"))
+	await until(func() -> bool: return game.place == game.town and not game._travelling)
+	await until(func() -> bool: return not game.hud._cover.visible)
+	game._travel()
+	await until(func() -> bool: return game.place == game.farm and not game._travelling)
+	check(game.farm.tile_at(game.avatar.position) == game.farm.doorstep() + Vector2i.DOWN, "and home is at the house")
+
+
+## The stick, many tiles at once, plowing and paving, and buildings that turn.
+func run_custom() -> void:
+	await until(func() -> bool: return find("PlanNext") != null)
+	await wait(0.5)
+	# The house looks to the east.
+	var front := game.farm.front("house")
+	await press(find("PlanTurn"))
+	check(game.farm.turn_of("house") == 1 and game.farm.size_of("house") == Vector2i(4, 5), "one press turns the house on its side")
+	await shot("400-turned-house")
+	await press(find("PlanNext"))
+	await until(func() -> bool: return find("PlanBack") != null)
+	check(find("PlanTurn") == null, "the field needs no turning")
+	await press(find("PlanNext"))
+	await until(func() -> bool: return find("KnowHow") != null)
+	await press(find("KnowHow"))
+	var home := game.farm.house
+	check(game.farm.doorstep() != front and game.farm.doorstep().x == home.end.x and game.farm.tile_at(game.avatar.position) == game.farm.doorstep(), "the door is in the east, and the farmer stands there")
+	check(game.farm.paths.is_empty(), "no path was made for the player")
+	await wait(0.6)
+	await shot("401-new-farm")
+	var out := game.avatar.position
+	# Pressed again and again: another window that opens makes this one forget its keys.
+	await until(func() -> bool:
+		hold_key(KEY_D, true)
+		return game.avatar.position.x > out.x + 1.9)
+	hold_key(KEY_D, false)
+	await until(func() -> bool:
+		hold_key(KEY_A, true)
+		return game._travelling)
+	hold_key(KEY_A, false)
+	await until(func() -> bool: return game.place == game.room and not game._travelling)
+	check(true, "walking to the wall goes in, also from the east")
+	await until(func() -> bool: return not game.hud._cover.visible)
+	game._go_outside()
+	await until(func() -> bool: return game.place == game.farm and not game._travelling and not game.hud._cover.visible)
+	check(game.farm.tile_at(game.avatar.position) == game.farm.doorstep() and absf(angle_difference(game.avatar.rotation.y, PI / 2.0)) < 0.1, "and out again, looking away from the house")
+
+	# The stick comes up under any finger that stays a moment.
+	await call_test("graduate")
+	await call_test("coins?to=20000")
+	await call_test("give?item=tomato_seed&qty=60")
+	await call_test("give?item=wood&qty=60")
+	await game._connect_again()
+	check(await game.perform("expand_land", {"land": 2}), "room to walk")
+	await until(func() -> bool: return not game.hud._cover.visible)
+	for at: Vector2 in [Vector2(330, 520), Vector2(900, 250), Vector2(640, 420)]:
+		game.avatar.position = game.farm.nearest_open(Vector3(35, 0, 20))
+		game.camera.snap()
+		await wait(0.3)
+		var stood := game.avatar.position
+		await mouse(at, true)
+		check(not game.hud.hints.is_stick_shown(), "no stick at once")
+		await wait(0.4)
+		check(game.hud.hints.is_stick_shown() and game.hud.hints._middle == at and game.avatar.position == stood, "then it is there, under the finger")
+		await slide(at, at + Vector2(-70, 0))
+		await wait(0.5)
+		if at.x == 640:
+			await shot("402-stick")
+		check(game.avatar.position.x < stood.x - 1.0 and absf(game.avatar.position.z - stood.z) < 0.5, "and leads the farmer")
+		await mouse(at + Vector2(-70, 0), false)
+		stood = game.avatar.position
+		await wait(0.2)
+		check(not game.hud.hints.is_stick_shown() and game.avatar.position == stood and not game.avatar.is_walking(), "lifting the finger stops")
+
+	# Many seeds with one drag, and all of the harvest with another.
+	var field := game.state["ground"]["kinds"]["soil"] as Array
+	var corner := Vector2i(int(field[0]), int(field[1]))
+	check(field.size() == 192, "twelve by eight tiles are plowed")
+	await stand_at(corner + Vector2i(6, 9))
+	await press(find("Seed_tomato"))
+	await sweep(corner + Vector2i(2, 2), corner + Vector2i(7, 5), "403-plant-many")
+	await until(func() -> bool: return game.state["plantings"].size() == 24)
+	check(game.hud.owned("tomato_seed") == int(game.catalog["starter"]["items"]["tomato_seed"]) + 60 - 24, "one drag plants 24")
+	await press(find("Seed_tomato"))
+	await until(func() -> bool: return FieldFx.running == 0)
+	await skip(300_000)
+	await game._connect_again()
+	await stand_at(corner + Vector2i(6, 9))
+	await sweep(corner + Vector2i(2, 2), corner + Vector2i(7, 5), "404-harvest-many")
+	await until(func() -> bool: return game.state["plantings"].is_empty())
+	check(game.hud.owned("tomato") >= 24, "and one drag harvests them all")
+	await wait(0.4)
+	await shot("405-harvested")
+	await until(func() -> bool: return FieldFx.running == 0)
+
+	# The field gets any shape.
+	game.hud.open_build()
+	await wait(0.2)
+	check(panel_fits(), "the build menu fits")
+	await shot("406-build-menu")
+	await press(find("Plow"))
+	check(game.hud.is_laying() and game.farm._overlay.visible, "the plow is ready")
+	var most := int(game.state["ground"]["most"]["soil"])
+	await sweep(corner + Vector2i(13, 3), corner + Vector2i(15, 6), "407-plow")
+	await until(func() -> bool: return game.farm.soil.size() == 96 + 12)
+	await tap_tile(corner + Vector2i(12, 7))
+	await until(func() -> bool: return game.farm.soil.size() == 96 + 13)
+	check(game.hud.ground_left("soil") == most - 109, "a tap plows one tile")
+	await press(find("Build_grass"))
+	await sweep(corner, corner + Vector2i(3, 1))
+	await until(func() -> bool: return game.farm.soil.size() == 109 - 8)
+	check(not game.farm.is_field(corner) and game.farm.crops._ground.instance_count == 101, "and grass grows where there was a field")
+	await stand_at(corner + Vector2i(6, 12))
+	for kind: Array in [["dirt", 0], ["stones", 2], ["bricks", 4]]:
+		await press(find("Build_" + kind[0]))
+		await sweep(corner + Vector2i(5, 9 + kind[1]), corner + Vector2i(13, 9 + kind[1]), "408-path" if kind[0] == "bricks" else "")
+		await until(func() -> bool: return game.farm.paths.values().count(kind[0]) == 9)
+	check(game.farm.paths.size() == 27, "three kinds of paths")
+	# While building, a held finger still walks.
+	var here := game.avatar.position
+	await mouse(Vector2(640, 400), true)
+	await wait(0.4)
+	await slide(Vector2(640, 400), Vector2(560, 400))
+	await wait(0.4)
+	await mouse(Vector2(560, 400), false)
+	check(game.avatar.position.x < here.x - 0.5 and game.farm.paths.size() == 27, "a held finger walks, and paves nothing")
+	await press(find("Build_done"))
+	await stand_at(corner + Vector2i(6, 9))
+	await wait(0.6)
+	await shot("409-own-farm")
+	var made := str(game.state["ground"])
+	await restart()
+	check(str(game.state["ground"]) == made and game.farm.paths.size() == 27 and game.farm.turn_of("house") == 1, "all of it is still there after a restart")
+
+	# Every building turns to all sides, with its door, its gate and its animals.
+	for kind: String in ["chicken", "duck", "barn", "greenhouse", "pond"]:
+		await call_test("coins?to=20000")
+		await call_test("give?item=wood&qty=200")
+		await game._connect_again()
+		check(await game.perform("buy_building", {"kind": kind}), "bought a " + kind)
+		var spot := game.farm.free_spot(kind, Vector2i(30, 12))
+		check(await game.perform("place_building", {"kind": kind, "x": spot.x, "y": spot.y}), "the %s stands" % kind)
+	for kind: String in ["chicken", "duck"]:
+		check(await game.perform("buy_animal", {"kind": kind}), "a %s moves in" % kind)
+	for turn in range(1, 4):
+		for kind: String in ["chicken", "duck", "barn", "greenhouse", "pond", "market", "house"]:
+			game._start_plan(kind)
+			await press(find("PlanTurn"))
+			check(game.farm.turn_of(kind) == (turn + (1 if kind == "house" else 0)) % 4, "%s turned" % kind)
+			game._plan["at"] = game.farm.free_spot(kind, game._plan["at"])
+			game._draw_plan()
+			await press(find("PlanNext"))
+			await until(func() -> bool: return not game.hud.planning and not game.hud._cover.visible)
+			var area: Rect2i = game.farm.places[kind]
+			var door := game.farm.front(kind)
+			check(not area.has_point(door) and area.grow(1).has_point(door) and game.farm.is_open(door) and (kind == "pond" or not game.farm.path(game.farm.center(game.farm.arrival), door).is_empty()), "the way to the %s is open after %d turns" % [kind, turn])
+		check(game.herd._critters.values().all(func(c: Critter) -> bool: return not c.kind in ["chicken", "duck"] or Rect2(game.farm.places[c.kind]).has_point(Vector2(c.position.x, c.position.z))), "the animals are in their homes")
+		game.avatar.position = game.farm.nearest_open(Vector3(33, 0, 16))
+		game.camera.zoom = 0.7
+		game.camera.snap()
+		await wait(0.7)
+		await shot("41%d-turned" % turn)
+		game.camera.zoom = 1.0
+
+
+func stand_at(tile: Vector2i) -> void:
+	game.avatar.walk(PackedVector3Array())
+	game.avatar.position = game.farm.nearest_open(game.farm.center(tile))
+	game.camera.snap()
+	await wait(0.4)
+
+
+## A quick drag from one tile to another.
+func sweep(from: Vector2i, to: Vector2i, picture := "") -> void:
+	var a := to_screen(game.farm.center(from))
+	var b := to_screen(game.farm.center(to))
+	await mouse(a, true)
+	await slide(a, b)
+	if not picture.is_empty():
+		await get_tree().process_frame
+		await shot(picture)
+	await mouse(b, false)
+
+
+func run_benchmark() -> void:
+	await call_test("graduate")
+	await call_test("coins?to=9000")
+	await game._connect_again()
+	await game.perform("dress", {"avatar": game.state["avatar"].merged({"body": "man", "outfit": "vest", "style": "short", "hair": "#2b1d17", "skin": "#f3cfae", "shirt": "#f3ead8", "pants": "#2c3440"}, true)})
+	await game.perform("paint_house", {"roof": "#4a6d9c", "walls": game.state["house"]["walls"]})
+	var wishes := {"market": Vector2i(24, 21), "orders": Vector2i(-4, 8), "mailbox": Vector2i(1, 0), "house": Vector2i(4, -3), "barn": Vector2i(12, -6), "chicken": Vector2i(23, -6), "cow": Vector2i(17, 3)}
+	for kind: String in wishes:
+		var at: Vector2i = wishes[kind]
+		check(game.farm.why_not_place(kind, at).is_empty(), "there is room for the %s: %s" % [kind, game.farm.why_not_place(kind, at)])
+		await game.perform("place_building", {"kind": kind, "x": at.x, "y": at.y})
+	var beds := {"cabbage": [], "tomato": [], "corn": []}
+	for x in 9:
+		beds["cabbage" if x < 1 or x in [3, 4, 5] else "tomato" if x < 3 else "corn"].append(Vector2i(4 + x, 5))
+	beds["tomato"].append(Vector2i(5, 6))
+	for crop: String in beds:
+		await game.perform("buy", {"item": game.catalog["crops"][crop]["seed"], "qty": 5})
+		for tile: Vector2i in beds[crop]:
+			await game.perform("plant", {"x": tile.x, "y": tile.y, "crop": crop})
+	for i in 2:
+		await game.perform("buy_animal", {"kind": "cow"})
+	await skip(30_000)
+	await restart()
+	await look_around("growing", [1.0])
+	await skip(400_000_000)
+	await restart()
+	for level: String in ["high", "low"]:
+		Graphics.choose(level, get_window())
+		await look_around(level, [1.0, 2.4] if level == "high" else [1.0])
+	Graphics.choose("high", get_window())
+	Daylight.fixed_hour = 18.6
+	await look_around("evening", [1.0])
+
+
+## Pictures from where the farmer stands, and what one costs to draw.
+func look_around(label: String, zooms: Array) -> void:
+	for spot: Array in [["farm", Vector2(9.5, 9.0)], ["door", Vector2(6.5, 2.4)], ["pen", Vector2(17.5, 2.0)]]:
+		if spot[0] != "farm" and zooms.size() < 2:
+			continue
+		game.avatar.position = Vector3(spot[1].x, 0, spot[1].y)
+		game.avatar.rotation.y = 0.0
+		for zoom: float in zooms:
+			game.camera.zoom = zoom
+			game.camera.snap()
+			await wait(0.6)
+			await shot("bench-%s-%s-%.1f" % [label, spot[0], zoom])
+			# Animals walk in and out of the picture and cost a lot, so they are counted apart.
+			var animals := game.find_children("*", "Critter", true, false)
+			var both := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+			for animal in animals:
+				animal.visible = false
+			await wait(2.2)  # the engine counts frames once a second
+			var info := func(what: RenderingServer.RenderingInfo) -> int: return RenderingServer.get_rendering_info(what)
+			print("%s %s %.1f: %d triangles with %d animals; without them %d draw calls, %d triangles, %d MB textures, %d MB meshes, %d fps" % [label, spot[0], zoom, both, animals.size(), info.call(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), info.call(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), info.call(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576, info.call(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED) / 1048576, Engine.get_frames_per_second()])
+			for animal in animals:
+				animal.visible = true
+
+
 func run_pasture() -> void:
 	var screen := Rect2(0, 0, 1280, 720)
 	await call_test("coins?to=9000")
@@ -976,10 +1287,10 @@ func run_town() -> void:
 	check(not game.farm.visible and game.town.visible, "walking out of the gate leads to town")
 	check(not find("Harvest").visible and find("Farm").visible, "town has its own buttons")
 	var llama: Critter = game.herd.get_child(0)
-	check(not llama.visible and game.hud._toast.text.begins_with("Your pets wait at home."), "without a license the llama waits at home")
+	check(not llama.visible, "the llama waits at home")
 	await call_test("license")
 	await game._connect_again()
-	check(llama.visible and llama.position.distance_to(game.avatar.position) < 3.0, "with a license the llama comes along")
+	check(not llama.visible, "the license is for dogs, not for the llama")
 	await shot("20-town-gate")
 	for id: String in TownScenery.BUILDINGS:
 		check(game.town.path(game.avatar.position, game.town.door(id)).size() > 1, "a path leads to %s" % id)
@@ -1282,7 +1593,7 @@ func run_land() -> void:
 	await press(find("Close"))
 	await call_test("rich")
 	await game._connect_again()
-	check(game.farm.rows == 20 and not game.farm.is_field(Vector2i(5, 22)), "the field ends at the path")
+	check(not game.farm.is_field(Vector2i(5, 22)) and game.farm.is_land(Vector2i(5, 22)), "there is grass at the gate")
 	game.avatar.position = game.farm.center(Vector2i(12, 21))
 	game.camera.snap()
 	await wait(0.2)
@@ -1292,14 +1603,14 @@ func run_land() -> void:
 	await wait(0.2)
 	await shot("141-land")
 	await press(find("BuyLand"))
-	await until(func() -> bool: return game.state["land"] == 2 and game.farm.rows == 25)
-	check(coins() == 0 and game.farm.is_field(Vector2i(5, 22)), "the field is bigger")
+	await until(func() -> bool: return game.state["land"] == 2 and game.farm.land == 2)
+	check(coins() == 0 and await game.perform("lay_ground", {"kind": "soil", "tiles": [[5, 24]]}) and game.farm.is_field(Vector2i(5, 24)), "the new land can be plowed")
 	check(game.farm.tile_at(game.avatar.position) == Vector2i(10, 26), "the player stands on the new path")
 	await wait(0.6)
 	await shot("142-more-land")
 	check(await game.perform("plant", {"x": 5, "y": 24, "crop": "tomato"}), "crops grow on the new land")
 	await restart()
-	check(game.farm.rows == 25 and game.state["plantings"].size() == 1, "the land is still there after a restart")
+	check(game.farm.land == 2 and game.farm.is_field(Vector2i(5, 24)) and game.state["plantings"].size() == 1, "the land is still there after a restart")
 	await skip(300_000)
 	await game._connect_again()
 	check(await game.perform("harvest", {"x": 5, "y": 24}), "and can be harvested")
@@ -3087,6 +3398,107 @@ func click_ground_east() -> void:
 	await click(game.camera.unproject_position(game.forest.center(Vector2i(35, 14))))
 
 
+## LlamaCash and what it buys.
+func run_premium() -> void:
+	var opened: Array[String] = []
+	game.open_url = func(url: String) -> void: opened.append(url)
+	check(find("Cash").visible and get_viewport().get_visible_rect().encloses(find("Cash").get_global_rect()), "LlamaCash is on the screen")
+	check(not (find("Cash") as Control).get_global_rect().intersects(find("Weather").get_global_rect()) and not (find("Cash") as Control).get_global_rect().intersects(game.hud._coins.get_global_rect()), "it covers nothing")
+	await shot("420-screen")
+	await press(find("Cash"))
+	await until(func() -> bool: return find("SeePets") != null)
+	check(find("TopUp_100") == null and find("Email") != null and panel_fits(), "a guest saves the farm first")
+	await shot("421-guest")
+	await press(find("Close"))
+	await call_test("saved")
+	await game._connect_again()
+	await press(find("Cash"))
+	await until(func() -> bool: return find("TopUp_1000") != null)
+	await wait(0.2)
+	check(panel_fits(), "the top-up panel fits the screen")
+	await shot("422-topup")
+	await press(find("TopUp_1000"))
+	await until(func() -> bool: return find("CheckPayment") != null)
+	check(opened.size() == 1 and opened[0].begins_with("https://pay.test/") and panel_fits(), "the payment page opens")
+	await shot("423-paying")
+	await press(find("OpenPayment"))
+	check(opened.size() == 2 and opened[1] == opened[0], "it can be opened again")
+	await press(find("CheckPayment"))
+	await until(func() -> bool: return game.hud._toast.text.begins_with("Nothing arrived yet"))
+	check(int(game.state["cash"]) == 0, "nothing is given before it is paid")
+	await call_test("pay")
+	await until(func() -> bool: return int(game.state["cash"]) == 1000)
+	check(not game.hud.is_modal_open() and game.hud._toast.text.begins_with("+1000 LlamaCash"), "the money arrives by itself")
+	await wait(0.3)
+	await shot("424-arrived")
+	await call_test("cash?add=1500")
+	await game._connect_again()
+
+	var had := coins()
+	for kind: String in ["dog", "cat", "bird", "llama"]:
+		game.hud.open_adoption(kind)
+		await wait(0.3)
+		check(panel_fits(), "the page with every %s fits the screen" % kind)
+		await shot("425-%s" % kind)
+	await press(find("Adopt_llama_white"))
+	await until(func() -> bool: return find("AdoptNow") != null)
+	check(panel_fits(), "the last question fits the screen")
+	await shot("426-llama")
+	await press(find("AdoptNow"))
+	await until(func() -> bool: return game.state["pets"].size() == 1)
+	check(int(game.state["cash"]) == 2100 and coins() == had, "a white llama costs 400 LlamaCash and no coins")
+	for one: Array in [["llama", "brown", "Cocoa"], ["bird", "parrot", "Kiwi"], ["bird", "owl", "Hoot"], ["bird", "cockatoo", "Coco"], ["cat", "persian", "Pearl"], ["dog", "husky", "Sky"]]:
+		await game.perform("adopt_pet", {"kind": one[0], "coat": one[1], "name": one[2]})
+	check(game.state["pets"].size() == 7 and int(game.state["cash"]) == 650, "each has its own price")
+	for spot: Array in [[Vector2i(0, 3), 1.7, "427"], [Vector2i(0, 0), 1.0, "428"]]:
+		game.avatar.position = game.farm.center(game.farm.doorstep() + spot[0])
+		game.camera.zoom = spot[1]
+		game.camera.snap()
+		await wait(3.0)
+		await shot(spot[2] + "-farm")
+	# A bird flies, stays over the farm, and can be tapped.
+	var birds: Array = game.herd._pets.values().filter(func(c: Critter) -> bool: return c.kind == "bird")
+	check(birds.size() == 3 and birds.all(func(c: Critter) -> bool: return c.visible), "the birds are home")
+	var highest := 0.0
+	var inside := true
+	var land: Rect2 = Rect2(game.farm.ground)
+	for i in 80:
+		await wait(0.25)
+		for bird: Critter in birds:
+			highest = maxf(highest, bird.position.y)
+			inside = inside and land.grow(1.0).has_point(Vector2(bird.position.x, bird.position.z))
+		if i == 40:
+			await shot("429-flying")
+	check(highest > 1.2, "birds fly")
+	check(inside, "they stay over the farm")
+	var dog: int = game.state["pets"].filter(func(p: Dictionary) -> bool: return p["kind"] == "dog")[0]["id"]
+	game.hud.open_pet(dog)
+	await wait(0.2)
+	check(panel_fits(), "the panel with seven pets fits the screen")
+	await shot("430-pet")
+	await press(find("License"))
+	await wait(0.2)
+	check(panel_fits(), "the license panel fits the screen")
+	await shot("431-license")
+	await press(find("BuyLicense"))
+	await until(func() -> bool: return game.state["petRules"]["licensed"])
+	check(int(game.state["cash"]) == 600, "the license costs 50")
+	game.hud.close_modal()
+	await press(find("Town"))
+	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
+	await wait(0.5)
+	var here: Array = game.herd._pets.values().filter(func(c: Critter) -> bool: return c.is_visible_in_tree())
+	check(here.size() == 1 and here[0].coat == "husky", "only the dog comes to town")
+	check(not game.herd.get_child(0).is_visible_in_tree(), "the llama stays home")
+	await shot("432-town")
+	await press(find("Cash"))
+	await until(func() -> bool: return find("CashHistory") != null)
+	await press(find("CashHistory"))
+	await wait(0.2)
+	check(panel_fits(), "the history fits the screen")
+	await shot("433-history")
+
+
 func run_pets() -> void:
 	# On the farm the llama follows, or not.
 	var llama: Critter = game.herd.get_child(0)
@@ -3094,11 +3506,7 @@ func run_pets() -> void:
 	await wait(0.2)
 	check(panel_fits(), "the llama panel fits the screen")
 	await shot("159-llama")
-	await press(find("License"))
-	await wait(0.2)
-	check((find("BuyLicense") as Button).disabled and panel_fits(), "the license cannot be bought yet")
-	await shot("159-license")
-	await press(find("Back"))
+	check(find("License") == null, "a llama needs no license")
 	await press(find("WalkLlama"))
 	await until(func() -> bool: return llama.follow == null)
 	check(llama.visible and not game.state["petRules"]["llamaFollows"], "the llama stays by the house")
@@ -3106,23 +3514,26 @@ func run_pets() -> void:
 	await until(func() -> bool: return llama.follow == game.avatar)
 	await press(find("Close"))
 	game.hud.open_adoption()
-	await press(find("Adopt_cat_gray"))
+	await press(find("Pets_cat"))
+	check((find("Adopt_cat_gray") as Button).text == "100", "a kitten costs 100 LlamaCash")
+	await press(find("Pets_dog"))
+	check((find("Adopt_dog_tan") as Button).text == "150", "a puppy costs 150")
+	await press(find("Adopt_dog_tan"))
 	await wait(0.2)
-	check((find("BuyPet") as Button).disabled and panel_fits(), "a kitten costs real money")
+	check(find("AdoptNow") == null and find("GetCash") != null and panel_fits(), "without LlamaCash nothing can be taken home")
 	await shot("161-price")
 	await press(find("Back"))
-	check((find("Adopt_dog_tan") as Button).text == "PHP 150" and (find("Adopt_cat_gray") as Button).text == "PHP 100", "puppies cost 150 pesos, kittens 100")
 	await press(find("Close"))
 	await call_test("visitor")
 	await call_test("license")
 	await call_test("coins?to=1000")
-	await visitor_acts({"action": "adopt_pet", "kind": "cat", "coat": "gray", "name": "Luna"})
+	await visitor_acts({"action": "adopt_pet", "kind": "dog", "coat": "patch", "name": "Luna"})
 	await call_test("coins?to=1000")
 	await game._connect_again()
 	await press(find("Town"))
 	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
 	await until(func() -> bool: return game.crowd._pets.size() == 1)
-	check(game.crowd._pets.values()[0].coat == "gray", "others are seen with their pets")
+	check(game.crowd._pets.values()[0].coat == "patch", "others are seen with their dogs")
 	game.avatar.position = game.town.center(Vector2i(31, 42))
 	game.camera.zoom = 1.9
 	game.camera.snap()
@@ -3132,6 +3543,8 @@ func run_pets() -> void:
 	game.camera.snap()
 	await wait(0.2)
 	await click(game.camera.unproject_position(game.town.center(TownScenery.PET_KEEPER) + Vector3(0, 1.0, 0)))
+	await until(func() -> bool: return find("Pets_dog") != null)
+	await press(find("Pets_dog"))
 	await until(func() -> bool: return find("Adopt_dog_tan") != null)
 	check(panel_fits(), "the adoption panel fits the screen")
 	await shot("161-adoption")

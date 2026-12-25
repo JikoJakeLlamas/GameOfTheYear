@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { catalog, Game } from '../src/game.ts';
-import { oldFarms } from './helpers.ts';
+import { oldFarms, wideLand } from './helpers.ts';
 
 const code = (c: string) => ({ code: c });
 const at = (kind: string) => catalog.buildings[kind]!.start!;
+wideLand(); // land.test.ts is about the real sizes
 const { yard, gate } = catalog.farm;
 
 function setup(old = false) {
@@ -28,7 +29,9 @@ test('a new farm has a house, a field and what it needs to trade, and no animals
   assert.deepEqual(layout(), { settled: false, places: { field: at('field'), house: at('house'), mailbox: at('mailbox'), market: at('market'), orders: at('orders') } });
   assert.deepEqual([game.state(id).animals, game.state(id).ranch, game.state(id).greenhouse.step], [[], { barn: 0, fence: 1 }, 0]);
   settle({ x: 40, y: -4 }, { x: -8, y: 5 });
-  assert.deepEqual([layout().settled, layout().places.house, layout().places.field], [true, { x: 40, y: -4 }, { x: -8, y: 5 }]);
+  assert.deepEqual([layout().settled, layout().places.house, 'field' in layout().places], [true, { x: 40, y: -4 }, false]);
+  assert.equal(game.state(id).ground.kinds.soil!.length, 2 * 12 * 8);
+  assert.deepEqual(game.publicFarm(id, true)!.ground, game.state(id).ground);
   assert.deepEqual(game.publicFarm(id, true)!.layout, layout());
   assert.throws(() => settle(at('house'), at('field')), code('bad_request'), 'only once');
   act('plant', { x: -8, y: 5, crop: 'tomato' });
@@ -92,25 +95,33 @@ test('there is room for everything at once', () => {
 });
 
 test('moving never loses anything that grows or stands on the farm', () => {
-  const { act, clock, game, place, settle, layout } = setup();
+  const { act, clock, game, id, place, settle, layout } = setup();
   game.db.exec('UPDATE players SET coins = 50000');
   settle(at('house'), { x: 4, y: 8 });
+  const lay = (kind: string, ...tiles: number[][]) => act('lay_ground', { kind, tiles }).result;
+  const soil = () => game.state(id).ground.kinds.soil!.length / 2;
   act('plant', { x: 5, y: 9, crop: 'tomato' });
   act('place_decor', { x: 1, y: 18, kind: 'path' });
-  assert.throws(() => place('field', 8, 8), code('crops_outside'));
   assert.throws(() => place('house', 0, 16), code('things_in_way'));
-  place('field', 5, 9);
+  assert.throws(() => place('house', 4, 7), code('things_in_way'), 'crops grow there');
+  assert.throws(() => place('field', 8, 8), code('not_built'), 'the field has no fixed shape');
+  assert.throws(() => lay('grass', [5, 9]), code('tile_occupied'));
+  // Buildings may stand on the field, which then gets smaller.
+  place('house', 11, 8);
+  assert.equal(soil(), 96 - 5 * 4);
+  place('house', at('house').x, at('house').y);
   clock.t += 300_000;
   act('harvest', { x: 5, y: 9 });
-  place('field', 8, 8);
-  // More land is field from side to side, and the gate moves south with the fence.
+  // More land can be plowed, and the gate moves south with the fence.
   act('expand_land', { land: 2 });
+  assert.deepEqual(lay('soil', [0, 20], [4, 22], [5, 27]), { laid: 2, quests: [], help: 0 });
   act('plant', { x: 0, y: 20, crop: 'tomato' });
   assert.throws(() => act('plant', { x: 4, y: 22, crop: 'tomato' }), code('bad_tile'), 'the market still stands there');
   place('market', 3, 27);
+  lay('soil', [4, 22]);
   act('plant', { x: 4, y: 22, crop: 'tomato' });
   assert.throws(() => place('house', 8, 24), code('gate_in_way'));
-  assert.deepEqual(layout().places.field, { x: 8, y: 8 });
+  assert.deepEqual(layout().places.house, at('house'));
 });
 
 test('farm work gives levels, and a llama comes at level 5', () => {
@@ -145,5 +156,95 @@ test('farms from before keep everything where it was, and their llama', () => {
   for (const kind of ['cow', 'greenhouse', 'field']) assert.ok(!(kind in places), kind);
   assert.deepEqual([game.state(id).ranch, game.state(id).level.level], [{ barn: 1, fence: 1 }, 5]);
   assert.equal(game.db.prepare("SELECT done FROM quest_progress WHERE quest = 'coop'").get()!.done, 1);
+  assert.equal(game.state(id).ground.kinds.soil!.length, 2 * catalog.land[0]!.soil, 'the usual field, plowed for them');
+  assert.ok(game.state(id).ground.most.soil > 300, 'and they may plow as much as they had');
+  act('lay_ground', { kind: 'soil', tiles: [[19, 0]] });
   act('plant', { x: 19, y: 0, crop: 'tomato' });
+});
+
+test('the player plows and paves tile by tile, up to what the land allows', () => {
+  const { act, game, id, place, settle } = setup();
+  settle(at('house'), at('field'));
+  const lay = (kind: unknown, tiles: unknown) => act('lay_ground', { kind, tiles }).result as { laid: number; problem?: string };
+  const row = (n: number, y: number, x = -8) => Array.from({ length: n }, (_, i) => [x + i, y]);
+  const count = (kind: string) => (game.state(id).ground.kinds[kind]?.length ?? 0) / 2;
+  const { soil, paths } = catalog.land[0]!;
+  assert.deepEqual(game.state(id).ground.most, { soil, paths });
+  assert.deepEqual([lay('soil', row(12, -6)).laid, count('soil')], [soil - 96, soil], 'only what is allowed');
+  assert.throws(() => lay('soil', [[20, 0]]), code('soil_full'));
+  // Give some back, and it can be plowed elsewhere.
+  assert.equal(lay('grass', row(2, -6)).laid, 2);
+  assert.equal(lay('soil', [[20, 0], [30, 0]]).laid, 2);
+  act('plant', { x: 30, y: 0, crop: 'tomato' });
+  assert.throws(() => lay('dirt', [[30, 0]]), code('tile_occupied'));
+  // A path takes the place of soil, also in the gate, where nothing can be plowed.
+  lay('dirt', [[20, 0], [gate.x, gate.y]]);
+  lay('bricks', [[20, 0]]);
+  assert.deepEqual([count('soil'), count('dirt'), count('bricks')], [soil - 1, 1, 1]);
+  assert.throws(() => lay('soil', [[gate.x, gate.y]]), code('bad_tile'));
+  assert.throws(() => lay('dirt', [[at('house').x, at('house').y], [-9, 0]]), code('bad_tile'));
+  assert.throws(() => lay('grass', [[25, 0]]), code('nothing_here'));
+  for (const [kind, tiles] of [['gold', [[0, 0]]], ['soil', []], ['soil', 7], ['soil', row(401, 0)], ['toString', [[0, 0]]], [undefined, [[0, 0]]]]) assert.throws(() => lay(kind, tiles), code('bad_request'));
+  assert.throws(() => lay('soil', [['1', 0]]), code('bad_tile'));
+  place('market', 19, 0);
+  assert.equal(count('bricks'), 0, 'the market stands on it now');
+  game.deletePlayer(id);
+  assert.equal(game.db.prepare('SELECT count(*) AS n FROM ground').get()!.n, 0);
+});
+
+test('buildings can be turned, and the way in turns with them', () => {
+  const { act, game, id, layout, settle } = setup();
+  settle({ ...at('house'), turn: 1 }, { x: 20, y: 10 });
+  assert.deepEqual(layout().places.house, { ...at('house'), turn: 1 });
+  game.db.exec("UPDATE players SET coins = 50000; INSERT INTO buildings (player_id, kind) VALUES (1, 'chicken'), (1, 'well')");
+  const place = (kind: string, x: number, y: number, turn?: unknown) => act('place_building', { kind, x, y, ...(turn === undefined ? {} : { turn }) });
+  // The house is 5 wide and 4 deep. On its side it covers 4 by 5, with the door in the east.
+  const { x, y } = at('house');
+  assert.throws(() => place('well', x + 4, y + 1), code('too_close'));
+  assert.throws(() => place('well', x + 2, y + 4), code('too_close'));
+  place('well', x + 1, y + 5);
+  // A pen opens to the west; turned once to the south, twice to the east.
+  place('chicken', 40, 5, 1);
+  assert.equal(game.layout.isOpen(id, 44, 12), false);
+  assert.equal(game.layout.isOpen(id, 46, 6), true);
+  assert.throws(() => place('well', 41, 13), code('too_close'));
+  place('well', 37, 6);
+  place('chicken', 40, 5);
+  assert.deepEqual(layout().places.chicken, { x: 40, y: 5, turn: 1 }, 'it stays turned');
+  place('chicken', 40, 5, 0);
+  assert.deepEqual(layout().places.chicken, { x: 40, y: 5 });
+  for (const turn of [4, -1, 0.5, '1', null]) assert.throws(() => place('chicken', 40, 5, turn === null ? 'x' : turn), code('bad_tile'));
+});
+
+test('many tiles are planted and harvested at once, each as if done alone', () => {
+  const one = setup();
+  const many = setup();
+  const tiles = Array.from({ length: 10 }, (_, i) => [4 + i, 10]);
+  for (const { act, clock, game, settle } of [one, many]) {
+    settle(at('house'), at('field'));
+    game.addItem(1, 'tomato_seed', 20);
+    if (game === many.game) {
+      const { result } = act('work_field', { what: 'plant', crop: 'tomato', tiles: [...tiles, [4, 10], [25, 0]] });
+      assert.deepEqual([(result as unknown as { done: number }).done, (result as { quests: unknown[] }).quests.length], [10, 1]);
+    } else for (const [x, y] of tiles) act('plant', { x, y, crop: 'tomato' });
+    game.db.exec('UPDATE plantings SET pest = NULL, pest_at = NULL');
+    assert.throws(() => act('work_field', { what: 'harvest', tiles }), code('not_ready'));
+    clock.t += 300_000;
+    if (game === many.game) assert.deepEqual((act('work_field', { what: 'harvest', tiles }).result as unknown as { items: object }).items, { tomato: 20 });
+    else for (const [x, y] of tiles) act('harvest', { x, y });
+  }
+  const look = ({ game }: typeof one) => {
+    const { coins, inventory, energy, level, plantings, quests } = game.state(1);
+    return { coins, inventory, energy, level, plantings, quests };
+  };
+  assert.deepEqual(look(many), look(one));
+  // Without enough seeds, as many as there are.
+  const { act, game } = many;
+  game.db.exec("UPDATE inventory SET qty = 3 WHERE item = 'tomato_seed'");
+  const { done, ranOut } = act('work_field', { what: 'plant', crop: 'tomato', tiles }).result as unknown as { done: number; ranOut: boolean };
+  assert.deepEqual([done, ranOut, game.state(1).plantings.length], [3, true, 3]);
+  assert.throws(() => act('work_field', { what: 'plant', crop: 'tomato', tiles: [[8, 10]] }), code('not_enough_items'));
+  assert.throws(() => act('work_field', { what: 'plant', crop: 'gold', tiles }), code('unknown_crop'));
+  for (const bad of [{ what: 'sell', tiles }, { what: 'harvest', tiles: [] }, { what: 'harvest' }, { what: 'harvest', tiles: Array(201).fill([0, 0]) }]) assert.throws(() => act('work_field', bad), code('bad_request'));
+  assert.throws(() => act('work_field', { what: 'harvest', tiles: [null] }), code('bad_tile'));
 });

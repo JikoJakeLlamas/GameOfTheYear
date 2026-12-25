@@ -6,6 +6,8 @@ const LEAF := Color("#4c9a35")
 const LIGHT := Color("#79c043")
 
 
+const BLENDER: Array[String] = ["cabbage", "tomato", "corn"]  # these come from art_src/crops.blend
+
 static var _leaves: Foliage  # the painted leaves of the crop being made
 static var _big := 1.0  # how much its plants swell afterwards
 
@@ -19,14 +21,16 @@ static func pulled(crop: String) -> ArrayMesh:
 	return _pulled[crop]
 
 
-static func stages(crop: String) -> Array[ArrayMesh]:
+static func stages(crop: String, earth := true) -> Array[ArrayMesh]:
 	var meshes: Array[ArrayMesh] = []
 	for stage in 4:
-		meshes.append(_stage(crop, stage))
+		meshes.append(_stage(crop, stage, earth))
 	return meshes
 
 
 static func _stage(crop: String, stage: int, earth := true) -> ArrayMesh:
+	if crop in BLENDER:
+		return _from_blender(crop, stage, earth)
 	var kit := MeshKit.new()
 	_leaves = Foliage.new(stage + 1)
 	_big = 1.45 if stage == 3 else 1.3 if stage == 2 else 1.0
@@ -45,6 +49,25 @@ static func _stage(crop: String, stage: int, earth := true) -> ArrayMesh:
 	return kit.build() if _leaves._verts.is_empty() else _leaves.build(kit, 0.1, 0.17)
 
 
+static func _from_blender(crop: String, stage: int, earth: bool) -> ArrayMesh:
+	var mesh := Models.copy("crops", "%s_%d" % [crop, stage], Models.plants())
+	if earth:
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, Models.mesh("crops", "soil").surface_get_arrays(0))
+		mesh.surface_set_material(1, Models.look())
+	if crop == "tomato" and stage > 1:
+		var leaves := Foliage.new(stage)
+		var tall := 0.92 if stage == 3 else 0.55
+		for spot: Vector2 in [Vector2(-0.24, -0.12), Vector2(0.24, 0.1)]:
+			for i in 9 if stage == 3 else 7:
+				var up := (i + 0.6) / (9.0 if stage == 3 else 7.0)
+				var turn := i * 2.4 + spot.x * 9.0
+				var out := Vector3(cos(turn), 0.35, sin(turn))
+				var wide := 0.17 * (1.0 - 0.45 * up)
+				leaves.bunch(Vector3(spot.x + out.x * wide, 0.12 + tall * up, spot.y + out.z * wide - 0.03), out, (0.36 if stage == 3 else 0.29) * (1.0 - 0.2 * up), Foliage.SMALL, Color("#6fb441").lightened(0.14 * up), 0.7 * sin(i * 3.1))
+		leaves.onto(mesh, 0.1, 0.17)
+	return mesh
+
+
 ## Painted leaves around `at`: how wide and tall together they are, and where their middle is.
 static func _leafy(at: Vector3, up: float, size: Vector3, count: int, card: float, kind: int, color: Color, lowest := -0.3) -> void:
 	_leaves.crown(at + Vector3(0, up * _big - 0.04 * (_big - 1.0), 0), size * _big, count, card * _big, kind, color, lowest)
@@ -59,9 +82,7 @@ static func _blades(at: Vector3, tall: float, color: Color) -> void:
 
 ## A tile that is ready for planting.
 static func soil() -> ArrayMesh:
-	var kit := MeshKit.new()
-	_soil(kit)
-	return kit.build()
+	return Models.copy("crops", "soil", Models.look())
 
 
 static func _soil(kit: MeshKit) -> void:
