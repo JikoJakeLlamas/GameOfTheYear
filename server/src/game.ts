@@ -71,8 +71,8 @@ export type Catalog = {
   items: Record<string, Item>;
   crops: Record<string, Crop>;
   animals: Record<string, Animal>;
-  /** After giving something, an animal may feel ill: at most one every gapHours. It gets well with medicine, at the clinic, or by itself after restHours. */
-  vet: { medicine: string; visitPrice: number; chance: number; gapHours: number; restHours: number };
+  /** After giving something, an animal may feel ill: two or three in a week of the game (perWeek, a day lasts weather.dayMinutes), gapDays apart. It gets well with medicine, at the clinic, or by itself after restHours. */
+  vet: { medicine: string; visitPrice: number; chance: number; perWeek: number[]; gapDays: number; restHours: number };
   /** For each step a player buys. w and h: all the ground inside the fence. soil and paths: how many tiles can be plowed, and made into paths. rows, like farm.size, is only for apps from before that. */
   land: { w: number; h: number; rows: number; soil: number; paths: number; price: number; trees: number }[];
   trees: Record<string, Tree>;
@@ -876,7 +876,7 @@ export class Game {
       const qty = gave.length;
       if (qty === 0) throw new GameError(409, 'nothing_to_collect');
       this.addItem(id, animal.produce, qty);
-      const sick = !animal.gift && this.maySicken(id) ? gave.find(() => this.random() < this.ranch.illChance(id)) : undefined;
+      const sick = animal.gift ? undefined : this.maySicken(id, gave).find(() => this.random() < this.ranch.illChance(id));
       if (sick !== undefined) this.sicken(id, sick);
       return { item: animal.produce, qty, sick: sick !== undefined };
     },
@@ -1171,10 +1171,18 @@ export class Game {
       .map((row) => ({ id: Number(row.id), kind: String(row.kind) }));
   }
 
-  /** Newcomers are left in peace, and so is anyone whose animal was ill not long ago. */
-  private maySicken(id: number) {
-    const { last } = this.db.prepare('SELECT max(since) AS last FROM sick_animals WHERE player_id = ?').get(id)!;
-    return (last === null || this.now() - Number(last) >= catalog.vet.gapHours * 3_600_000) && this.quests.guideDone(id);
+  /** Those that may feel ill now. Nobody does on the farm of a newcomer, soon after another one, or once enough did this week. No animal does twice in a week. */
+  private maySicken(id: number, animals: number[]) {
+    if (!this.quests.guideDone(id)) return [];
+    const { perWeek, gapDays } = catalog.vet;
+    const day = catalog.weather.dayMinutes * 60_000;
+    const week = Math.floor(this.now() / (7 * day));
+    const ill = this.db.prepare('SELECT animal_id AS id, since FROM sick_animals WHERE player_id = ?').all(id);
+    if (ill.some((row) => this.now() - Number(row.since) < gapDays * day)) return [];
+    const already = ill.filter((row) => Number(row.since) >= week * 7 * day).map((row) => Number(row.id));
+    const [least, most] = perWeek as [number, number];
+    const allowed = least + (parseInt(hash(`ill:${id}:${week}`).slice(0, 8), 16) % (most - least + 1));
+    return already.length < allowed ? animals.filter((animal) => !already.includes(animal)) : [];
   }
 
   sicken(playerId: number, animalId: number) {

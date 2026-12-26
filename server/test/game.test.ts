@@ -462,6 +462,9 @@ test('sick animals: never for newcomers or the llama, one at a time, and three w
   assert.throws(() => act('heal', { kind: 'chicken' }), code('nobody_sick'));
   assert.throws(() => act('vet_visit', {}), code('nobody_sick'));
 
+  const DAY_THERE = catalog.weather.dayMinutes * 60_000;
+  const nextWeek = () => (clock.t = Math.ceil(clock.t / (7 * DAY_THERE)) * 7 * DAY_THERE);
+  nextWeek();
   const first = round('chicken');
   assert.deepEqual([first.result.qty, first.result.sick, sick()], [2, true, ['chicken']], 'what it gave is not lost, and only one falls ill');
   act('feed', { kind: 'cow' });
@@ -476,11 +479,13 @@ test('sick animals: never for newcomers or the llama, one at a time, and three w
   assert.deepEqual([sick(), healed.state.inventory.medicine], [[], undefined]);
 
   act('collect', { kind: 'chicken' });
+  clock.t += catalog.vet.gapDays * DAY_THERE;
   assert.equal(round('cow').result.sick, true);
   const before = game.state(id).coins;
   assert.equal(act('vet_visit', {}).state.coins, before - catalog.vet.visitPrice);
   assert.deepEqual(sick(), []);
 
+  nextWeek();
   assert.equal(round('cow').result.sick, true);
   clock.t += catalog.vet.restHours * HOUR - 1;
   assert.deepEqual(sick(), ['cow']);
@@ -493,6 +498,35 @@ test('sick animals: never for newcomers or the llama, one at a time, and three w
   round('cow');
   game.deletePlayer(id);
   assert.equal(game.db.prepare('SELECT count(*) AS n FROM sick_animals').get()!.n, 0);
+});
+
+test('at most two or three animals feel ill in a week of the game', () => {
+  const { act, game, id, clock } = setup();
+  game.random = () => 0; // as unlucky as can be
+  game.db.exec('UPDATE players SET coins = 50000');
+  for (let i = 0; i < 4; i++) act('buy', { item: 'feed', qty: 900 });
+  for (let i = 0; i < 8; i++) act('buy_animal', { kind: 'chicken' });
+  const done = game.db.prepare('INSERT INTO quest_progress (player_id, day, quest, amount, done) VALUES (?, 0, ?, 1, 1) ON CONFLICT DO UPDATE SET done = 1');
+  for (const quest of catalog.quests.guide) done.run(id, quest.id);
+  const week = 7 * catalog.weather.dayMinutes * 60_000;
+  clock.t = Math.ceil((clock.t + catalog.animals.chicken!.growSeconds * 1000) / week) * week;
+  const weeks: number[] = [];
+  for (let i = 0; i < 9; i++) {
+    const end = clock.t + week;
+    const ill: number[] = [];
+    while (clock.t < end - 900_000) {
+      act('feed', { kind: 'chicken' });
+      clock.t += 900_000;
+      if (act('collect', { kind: 'chicken' }).result.sick) {
+        ill.push(Number(game.state(id).animals.find((a) => a.sickUntil !== null)!.id));
+        act('vet_visit', {});
+      }
+    }
+    clock.t = end;
+    assert.equal(new Set(ill).size, ill.length, 'none of them twice');
+    weeks.push(ill.length);
+  }
+  assert.deepEqual([...new Set(weeks)].sort(), [2, 3], String(weeks));
 });
 
 test('everything made is worth more than what goes in', () => {

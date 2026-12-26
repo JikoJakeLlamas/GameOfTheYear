@@ -174,7 +174,7 @@
     "bunny": { "name": "Rabbit", "plural": "Rabbits", "buyPrice": 200, "max": 5, "perBarn": 1, "growSeconds": 3000, "feed": 3, "produce": "angora", "produceSeconds": 3000 },
     "horse": { "name": "Horse", "plural": "Horses", "buyPrice": 10000, "max": 3, "perBarn": 1, "growSeconds": 7200, "feed": 6, "produce": "horseshoe", "produceSeconds": 7200 }
   },
-  "vet": { "medicine": "medicine", "visitPrice": 10, "chance": 0.08, "gapHours": 2, "restHours": 6 },
+  "vet": { "medicine": "medicine", "visitPrice": 10, "chance": 0.08, "perWeek": [2, 3], "gapDays": 2, "restHours": 6 },
   "crops": {
     "tomato": { "name": "Tomato", "seed": "tomato_seed", "produce": "tomato", "yield": 2, "growSeconds": 300 },
     "carrot": { "name": "Carrot", "seed": "carrot_seed", "produce": "carrot", "yield": 3, "growSeconds": 600 },
@@ -466,7 +466,7 @@
       { "id": "snack", "text": "Have a snack in town", "tip": "Work uses energy. Visit the Cafe to get it back.", "event": "eat_out", "qty": 1, "reward": { "coins": 15, "items": { "bait": 5 } } },
       { "id": "fish", "text": "Catch a fish", "tip": "Press Fish in town. Tap when the float dips.", "event": "reel", "qty": 1, "reward": { "coins": 20 } },
       { "id": "tree", "text": "Plant a fruit tree", "tip": "Buy a sapling at the market, under Trees.", "event": "plant_tree", "qty": 1, "reward": { "coins": 20 } },
-      { "id": "build", "text": "Decorate your farm", "tip": "Press Build, then Decorate the farm.", "event": "place_decor", "qty": 1, "reward": { "coins": 15 } },
+      { "id": "build", "text": "Decorate your farm", "tip": "Press Edit, then Decorate and plant trees.", "event": "place_decor", "qty": 1, "reward": { "coins": 15 } },
       { "id": "friend", "text": "Look for friends", "tip": "Press Friends to see your friend code.", "event": "meet", "qty": 1, "reward": { "coins": 20 } },
       { "id": "name", "text": "Name your llama", "tip": "A llama moves in at level 5. Farm work gives you points.", "event": "rename", "qty": 1, "reward": { "items": { "feed": 5 } } }
     ],

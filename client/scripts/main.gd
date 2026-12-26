@@ -43,7 +43,7 @@ const MESSAGES := {
 	"nothing_to_collect": "Nothing to collect yet.",
 	"pen_full": "This pen is full.",
 	"no_pen": "They need a home first.",
-	"not_field": "Crops grow on plowed earth. Press Build to plow here.",
+	"not_field": "Crops grow on plowed earth. Press Plow to plow here.",
 	"soil_full": "You plowed all you can on this land. Turn some back into grass, or get more land.",
 	"paths_full": "That is all the path this land can have. Turn some back into grass, or get more land.",
 	"too_close": "Too close to something else. Leave a little room.",
@@ -735,7 +735,7 @@ func _enter(new_state: Dictionary) -> void:
 		_start_plan()
 	_show_helpers()
 	if farm.settled and not farm.waiting.is_empty():
-		hud.toast("Your %s still needs a place. Press Build." % catalog["buildings"][farm.waiting[0]]["name"].to_lower(), 4.0)
+		hud.toast("Your %s still needs a place. Press Edit." % catalog["buildings"][farm.waiting[0]]["name"].to_lower(), 4.0)
 	if int(state["barangay"]["waiting"]) > 0:
 		hud.toast("A reward waits for you at the community farm!", 4.0)
 	_ping()
@@ -1585,7 +1585,7 @@ func perform(action: String, params: Dictionary) -> bool:
 			news = "Your gift: +%d stars and +%d coins!" % [result["stars"], result["coins"]]
 			avatar.emote("jump")
 		"swap_stars":
-			news = "%s is in your bag. Place it with Build." % catalog["items"][result["prize"]]["name"]
+			news = "%s is in your bag. Place it with Edit." % catalog["items"][result["prize"]]["name"]
 			avatar.emote("jump")
 		"harvest", "collect", "pick", "gather":
 			news = ("+%d %s" % [result["qty"], catalog["items"][result["item"]]["name"]])

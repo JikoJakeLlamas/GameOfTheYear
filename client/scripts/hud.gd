@@ -1543,7 +1543,7 @@ func open_moving() -> void:
 			button.custom_minimum_size.x = 250
 			grid.add_child(button)
 	_scrolled(box, grid, "Moving", 400)
-	box.add_child(_centered_line("Moving is free. For decorations and trees, press Decorate the farm."))
+	box.add_child(_centered_line("Moving is free. For decorations and trees, press Decorate and plant trees."))
 	_closable(box)
 
 
@@ -2957,7 +2957,7 @@ func open_home_shop() -> void:
 		side.add_child(buy)
 		card.add_child(side)
 	_scrolled(box, grid, "HomeShop", 400)
-	box.add_child(_centered_line("Things go into your bag. Press Arrange inside your house to place them."))
+	box.add_child(_centered_line("Things go into your bag. Press Edit home inside your house to place them."))
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 10)
@@ -4128,7 +4128,7 @@ func open_store() -> void:
 		var once: bool = _catalog["items"][item].get("once", false)
 		var mine := once and owned(item) > 0
 		_trade_buttons(card, "Yours" if mine else "%d coins\nYou have %d" % [price, owned(item)], "buy", item, good[2], 0 if mine else int(_state["coins"]) / price, 120)
-	box.add_child(_centered_line("Nita: Place the sprinkler with Build. The rest is next to your seeds."))
+	box.add_child(_centered_line("Nita: Place the sprinkler with Edit. The rest is next to your seeds."))
 	_closable(box)
 
 
