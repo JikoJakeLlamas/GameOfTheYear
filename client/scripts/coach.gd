@@ -62,7 +62,9 @@ func look() -> void:
 		return
 	var step: String = guide["id"]
 	if hud.planning:
-		if step == "coop":
+		if hud.is_modal_open():
+			return
+		if step == "coop" or not game.farm.settled:
 			_at(hud._plan_layer.find_child("PlanNext", true, false))
 		return
 	if hud.is_modal_open():
@@ -156,10 +158,12 @@ func _in_world(step: String, done: int) -> void:
 	if game.place != game.farm:
 		_on("Farm" if game.place == game.town else "Town")
 		return
-	if hud.is_building() and step != "build":
+	if hud.is_building() and step != "build" and not (hud.build_tool == "soil" and (step == "plow" or game.farm.soil.size() < 6)):
 		_on("Build_done")
 		return
 	match step:
+		"plow":
+			_plow()
 		"plant":
 			_plant()
 		"harvest":
@@ -237,10 +241,19 @@ func _seeds() -> Array:
 	return game.catalog["crops"].keys().filter(func(crop: String) -> bool: return game.hud.owned(game.catalog["crops"][crop]["seed"]) > 0)
 
 
+func _plow() -> void:
+	if game.hud.build_tool == "soil":
+		_on_tile(_grass())
+	else:
+		_on("PlowNow")
+
+
 func _plant() -> void:
 	var seeds := _seeds()
 	if seeds.is_empty():
 		_on("Shop")
+	elif game.farm.soil.size() < 6 and (game.hud.build_tool == "soil" or _free_tile() == Place.NONE):
+		_plow()
 	elif not game.hud.seed_crop in seeds:
 		_on("Seed_" + seeds[0])
 		_on("SeedsOpen")  # when they are folded away
@@ -253,7 +266,7 @@ func _harvest(more: int) -> void:
 	var now := game.now_ms()
 	if game.farm.nearest_ripe(game.avatar.position, now) != Place.NONE:
 		_on("Harvest")
-	elif game.farm.plantings.size() < more and not (_seeds().is_empty() and not game.farm.plantings.is_empty()):
+	elif game.farm.plantings.size() < more and (_free_tile() != Place.NONE or game.farm.soil.size() < 6) and not (_seeds().is_empty() and not game.farm.plantings.is_empty()):
 		_plant()
 	else:
 		var next := INF
@@ -322,6 +335,16 @@ func _free_tile(build := "") -> Vector2i:
 		if _is_clear(game.farm.center(tile)) and (build.is_empty() or game.farm.why_not_build(build, tile, here).is_empty()):
 			return tile
 	return game.farm.nearest_empty(game.avatar.position)
+
+
+## Grass to plow, a few steps in front of the farmer, so that the way to the door stays green.
+func _grass() -> Vector2i:
+	var middle := game.farm.tile_at(game.avatar.position) + Vector2i(0, 3)
+	var tiles: Array[Vector2i] = []
+	for tile in game.farm.layable(Farm.tiles_in(Rect2i(middle - Vector2i(6, 9), Vector2i(13, 14))), "soil"):
+		if game.farm.is_open(tile) and _is_clear(game.farm.center(tile)):
+			tiles.append(tile)
+	return game.farm._nearest(game.farm.center(middle), tiles)
 
 
 ## Whether a finger can tap the ground here: not behind a button, an animal, a person or a building.

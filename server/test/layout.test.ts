@@ -24,9 +24,25 @@ function setup(old = false) {
   return { clock, game, id, act, settle, place, layout };
 }
 
-test('a new farm has a house, a field and what it needs to trade, and no animals', () => {
+test('a new farm is empty: the player builds the house, and plows the first field', () => {
+  const { act, game, id, layout } = setup();
+  act('settle', { house: { x: 7, y: 5 } });
+  assert.deepEqual([layout().settled, layout().places.house, Object.keys(layout().places)], [true, { x: 7, y: 5 }, ['house', 'mailbox', 'market', 'orders']]);
+  assert.deepEqual(game.state(id).ground.kinds, {}, 'nothing is plowed');
+  assert.equal(game.state(id).quests.guide!.id, 'plow');
+  assert.throws(() => act('plant', { x: 8, y: 12, crop: 'tomato' }), code('not_field'));
+  act('lay_ground', { kind: 'dirt', tiles: [[1, 12], [2, 12]] });
+  act('lay_ground', { kind: 'soil', tiles: [[8, 12], [9, 12]] });
+  assert.equal(game.state(id).quests.guide!.amount, 2, 'only the plowed tiles count');
+  const { result, state } = act('lay_ground', { kind: 'soil', tiles: [[8, 12], [8, 13], [9, 13], [10, 13], [11, 13], [12, 13]] }) as any;
+  assert.deepEqual([result.laid, result.quests.map((q: any) => q.text), state.quests.guide.id], [5, ['Plow 6 tiles'], 'plant']);
+  act('plant', { x: 8, y: 12, crop: 'tomato' });
+  assert.equal(game.state(id).quests.guide!.amount, 1);
+});
+
+test('games from before also send a place for the field, and get it', () => {
   const { act, game, id, settle, layout } = setup();
-  assert.deepEqual(layout(), { settled: false, places: { field: at('field'), house: at('house'), mailbox: at('mailbox'), market: at('market'), orders: at('orders') } });
+  assert.deepEqual(layout(), { settled: false, places: { house: at('house'), mailbox: at('mailbox'), market: at('market'), orders: at('orders') } });
   assert.deepEqual([game.state(id).animals, game.state(id).ranch, game.state(id).greenhouse.step], [[], { barn: 0, fence: 1 }, 0]);
   settle({ x: 40, y: -4 }, { x: -8, y: 5 });
   assert.deepEqual([layout().settled, layout().places.house, 'field' in layout().places], [true, { x: 40, y: -4 }, false]);
@@ -114,7 +130,7 @@ test('moving never loses anything that grows or stands on the farm', () => {
   act('harvest', { x: 5, y: 9 });
   // More land can be plowed, and the gate moves south with the fence.
   act('expand_land', { land: 2 });
-  assert.deepEqual(lay('soil', [0, 20], [4, 22], [5, 27]), { laid: 2, quests: [], help: 0 });
+  assert.deepEqual(lay('soil', [0, 20], [4, 22], [5, 27]), { kind: 'soil', qty: 2, laid: 2, quests: [], help: 0 });
   act('plant', { x: 0, y: 20, crop: 'tomato' });
   assert.throws(() => act('plant', { x: 4, y: 22, crop: 'tomato' }), code('bad_tile'), 'the market still stands there');
   place('market', 3, 27);
@@ -127,20 +143,33 @@ test('moving never loses anything that grows or stands on the farm', () => {
 test('farm work gives levels, and a llama comes at level 5', () => {
   const { act, game, id, settle } = setup();
   settle(at('house'), at('field'));
-  assert.deepEqual(game.state(id).level, { level: 1, points: 0, from: 0, to: 20 });
+  assert.deepEqual(game.state(id).level, { level: 1, points: 0, from: 0, to: 40 });
   act('plant', { x: 5, y: 11, crop: 'tomato' });
-  assert.deepEqual(game.state(id).level, { level: 1, points: 1, from: 0, to: 20 });
+  assert.deepEqual(game.state(id).level, { level: 1, points: 1, from: 0, to: 40 });
   const reach = (points: number, x: number) => {
     game.db.prepare('UPDATE players SET points = ?').run(points - 1);
     return act('plant', { x, y: 12, crop: 'tomato' }) as { result: { level?: number; came?: string[] } };
   };
-  assert.deepEqual([reach(19, 5).result.level, reach(20, 6).result.level], [undefined, 2]);
-  assert.deepEqual([reach(120, 7).result.came, game.state(id).animals.length], [[], 0]);
-  const { level, came } = reach(200, 8).result;
+  assert.deepEqual([reach(39, 5).result.level, reach(40, 6).result.level], [undefined, 2]);
+  assert.deepEqual([reach(240, 7).result.came, game.state(id).animals.length], [[], 0]);
+  const { level, came } = reach(400, 8).result;
   assert.deepEqual([level, came, game.state(id).animals.map((a) => a.kind)], [5, ['llama'], ['llama']]);
-  assert.deepEqual(reach(300, 9).result.came, []);
+  assert.deepEqual(reach(600, 9).result.came, []);
   game.db.prepare('UPDATE players SET points = 9999999').run();
   assert.deepEqual([game.state(id).level.level, game.state(id).level.to], [catalog.levels.most, null]);
+});
+
+test('levels that take twice the points leave everyone at the level they had', () => {
+  const { game, id } = setup(true);
+  const { from } = game.state(id).level;
+  for (const [points, level] of [[0, 1], [19, 1], [20, 2], [200, 5], [299, 5], [300, 6]] as const) {
+    game.db.prepare('UPDATE players SET points = ?').run(points);
+    game.db.exec("DELETE FROM quest_progress WHERE quest = 'plow'; PRAGMA user_version = 15");
+    (game as unknown as { migrate(): void }).migrate();
+    assert.equal(game.state(id).level.level, level, `${points} points of before`);
+    assert.equal(game.state(id).quests.guide!.id, 'plant', 'and nobody has to learn to plow again');
+  }
+  assert.equal(from, game.levels.needs(5));
 });
 
 test('farms from before keep everything where it was, and their llama', () => {

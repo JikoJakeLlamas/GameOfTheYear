@@ -17,7 +17,7 @@ test('everyone gets the same weather, and the forecast comes true', () => {
   }
 });
 
-test('every week from Monday to Sunday has three rainy days, a storm and a windy day', () => {
+test('every week from Monday to Sunday has three rainy days and a storm', () => {
   const day = 86_400_000;
   const monday = Date.UTC(2026, 11, 28) - 8 * 3_600_000; // midnight in the Philippines
   const weather = new Weather(() => monday);
@@ -25,21 +25,47 @@ test('every week from Monday to Sunday has three rainy days, a storm and a windy
   const wet = { slots: 0, all: 0 };
   for (let week = 0; week < 60; week++) {
     const days = Array.from({ length: 7 }, (_, i) => weather.dayAt(monday + (week * 7 + i) * day));
-    assert.deepEqual([...days].sort(), ['fair', 'fair', 'rain', 'rain', 'rain', 'storm', 'windy']);
+    assert.deepEqual([...days].sort(), ['fair', 'fair', 'fair', 'rain', 'rain', 'rain', 'storm']);
     orders.add(days.join());
     for (const [i, kind] of days.entries()) {
       assert.equal(weather.dayAt(monday + (week * 7 + i + 1) * day - 1), kind, 'the same from midnight to midnight');
       const first = (monday + (week * 7 + i) * day) / SLOT;
-      const slots = Array.from({ length: day / SLOT }, (_, n) => weather.kindAt(first + n));
+      const slots = Array.from({ length: day / SLOT }, (_, n) => weather.kindAt(first + n)).filter((s) => s !== 'windy');
       const own = slots.filter((s) => s === kind).length;
       if (kind === 'fair') assert.ok(slots.every((s) => s in catalog.weather.fair));
       else assert.ok(own > slots.length * 0.3 && own < slots.length * 0.9 && slots.every((s) => s === kind || s in catalog.weather.fair), `${kind}: ${own}`);
       wet.slots += slots.filter((s) => s === 'rain' || s === 'storm').length;
-      wet.all += slots.length;
+      wet.all += day / SLOT;
     }
   }
   assert.ok(orders.size > 30, 'the days come in another order');
   assert.ok(Math.abs(wet.slots / wet.all - (4 / 7) * catalog.weather.share) < 0.03, 'about as much rain for crops as ever');
+});
+
+test('it is windy once or twice in every seven days of the game, at random', () => {
+  const week = 7 * catalog.weather.dayMinutes * 60_000;
+  const [weather, other] = [new Weather(() => 0), new Weather(() => 0)];
+  const begin = Math.floor(1_800_000_000_000 / week);
+  const counts = new Map<number, number>();
+  const when = new Set<number>();
+  let last = -2;
+  for (let w = begin; w < begin + 400; w++) {
+    let windy = 0;
+    for (let slot = Math.ceil((w * week) / SLOT); slot * SLOT < (w + 1) * week; slot++) {
+      if (weather.kindAt(slot) !== 'windy') continue;
+      windy++;
+      when.add(slot - Math.ceil((w * week) / SLOT));
+      assert.ok(slot > last + 1, 'never one right after the other');
+      last = slot;
+    }
+    counts.set(windy, (counts.get(windy) ?? 0) + 1);
+  }
+  assert.deepEqual([...counts.keys()].sort(), [1, 2]);
+  assert.ok(counts.get(1)! > 120 && counts.get(2)! > 120, 'about as often once as twice');
+  assert.ok(when.size > 12, 'at any time of the week');
+  // Whoever asks in another order gets the same answer.
+  const slots = Array.from({ length: 200 }, (_, i) => Math.floor(1_800_000_000_000 / SLOT) + i);
+  assert.deepEqual([...slots].reverse().map((s) => other.kindAt(s)).reverse(), slots.map((s) => weather.kindAt(s)));
 });
 
 test('rain makes crops ripe sooner, but only while it falls', () => {

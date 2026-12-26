@@ -6,6 +6,7 @@ export function oldFarms(game: Game, homes = true) {
   game.layout.begin = (id) => {
     game.db.prepare('UPDATE players SET settled = 1, points = ? WHERE id = ?').run(game.levels.needs(catalog.animals.llama!.level!), id);
     game.layout.asBefore(id);
+    game.quests.skip(id, 'plow');
     const add = game.db.prepare('INSERT INTO buildings (player_id, kind, x, y) VALUES (?, ?, ?, ?)');
     for (const [kind, { old }] of Object.entries(catalog.buildings)) if (homes && old && (kind === 'barn' || kind in catalog.animals)) add.run(id, kind, old.x, old.y);
     const tiles = Array.from({ length: 400 }, (_, i) => ({ x: i % 20, y: Math.floor(i / 20) }));

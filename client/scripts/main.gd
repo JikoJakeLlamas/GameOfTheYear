@@ -699,8 +699,7 @@ func _create_player(profile: Dictionary) -> void:
 	_busy = false
 	if reply["ok"]:
 		_enter(reply["data"])
-		if _plan.is_empty():
-			hud.open_welcome()
+		hud.open_welcome()
 	else:
 		_explain(reply["error"])
 
@@ -741,7 +740,7 @@ func _enter(new_state: Dictionary) -> void:
 	_ping()
 
 
-## Lets the player choose a place for something, seen from high above. On a new farm that is the house, and then the field.
+## Lets the player choose a place for something, seen from high above. On a new farm that is the house.
 func _start_plan(kind := "house") -> void:
 	if place != farm or _travelling or not _plan.is_empty():
 		return
@@ -753,7 +752,7 @@ func _start_plan(kind := "house") -> void:
 	var at := farm.spot_of(kind)
 	if kind in farm.waiting:
 		at = farm.free_spot(kind, farm.tile_at(avatar.position) - farm.size_of(kind) / 2)
-	_plan = {"kind": kind, "at": at, "first": not farm.settled, "house": farm.house.position}
+	_plan = {"kind": kind, "at": at, "first": not farm.settled}
 	_zoom_before_plan = camera.zoom
 	_plan_middle = Node3D.new()
 	add_child(_plan_middle)
@@ -788,10 +787,7 @@ func _turn_plan() -> void:
 
 ## Why it cannot stay where it is now, or empty.
 func _plan_problem() -> String:
-	var elsewhere := {}
-	if _plan["first"]:
-		elsewhere = {"field": null} if _plan["kind"] == "house" else {"house": _plan["house"]}
-	return farm.why_not_place(_plan["kind"], _plan["at"], elsewhere)
+	return farm.why_not_place(_plan["kind"], _plan["at"])
 
 
 func _plan_center() -> Vector3:
@@ -821,12 +817,12 @@ func _follow_plan(delta: float) -> void:
 	_plan_middle.position += wish * minf(1.0, delta * 3.0)
 
 
-## what is a kind of building to find a place for, "builder" for the way to the Construction Company, or next, back or cancel while planning.
+## what is a kind of building to find a place for, "builder" for the way to the Construction Company, or next, turn or cancel while planning.
 func _on_plan(what: String) -> void:
 	if what == "builder":
 		_visit_builder()
 		return
-	if not what in ["next", "back", "cancel", "turn"]:
+	if not what in ["next", "cancel", "turn"]:
 		if place != farm:
 			await _travel({}, "farm")
 		_start_plan(what)
@@ -841,12 +837,6 @@ func _on_plan(what: String) -> void:
 		_end_plan()
 		farm.hide_plan(kind)
 		return
-	if what == "back":
-		_plan.merge({"kind": "house", "at": _plan["house"]}, true)
-		farm._scenery.move("house", farm.house, farm.turn_of("house"))
-		farm.crops.show_ground([] as Array[Vector2i])
-		_show_plan()
-		return
 	var problem := _plan_problem()
 	if not problem.is_empty():
 		Sounds.play("oops", -6.0)
@@ -855,16 +845,11 @@ func _on_plan(what: String) -> void:
 	var at := {"x": _plan["at"].x, "y": _plan["at"].y, "turn": farm.turn_of(_plan["kind"])}
 	if not _plan["first"]:
 		await perform("place_building", at.merged({"kind": _plan["kind"]}))
-	elif _plan["kind"] == "house":
-		var house: Vector2i = _plan["at"]
-		var usual := farm.field.position
-		# In front of the house, where it is easy to find.
-		_plan.merge({"kind": "field", "house": house, "at": farm.free_spot("field", farm.inside("field", house + Vector2i(-3, 6)) if house.y < 10 else usual, {"house": house})}, true)
-		_show_plan()
-	elif await perform("settle", {"house": {"x": _plan["house"].x, "y": _plan["house"].y, "turn": farm.turn_of("house")}, "field": at}):
+	elif await perform("settle", {"house": at}):
 		while hud._cover.visible:
 			await get_tree().process_frame
-		hud.open_welcome()
+		Sounds.play("fanfare", -8.0, 0.0)
+		hud.toast("Your house is ready! Next: press Plow and make your first field.", 5.0)
 
 
 func _end_plan() -> void:
@@ -1114,7 +1099,7 @@ func _go_outside() -> void:
 	place = _room_of
 	_leave_room()
 	_used_door = door
-	_arrive(place.center(door), atan2(out.x, out.y), "farm" if place == farm else "visit")
+	_arrive((place as Farm).way_out(place.center(door)), atan2(out.x, out.y), "farm" if place == farm else "visit")
 
 
 ## Shows how the plants in the greenhouse grow, while the player is there.
@@ -1362,6 +1347,7 @@ func _look_up() -> void:
 	daylight.hour = Daylight.hour_at(now_ms(), catalog)
 	daylight.weather = Daylight.weather_at(now_ms(), state["weather"])
 	daylight.inside = place == room
+	daylight.shelter = 0.5 if place == forest else 1.0
 	if place == room:
 		# Lamps are on, and the weather is only heard.
 		sounds.outside = true
@@ -1427,14 +1413,14 @@ func _apply(new_state: Dictionary) -> void:
 	state = new_state
 	_clock_offset_ms = state["serverTime"] - Time.get_unix_time_from_system() * 1000.0
 	farm.plantings = state["plantings"]
-	farm.set_land(int(state["land"]), state["layout"])
+	var same_farm := not farm.set_land(int(state["land"]), state["layout"])
 	farm.set_ground(state["ground"]["kinds"], state["ground"].get("felled", []))
 	farm.set_decor(state["decor"])
 	farm.set_trees(state["trees"])
 	farm.paint_house(state["house"])
 	farm.show_ranch(state["ranch"].merged({"greenhouse": state["greenhouse"]["step"]}))
-	if place == farm and avatar.is_inside_tree() and not farm.can_stand(avatar.position):
-		avatar.position = farm.nearest_open(avatar.position)  # something was built right there
+	if place == farm and avatar.is_inside_tree() and not (farm.can_stand(avatar.position) and (same_farm or farm.leads_out(avatar.position))):
+		avatar.position = farm.way_out(avatar.position)  # something was built right there, or all around
 	_tend_pots()
 	farm.mail = int(state["gifts"]) > 0
 	farm.trophies = state["trophies"]
@@ -1493,7 +1479,7 @@ func perform(action: String, params: Dictionary) -> bool:
 		await hud.cover("Moving the fence...")
 	var dragged := action == "place_building" and _plan.is_empty()  # stays where it was let go, without a break
 	if action == "settle" or action == "place_building" and not dragged:
-		await hud.cover("Building your farm..." if action == "settle" else "Building...")
+		await hud.cover("Building your house..." if action == "settle" else "Building...")
 		if not _plan.is_empty():
 			var planned: String = _plan["kind"]
 			_end_plan()
@@ -1508,7 +1494,7 @@ func perform(action: String, params: Dictionary) -> bool:
 		camera.snap()
 		hud.uncover()
 	elif action == "settle":
-		avatar.position = farm.center(farm.doorstep())
+		avatar.position = farm.way_out(farm.center(farm.doorstep()))
 		avatar.rotation.y = atan2(farm.out("house").x, farm.out("house").y)
 		_used_door = farm.doorstep()
 		herd.move_to(farm)
@@ -1516,9 +1502,9 @@ func perform(action: String, params: Dictionary) -> bool:
 		hud.uncover()
 	elif dragged:
 		if place == farm:
-			if not farm.is_open(farm.tile_at(avatar.position)):
-				avatar.walk(PackedVector3Array())
-				avatar.position = farm.nearest_open(avatar.position)
+			avatar.walk(PackedVector3Array())  # the way there may lead through the building now
+			place.unmark()
+			_goal = Callable()
 			_used_door = Place.NONE
 			_used_door = _door_here()  # a door that came to the player waits until they step away
 			herd.move_to(farm)
@@ -1526,7 +1512,7 @@ func perform(action: String, params: Dictionary) -> bool:
 		if place == farm:  # beside it, to see how it looks
 			var kind: String = params["kind"]
 			_used_door = farm.front(kind)
-			avatar.position = farm.nearest_open(farm.center(_used_door)) if _used_door != Place.NONE else avatar.position
+			avatar.position = farm.way_out(farm.center(_used_door) if _used_door != Place.NONE else avatar.position)
 			herd.move_to(farm)
 			camera.snap()
 		hud.uncover()
@@ -2211,7 +2197,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_LEFT:
 				if event.pressed:
 					_press_at = event.position
-					_pinched = _touches.size() > 1
+					# Godot makes this click of the first finger, before it tells about the touch itself. So any finger
+					# still known here was let go where nobody looked, such as over a panel or while planning.
+					_touches.clear()
+					_pinched = false
 					_let_go()
 					if not _pinched:
 						_finger = event.position
@@ -2242,7 +2231,11 @@ func tap(screen: Vector2) -> void:
 	if hud.is_building():
 		var spot: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
 		if hud.build_tool in ["move", "cut", "remove"]:
-			_edit_thing(farm.thing_under(from, direction))
+			var thing := farm.thing_under(from, direction)
+			if thing.get("what", "ground") == "ground" and spot != null and farm.is_open(farm.tile_at(spot)):
+				_go(farm.tile_at(spot), Callable())  # nothing to edit there, so the farmer walks as usual
+			else:
+				_edit_thing(thing)
 		elif spot != null:
 			_build_on(farm.tile_at(spot))
 		return

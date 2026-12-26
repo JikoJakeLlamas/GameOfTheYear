@@ -73,7 +73,7 @@ const withFront = (kind: string, spot: Spot): Rect => {
   }
 };
 
-/** Where everything stands. A new farm has a house and a field, which the player places first. Everything else is bought at the Construction Company, and all of it can be moved. */
+/** Where everything stands. A new farm is empty but for the few things at its gate. The player finds a place for the house first, and then plows a field. Everything else is bought at the Construction Company, and all of it can be moved. */
 export class Layout {
   private game: Game;
 
@@ -89,7 +89,7 @@ export class Layout {
   /** What a new farm begins with. */
   begin(playerId: number) {
     const add = this.game.db.prepare('INSERT INTO buildings (player_id, kind, x, y) VALUES (?, ?, ?, ?)');
-    for (const [kind, { start }] of Object.entries(catalog.buildings)) if (start) add.run(playerId, kind, start.x, start.y);
+    for (const [kind, { start }] of Object.entries(catalog.buildings)) if (start && kind !== 'field') add.run(playerId, kind, start.x, start.y);
   }
 
   /** For farms from before players could choose: what they had stays where it was, and so do the homes of their animals. */
@@ -281,7 +281,7 @@ export class Layout {
       laid++;
     }
     if (!laid) throw new GameError(409, problem);
-    return { laid, ...(laid < wanted.length && ['soil_full', 'paths_full'].includes(problem) ? { problem } : {}) };
+    return { kind, qty: laid, laid, ...(laid < wanted.length && ['soil_full', 'paths_full'].includes(problem) ? { problem } : {}) };
   }
 
   /** Only the game knows where the trees of the meadow stand. So each tile counts once, and there are only as many as such a land can have. */
@@ -403,19 +403,22 @@ export class Layout {
     this.game.db.prepare('DELETE FROM ground WHERE player_id = ? AND x >= ? AND x < ? AND y >= ? AND y < ?').run(playerId, x, x + w, y, y + h);
   }
 
-  /** The first thing a player does: a place for the house, and one for the first field. That can get any shape afterwards. */
+  /** The first thing a player does: a place for the house. The field is theirs to plow. Games from before also send a place for one, and get it. */
   private settle(playerId: number, p: Params) {
     const { settled, places } = this.view(playerId);
     if (settled) throw new GameError(409, 'bad_request');
     const house = this.spot(p.house);
-    const { x, y } = this.spot(p.field);
-    const field = { x, y };
-    this.check(playerId, 'house', house, { ...places, field });
-    this.check(playerId, 'field', field, { ...places, house });
+    if (p.field === undefined) this.check(playerId, 'house', house, places);
+    else {
+      const { x, y } = this.spot(p.field);
+      const field = { x, y };
+      this.check(playerId, 'house', house, { ...places, field });
+      this.check(playerId, 'field', field, { ...places, house });
+      const { w, h } = rect('field', field);
+      this.plow(playerId, Array.from({ length: w * h }, (_, i) => ({ x: x + (i % w), y: y + Math.floor(i / w) })));
+      this.game.quests.skip(playerId, 'plow');
+    }
     this.put(playerId, 'house', house);
-    const { w, h } = rect('field', field);
-    this.plow(playerId, Array.from({ length: w * h }, (_, i) => ({ x: x + (i % w), y: y + Math.floor(i / w) })));
-    this.game.db.prepare("DELETE FROM buildings WHERE player_id = ? AND kind = 'field'").run(playerId);
     this.game.db.prepare('UPDATE players SET settled = 1 WHERE id = ?').run(playerId);
     return {};
   }

@@ -150,18 +150,14 @@ const hairdoLike: Record<'man' | 'woman', Record<string, string>> = {
 
 const lookPrice = (part: string, choice: string) => catalog.wardrobePrices[part]?.[choice] ?? 0;
 
-/** What the Clothing Shop sells cheaper on this day, as "part:choice" -> price. Everyone with the same body gets the same. */
-export function dealsOf(day: number, body = 'man'): Record<string, number> {
+/** What the Clothing Shop sells cheaper on this day, as "part:choice" -> price. An adventurer has clothes of their own, so for them it is a hat and an extra. */
+export function dealsOf(day: number, outfit = 'adventurer'): Record<string, number> {
   const pick = (parts: string[]) =>
     parts
-      .flatMap((part) =>
-        Object.keys(catalog.wardrobePrices[part]!)
-          .filter((choice) => part !== 'style' || catalog.hairstyles[body]!.includes(choice))
-          .map((choice) => `${part}:${choice}`),
-      )
+      .flatMap((part) => Object.keys(catalog.wardrobePrices[part]!).map((choice) => `${part}:${choice}`))
       .sort((a, b) => (hash(`${day}:${a}`) < hash(`${day}:${b}`) ? -1 : 1))[0]!;
   return Object.fromEntries(
-    [['outfit'], ['print'], ['shoes'], ['hat', 'extra', 'style']].map((parts) => {
+    (outfit === 'adventurer' ? [['hat'], ['extra']] : [['outfit'], ['print'], ['shoes'], ['hat', 'extra']]).map((parts) => {
       const deal = pick(parts);
       const [part, choice] = deal.split(':') as [string, string];
       return [deal, Math.round(lookPrice(part, choice) * (1 - catalog.dealDiscount))];
@@ -376,7 +372,7 @@ export class Game {
   readonly weather: Weather;
   /** Tests replace this. */
   random: () => number = Math.random;
-  private quests: Quests;
+  quests: Quests;
   readonly ranks: Ranks;
   private room: Room;
   readonly homes: Homes;
@@ -484,7 +480,7 @@ export class Game {
     if (Number(user_version) < 12)
       // Farms from before keep their look, and whoever has animals keeps their pens and the barn.
       this.db.exec(`ALTER TABLE players ADD COLUMN points INTEGER NOT NULL DEFAULT 0; -- for levels
-        UPDATE players SET points = ${this.levels.needs(catalog.animals.llama!.level!)}; -- they have a llama already
+        UPDATE players SET points = ${this.levels.needs(catalog.animals.llama!.level!) / 2}; -- they have a llama already. Version 16 doubles it
         ALTER TABLE players ADD COLUMN settled INTEGER NOT NULL DEFAULT 1; -- 0 until the player chose both places
         INSERT OR IGNORE INTO quest_progress (player_id, day, quest, amount, done)
           SELECT player_id, 0, 'coop', 1, 1 FROM quest_progress WHERE quest = 'chicken' AND done = 1 UNION SELECT player_id, 0, 'coop', 1, 1 FROM animals WHERE kind = 'chicken';
@@ -514,6 +510,12 @@ export class Game {
       }
       this.db.exec('PRAGMA user_version = 15;');
     }
+    if (Number(user_version) < 16)
+      // Levels need twice the points from now on, and everyone keeps the level they have. Farms from before have a field already.
+      this.db.exec(`UPDATE players SET points = points * 2;
+        INSERT OR IGNORE INTO quest_progress (player_id, day, quest, amount, done) SELECT id, 0, 'plow', 6, 1 FROM players WHERE settled = 1;
+        DELETE FROM buildings WHERE kind = 'field';
+        PRAGMA user_version = 16;`);
   }
 
   /** The client makes the secret token, so repeating a lost registration returns the same player. */
@@ -633,7 +635,7 @@ export class Game {
       animals,
       account,
       quests: this.quests.state(playerId),
-      deals: dealsOf(this.quests.today(), this.look(playerId).body),
+      deals: dealsOf(this.quests.today(), this.look(playerId).outfit),
       decor: this.db.prepare('SELECT x, y, kind FROM decor WHERE player_id = ? ORDER BY y, x').all(playerId).map((r) => ({ ...r })),
       trees: this.db
         .prepare('SELECT x, y, kind, planted_at AS plantedAt, grown_at AS grownAt, ready_at AS readyAt FROM trees WHERE player_id = ? ORDER BY y, x')
@@ -966,7 +968,7 @@ export class Game {
       const avatar = validAvatar(p.avatar, worn);
       const owned = JSON.parse(String(this.db.prepare('SELECT wardrobe FROM players WHERE id = ?').get(id)!.wardrobe)) as string[];
       const wanted = Object.entries(avatar).filter(([part, choice]) => lookPrice(part, choice) && !owned.includes(`${part}:${choice}`));
-      const deals = p.shop === true ? dealsOf(this.quests.today(), worn.body) : {};
+      const deals = p.shop === true ? dealsOf(this.quests.today(), worn.outfit) : {};
       const cost = wanted.reduce((sum, [part, choice]) => sum + (deals[`${part}:${choice}`] ?? lookPrice(part, choice)), 0);
       if (p.price !== undefined && p.price !== cost) throw new GameError(409, 'price_changed'); // the player saw yesterday's deals
       if (cost) this.pay(id, cost);

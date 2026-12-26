@@ -643,11 +643,12 @@ test('men and women have their own hairstyles, free and premium', () => {
   game.db.prepare('UPDATE players SET avatar = ? WHERE id = ?').run(JSON.stringify({ ...before, style: 'bob' }), id);
   assert.equal(act('dress', { avatar: { ...before, style: 'bob', outfit: 'jeans' } }).state.avatar.style, 'bob');
   assert.throws(() => act('dress', { avatar: { ...before, style: 'pixie' } }), code('bad_avatar'));
+});
+
+test('the Clothing Shop only has things to wear', () => {
   for (let day = 0; day < 60; day++) {
-    for (const body of ['man', 'woman']) {
-      const style = Object.keys(dealsOf(day, body)).find((deal) => deal.startsWith('style:'));
-      if (style) assert.ok(catalog.hairstyles[body]!.includes(style.slice(6)));
-    }
+    assert.deepEqual(Object.keys(dealsOf(day)).map((deal) => deal.split(':')[0]), ['hat', 'extra']);
+    for (const deal of Object.keys(dealsOf(day, 'overalls'))) assert.ok(['outfit', 'print', 'shoes', 'hat', 'extra'].includes(deal.split(':')[0]!), deal);
   }
 });
 

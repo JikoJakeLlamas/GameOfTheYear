@@ -176,10 +176,6 @@ func create_farmer() -> void:
 	check(coins() == 20, "starts with 20 coins")
 	if scenario in ["start", "land", "custom"]:
 		return
-	if scenario in ["guide", "lessons"]:  # leaves everything where it is
-		for i in 2:
-			await until(func() -> bool: return find("PlanNext") != null)
-			await press(find("PlanNext"))
 	await until(func() -> bool: return find("KnowHow") != null)
 	if not scenario in ["guide", "lessons"]:
 		await press(find("KnowHow"))
@@ -253,10 +249,13 @@ func run_farming() -> void:
 
 ## A new farm from the first moment: a house and a field where the player wants them, buildings from town, and a llama much later.
 func run_start() -> void:
-	await until(func() -> bool: return find("PlanNext") != null)
+	await until(func() -> bool: return find("KnowHow") != null)
 	await wait(0.5)
-	check(game.hud.planning and not game.avatar.visible and find("PlanCancel") == null and find("PlanBack") == null, "a new player first finds a place for the house")
-	check(find("KnowHow") == null, "the welcome waits")
+	check(panel_fits() and game.hud.planning, "a new player is told what comes first")
+	await shot("299-welcome")
+	await press(find("KnowHow"))
+	check(game.hud.planning and not game.avatar.visible and find("PlanCancel") == null and find("PlanBack") == null, "then they find a place for the house")
+	check(game.farm.soil.is_empty(), "nothing is plowed yet")
 	check(game.farm.places.keys().all(func(kind: String) -> bool: return kind in ["house", "market", "mailbox", "orders"]), "no barn, no coop, nothing else on the land")
 	await shot("300-place-house")
 	await drag_plan(Vector3(10, 0, 20))
@@ -270,27 +269,27 @@ func run_start() -> void:
 	await wait(0.8)
 	await shot("302-house-east")
 	await press(find("PlanNext"))
-	await until(func() -> bool: return find("PlanBack") != null)
-	check(game._plan_problem().is_empty(), "the field starts where it fits")
-	await press(find("PlanBack"))
-	check(game._plan["at"] == house, "back to the house, which is where it was")
-	await press(find("PlanNext"))
-	await wait(0.8)
-	await shot("303-place-field")
-	var field: Vector2i = game._plan["at"]
-	await press(find("PlanNext"))
-	await until(func() -> bool: return find("KnowHow") != null)
-	await shot("304-welcome")
-	await press(find("KnowHow"))
-	check(game.farm.settled and game.farm.house.position == house and game.farm.soil.size() == 96 and Farm.tiles_in(Rect2i(field, Vector2i(12, 8))).all(func(tile: Vector2i) -> bool: return game.farm.soil.has(tile)), "the farm is as the player wanted it")
+	await until(func() -> bool: return not game.hud.planning and not game.hud._cover.visible)
+	check(game.farm.settled and game.farm.house.position == house and game.farm.soil.is_empty(), "the house stands, and the land is empty")
+	check(game.state["quests"]["guide"]["id"] == "plow" and game.hud._tracker_text.text == "Plow 6 tiles  0/6", "plowing comes next")
 	check(not game.hud.planning and game.avatar.visible and game.farm.tile_at(game.avatar.position) == game.farm.doorstep(), "the farmer stands at the door")
 	check(game.state["animals"].is_empty() and int(game.state["level"]["level"]) == 1, "no llama yet, at level 1")
 	await wait(0.6)
 	await shot("305-new-farm")
+	var field := Vector2i(clampi(house.x - 3, game.farm.ground.position.x + 1, game.farm.ground.end.x - 9), house.y + 6)
+	await stand_at(field + Vector2i(3, -1))
+	await press(find("PlowNow"))
+	await wait(0.2)
+	await sweep(field, field + Vector2i(7, 3), "304-plowing")
+	await until(func() -> bool: return game.farm.soil.size() == 32)
+	await until(func() -> bool: return game.state["quests"]["guide"]["id"] == "plant")
+	check(coins() == 25, "the player plows the first field")
+	await press(find("Build_done"))
+	await wait(0.3)
 
 	# Only the brown field takes seeds.
 	await press(find("Seed_tomato"))
-	await tap_tile(field + Vector2i(-2, 1))
+	await tap_tile(field + Vector2i(3, -1) if game.farm.is_open(field + Vector2i(3, -1)) else field + Vector2i(-2, 1))
 	await until(func() -> bool: return game.hud._toast.text.contains("plowed earth"))
 	check(game.state["plantings"].is_empty(), "nothing grows beside the field")
 	await tap_tile(field + Vector2i(3, 1))
@@ -400,7 +399,7 @@ func run_start() -> void:
 	game.camera.zoom = 1.0
 
 	# The llama comes at level 5. It can be told to stay, and to come along again.
-	await call_test("points?to=199")
+	await call_test("points?to=399")
 	check(await game.perform("plant", {"x": field.x, "y": field.y, "crop": "tomato"}), "one more seed")
 	await until(func() -> bool: return find("SayHello") != null)
 	check(int(game.state["level"]["level"]) == 5 and game.state["animals"].any(func(a: Dictionary) -> bool: return a["kind"] == "llama"), "a llama moves in at level 5")
@@ -652,13 +651,12 @@ func _voices_heard() -> int:
 ## The farm that every new look is judged on: always the same place, the same light and the camera of the game.
 ## The land at each of its sizes: 30 by 30, and 30 more both ways with every step.
 func run_sizes() -> void:
-	await until(func() -> bool: return find("PlanNext") != null)
-	await wait(0.6)
-	await press(find("PlanNext"))
-	await until(func() -> bool: return find("PlanBack") != null)
-	await press(find("PlanNext"))
 	await until(func() -> bool: return find("KnowHow") != null)
 	await press(find("KnowHow"))
+	await wait(0.6)
+	await press(find("PlanNext"))
+	await until(func() -> bool: return not game.hud.planning and not game.hud._cover.visible)
+	check(await game.perform("lay_ground", {"kind": "soil", "tiles": Farm.tiles_in(Rect2i(4, 10, 10, 8)).map(func(tile: Vector2i) -> Array: return [tile.x, tile.y])}), "a field")
 	await call_test("graduate")
 	await call_test("coins?to=900000")
 	await call_test("give?item=wood&qty=60")
@@ -710,7 +708,8 @@ func run_sizes() -> void:
 
 ## The stick, many tiles at once, plowing and paving, and buildings that turn.
 func run_custom() -> void:
-	await until(func() -> bool: return find("PlanNext") != null)
+	await until(func() -> bool: return find("KnowHow") != null)
+	await press(find("KnowHow"))
 	await wait(0.5)
 	# The house looks to the east.
 	var front := game.farm.front("house")
@@ -718,11 +717,8 @@ func run_custom() -> void:
 	check(game.farm.turn_of("house") == 1 and game.farm.size_of("house") == Vector2i(4, 5), "one press turns the house on its side")
 	await shot("400-turned-house")
 	await press(find("PlanNext"))
-	await until(func() -> bool: return find("PlanBack") != null)
-	check(find("PlanTurn") == null, "the field needs no turning")
-	await press(find("PlanNext"))
-	await until(func() -> bool: return find("KnowHow") != null)
-	await press(find("KnowHow"))
+	await until(func() -> bool: return not game.hud.planning and not game.hud._cover.visible)
+	check(await game.perform("lay_ground", {"kind": "soil", "tiles": Farm.tiles_in(Rect2i(4, 10, 12, 8)).map(func(tile: Vector2i) -> Array: return [tile.x, tile.y])}), "a field")
 	var home := game.farm.house
 	check(game.farm.doorstep() != front and game.farm.doorstep().x == home.end.x and game.farm.tile_at(game.avatar.position) == game.farm.doorstep(), "the door is in the east, and the farmer stands there")
 	check(game.farm.paths.is_empty(), "no path was made for the player")
@@ -875,6 +871,49 @@ func stand_at(tile: Vector2i) -> void:
 	game.avatar.position = game.farm.nearest_open(game.farm.center(tile))
 	game.camera.snap()
 	await wait(0.4)
+
+
+## A tap, a finger that leads and a key: the farmer goes along with all of them.
+func check_walks(when: String) -> void:
+	for how: String in ["tap", "finger", "key"]:
+		await until(func() -> bool: return not (game.hud._cover and game.hud._cover.visible) and not game._busy)
+		var here := game.farm.tile_at(game.avatar.position)
+		var before := game.avatar.position
+		var goal := Vector2i.ZERO
+		for step: Vector2i in [Vector2i(2, 0), Vector2i(-2, 0), Vector2i(0, 2), Vector2i(0, -2), Vector2i(3, 0), Vector2i(-3, 0)]:
+			var middle := here + step / 2
+			if goal == Vector2i.ZERO and game.farm.is_open(here + step) and game.farm.is_open(middle) and not game.farm.exit.has_point(here + step) \
+					and game.hud.coach._is_clear(game.farm.center(here + step)) and game.farm.thing_under(game.camera.project_ray_origin(to_screen(game.farm.center(here + step))), game.camera.project_ray_normal(to_screen(game.farm.center(here + step)))).get("what", "ground") == "ground":
+				goal = step
+		check(goal != Vector2i.ZERO, "there is room to walk %s" % when)
+		var at := to_screen(game.farm.center(here + goal))
+		if how == "tap":
+			await finger(42, at, true)
+			await finger(42, at, false)
+			await wait(1.0)
+		elif how == "finger":
+			await drag_and_hold(43, at, Vector2(goal).normalized() * 70.0, 0.5)
+		else:
+			var key: Key = KEY_D if goal.x > 0 else KEY_A if goal.x < 0 else KEY_S if goal.y > 0 else KEY_W
+			hold_key(key, true)
+			await wait(0.5)
+			hold_key(key, false)
+		check(game.avatar.position.distance_to(before) > 0.4, "the farmer walks with a %s %s" % [how, when])
+
+
+func drag_and_hold(index: int, from: Vector2, by: Vector2, seconds: float) -> void:
+	await finger(index, from, true)
+	await wait(0.4)
+	await slide(from, from + by, 6)
+	await wait(seconds)
+	await finger(index, from + by, false)
+
+
+## A finger on a phone: Godot makes a click of it first, and then tells about the touch itself.
+func finger(index: int, at: Vector2, down: bool) -> void:
+	await mouse(at, down)
+	touch(index, at, down)
+	await get_tree().process_frame
 
 
 ## A quick drag from one tile to another.
@@ -1345,6 +1384,9 @@ func run_town() -> void:
 	await click(game.camera.unproject_position(Vector3(shop.x - 2.5, 1.0, shop.y)))
 	await until(func() -> bool: return find("Deal_outfit") != null)
 	check(panel_fits(), "the Clothing Shop fits the screen")
+	for part: String in ["Face", "Hair", "Make-up", "Build", "Skin"]:
+		check(find("Look_" + part) == null, "the shop does not change the %s" % part.to_lower())
+	check(find("Look_Clothes") != null and find("Look_Hats") != null and find("Surprise") == null, "it only sells what one can wear")
 	await press(find("Deal_outfit"))
 	await press(find("Deal_shoes"))
 	await shot("29-deals")
@@ -1356,6 +1398,17 @@ func run_town() -> void:
 	await press(find("SaveLook"))
 	await until(func() -> bool: return coins() == 400 - price)
 	check(game.state["wardrobe"].size() == 2, "both deals are in the wardrobe")
+	await game.perform("dress", {"avatar": game.state["avatar"].merged({"outfit": "adventurer"}, true)})
+	game.hud.open_look(true)
+	await wait(0.4)
+	check(find("Deal_hat") != null and find("Deal_extra") != null and find("Look_Build") == null, "an adventurer finds a hat and an extra")
+	await shot("29-shop-adventurer")
+	await press(find("Look_Hats"))
+	await choose("hat", "cap")
+	await shot("29-shop-hats")
+	check(panel_fits(), "the hats fit the screen")
+	await press(find("Close"))
+	await wait(0.2)
 	game.avatar.position = game.town.center(Vector2i(15, 8))
 	game.camera.snap()
 	await wait(0.4)
@@ -2288,7 +2341,7 @@ func run_guide() -> void:
 			since = 0
 			print("step ", step, " after ", taps, " taps")
 			if step == "name":  # a few crops before the llama comes
-				await call_test("points?to=194")
+				await call_test("points?to=394")
 				await game._connect_again()
 			if coach.target != Vector2.INF:
 				await wait(0.1)
@@ -2866,14 +2919,37 @@ func run_edit() -> void:
 	await sweep(held, held + step, "313-drag-building")
 	await until(func() -> bool: return farm.places["market"].position == home.position + step)
 	check(not farm._plan.visible, "a building is dragged too")
-	await tap_tile(held + step)
+	await check_walks("after a building was dragged")
+	await stand_at(home.position + Vector2i(1, home.size.y + 2))
+	# Phones may give every finger a new number.
+	var on_it := to_screen(farm.center(held + step))
+	await finger(41, on_it, true)
+	await finger(41, on_it, false)
 	await until(func() -> bool: return game.hud.planning)
 	check(find("PlanTurn") != null, "a tap on it lets it turn")
-	await press(find("PlanBack") if find("PlanBack") else find("PlanNext"))
+	await press(find("PlanNext"))
 	await until(func() -> bool: return not game.hud.planning)
 
 	await until(func() -> bool: return game.hud.build_tool == "move" and not game.hud._cover.visible)
 	check(true, "after that everything can be moved again")
+	await check_walks("after a building was put somewhere")
+	await press(find("Build_done"))
+	await check_walks("after the farm was edited")
+	# Shut in on all sides, there is still a way out.
+	await stand_at(open + Vector2i(3, 5))
+	var pocket := farm.tile_at(game.avatar.position)
+	var walls: Array[Vector2i] = []
+	for tile: Vector2i in Farm.tiles_in(Rect2i(pocket - Vector2i.ONE, Vector2i(3, 3))):
+		if tile != pocket and farm.is_open(tile):
+			walls.append(tile)
+			farm._grid.set_point_solid(tile, true)
+	var free := farm.tile_at(farm.way_out(farm.center(pocket)))
+	check(farm.is_open(pocket) and not farm.leads_out(farm.center(pocket)) and free != pocket and farm.leads_out(farm.center(free)), "nobody stays shut in")
+	for tile in walls:
+		farm._grid.set_point_solid(tile, false)
+	check(farm.way_out(farm.center(pocket)) == farm.center(pocket), "and who can walk stays where they are")
+	game.hud._start_building("move")
+	await wait(0.2)
 
 	# A whole field, with what grows there.
 	var all := farm.plot_of({"what": "ground", "kind": "soil", "at": corner})

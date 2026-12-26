@@ -55,6 +55,11 @@ export class Quests {
     return day * DAY - catalog.quests.dayOffsetHours * 3_600_000;
   }
 
+  /** One of the first steps that this player does not need any more. */
+  skip(playerId: number, id: string) {
+    this.db.prepare('INSERT OR IGNORE INTO quest_progress (player_id, day, quest, amount, done) VALUES (?, ?, ?, ?, 1)').run(playerId, GUIDE, id, catalog.quests.guide.find((q) => q.id === id)!.qty);
+  }
+
   /** Whether this player is past the lessons for newcomers. */
   guideDone(playerId: number) {
     return this.rows(playerId, GUIDE).get(catalog.quests.graduateAfter)?.done ?? false;

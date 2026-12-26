@@ -33,6 +33,7 @@ var follow: Node3D
 var weather := "sunny"
 var hour := 10.0
 var inside := false  # in a house the light stays where it is
+var shelter := 1.0  # less than 1 where a strong wind only comes through in part, such as between the trees of the forest
 var _sun := DirectionalLight3D.new()
 var _env := Environment.new()
 var _rain := MultiMeshInstance3D.new()
@@ -193,7 +194,7 @@ func _draw_light() -> void:
 		_match_shadowed_light()
 	_env.background_color = sky.lerp(Color("#8fa0ae") * sky.get_luminance(), gray)
 	RenderingServer.global_shader_parameter_set("night", clampf(lerpf(from[5], to[5], part) + gray * 0.3, 0.0, 1.0))
-	RenderingServer.global_shader_parameter_set("wind", _now[3])
+	RenderingServer.global_shader_parameter_set("wind", minf(_now[3], maxf(CALM * 1.5, _now[3] * shelter)))
 	Scenery.wind_speed = 0.25 + 1.5 * wind()
 	if _leaves.emitting != (wind() > 0.5):
 		_leaves.emitting = not _leaves.emitting

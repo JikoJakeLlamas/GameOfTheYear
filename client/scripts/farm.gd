@@ -14,10 +14,9 @@ var waiting: Array[String] = []  # bought, but without a place yet
 var ground := Rect2i()  # where things can be put
 var gate_way := Rect2i()  # stays free
 var turns := {}  # what is turned -> quarter turns to the left. Also while the player tries it out.
-var field := Rect2i()  # where the first field would go, until the player chose a place for it
 var soil := {}  # the plowed tiles
 var paths := {}  # tile -> what the path there is made of
-var settled := true  # false until the player chose where the house and the field go
+var settled := true  # false until the player chose where the house goes
 var land := 0
 var mail := false:  # a gift waits in the mailbox
 	set(value):
@@ -108,14 +107,14 @@ func build(catalog: Dictionary, first_land: int, layout: Dictionary) -> void:
 
 
 ## Lays out the farm for this much land. Call set_ground, set_decor, set_trees, paint_house and show_ranch afterwards.
-func set_land(tier: int, layout: Dictionary) -> void:
+## False when that is how it was already.
+func set_land(tier: int, layout: Dictionary) -> bool:
 	if tier == land and str(layout) == _layout:
-		return
+		return false
 	land = tier
 	_layout = str(layout)
 	places = {}
 	waiting.clear()
-	field = Rect2i()
 	turns = {}
 	for kind: String in layout["places"]:
 		var at: Variant = layout["places"][kind]
@@ -123,8 +122,6 @@ func set_land(tier: int, layout: Dictionary) -> void:
 			turns[kind] = int(at["turn"])
 		if at == null:
 			waiting.append(kind)
-		elif kind == "field":
-			field = _area(kind, Vector2i(int(at["x"]), int(at["y"])))
 		else:
 			places[kind] = _area(kind, Vector2i(int(at["x"]), int(at["y"])))
 	settled = layout["settled"]
@@ -166,6 +163,7 @@ func set_land(tier: int, layout: Dictionary) -> void:
 		_picked.material_override = (_picked.mesh as PlaneMesh).material
 		_picked.position.y = 0.2
 	_show_ground()
+	return true
 
 
 ## A tree that is only for looks.
@@ -300,24 +298,17 @@ func _cover(sheet: MeshInstance3D, area: Rect2i, height: float) -> void:
 
 # --- Finding a place ---
 
-## Where this building or the field stands, or would be tried first.
+## Where this building stands, or would be tried first.
 func spot_of(kind: String) -> Vector2i:
-	return field.position if kind == "field" else places[kind].position if places.has(kind) else Vector2i.ZERO
+	return places[kind].position if places.has(kind) else Vector2i.ZERO
 
 
-## Shows a building or the first field somewhere else. good: whether it fits.
+## Shows a building somewhere else. good: whether it fits.
 func show_plan(kind: String, at: Vector2i, good: bool) -> void:
 	var area := _area(kind, at)
-	if kind == "field":
-		crops.show_ground(tiles_in(area))
-		_scenery.clear(soil.merged(felled))
-		_cover(_plan, area.grow(1), 0.2)
-	else:
-		_scenery.move(kind, area, turn_of(kind))
-		_cover(_plan, _with_front(kind, area), 0.05)
+	_scenery.move(kind, area, turn_of(kind))
+	_cover(_plan, _with_front(kind, area), 0.05)
 	((_plan.mesh as PlaneMesh).material as StandardMaterial3D).albedo_color = PLAN_GOOD if good else PLAN_BAD
-	if kind == "field":
-		((_plan.mesh as PlaneMesh).material as StandardMaterial3D).albedo_color.a = 0.3  # the brown earth shows through
 	_plan.visible = true
 
 
@@ -327,7 +318,7 @@ func hide_plan(kind: String) -> void:
 	turns = _turned.duplicate()
 	if places.has(kind):
 		_scenery.move(kind, places[kind], turn_of(kind))
-	elif kind != "field":
+	else:
 		_scenery.drop(kind)
 	_show_ground()
 
@@ -338,29 +329,19 @@ func _with_front(kind: String, area: Rect2i) -> Rect2i:
 
 
 ## Why this cannot stand here, as an error name, or empty when it can. The same rules as on the server.
-## instead: other places for some buildings, such as a house that is not settled yet.
-func why_not_place(kind: String, at: Vector2i, instead := {}) -> String:
+func why_not_place(kind: String, at: Vector2i) -> String:
 	var body := _area(kind, at)
 	var whole := _with_front(kind, body)
 	if not ground.encloses(whole):
 		return "bad_tile"
 	if body.intersects(gate_way):
 		return "gate_in_way"
-	var others := places.duplicate()
-	if field.has_area():
-		others["field"] = field
-	for other: String in instead:
-		if instead[other] == null:
-			others.erase(other)
-		else:
-			others[other] = _area(other, instead[other])
-	for other: String in others:
-		if other != kind and (whole.intersects(others[other]) or body.intersects(_with_front(other, others[other]))):
+	for other: String in places:
+		if other != kind and (whole.intersects(places[other]) or body.intersects(_with_front(other, places[other]))):
 			return "too_close"
-	if kind != "field":
-		for tile: Vector2i in decor.keys() + trees.keys():
-			if whole.has_point(tile):
-				return "things_in_way"
+	for tile: Vector2i in decor.keys() + trees.keys():
+		if whole.has_point(tile):
+			return "things_in_way"
 	for p: Dictionary in plantings:
 		var tile := Vector2i(int(p["x"]), int(p["y"]))
 		if whole.has_point(tile):
@@ -369,15 +350,15 @@ func why_not_place(kind: String, at: Vector2i, instead := {}) -> String:
 
 
 ## The place closest to this one where it fits, or this one when there is none.
-func free_spot(kind: String, wish: Vector2i, instead := {}) -> Vector2i:
-	if why_not_place(kind, wish, instead).is_empty():
+func free_spot(kind: String, wish: Vector2i) -> Vector2i:
+	if why_not_place(kind, wish).is_empty():
 		return wish
 	var best := wish
 	var best_distance := INF
 	for x in range(ground.position.x, ground.end.x):
 		for y in range(ground.position.y, ground.end.y):
 			var gap := Vector2(x, y).distance_squared_to(wish)
-			if gap < best_distance and why_not_place(kind, Vector2i(x, y), instead).is_empty():
+			if gap < best_distance and why_not_place(kind, Vector2i(x, y)).is_empty():
 				best = Vector2i(x, y)
 				best_distance = gap
 	return best
@@ -725,8 +706,27 @@ func why_not_build(kind: String, tile: Vector2i, player_tile: Vector2i) -> Strin
 	return "" if after >= before - 1 else "closes_off"
 
 
+## Whether the gate can be reached from here.
+func leads_out(from: Vector3) -> bool:
+	var tile := tile_at(from)
+	return is_open(tile) and not _grid.get_id_path(tile, exit.position).is_empty()
+
+
+## The closest place that is not shut in between buildings, trees and fences.
+func way_out(from: Vector3) -> Vector3:
+	if leads_out(from):
+		return from
+	var tiles: Array[Vector2i] = []
+	tiles.assign(_reached().keys().filter(func(tile: Vector2i) -> bool: return ground.has_point(tile)))
+	return nearest_open(from) if tiles.is_empty() else center(_nearest(from, tiles))
+
+
 ## How many tiles can be walked to from the gate.
 func _reachable() -> int:
+	return _reached().size()
+
+
+func _reached() -> Dictionary:
 	var seen := {exit.position: true}
 	var queue: Array[Vector2i] = [exit.position]
 	while not queue.is_empty():
@@ -735,7 +735,7 @@ func _reachable() -> int:
 			if not seen.has(tile + step) and is_open(tile + step):
 				seen[tile + step] = true
 				queue.append(tile + step)
-	return seen.size()
+	return seen
 
 
 ## Nearest ripe crop or fruit, or NONE.

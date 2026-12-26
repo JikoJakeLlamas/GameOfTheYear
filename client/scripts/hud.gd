@@ -90,7 +90,7 @@ var sapling := ""  # the kind of tree selected in the hotbar, or empty
 var _scrolled_to := {}  # panel title -> how far down it is
 var chat := ChatBox.new()
 var bubbles := ChatBubbles.new()
-var planning := false  # the player looks for a place for the house and the field
+var planning := false  # the player looks for a place for a building
 var _plan_layer: Control
 var coach := Coach.new()
 var guide_note := "":  # how long the next step still takes, instead of its tip
@@ -547,7 +547,7 @@ func open_welcome() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 22)
 	row.add_child(_picture("llama", 150))
-	var words := _label("This farm is yours now: a house, a field, a few seeds and some coins.\nFarm well! At level 5 a baby llama moves in with you.\nThe Construction Company in town builds homes for more animals.\n\nTap a place to walk there, or hold your finger down and lead the way.\nThe golden arrow shows you what to tap.", 19)
+	var words := _label("%s\n\nTap a place to walk there, or hold your finger down and lead the way.\nThe golden arrow shows you what to tap." % ("This farm is yours now: a house, a few seeds and some coins.\nFarm well! At level 5 a baby llama moves in with you." if _state["layout"]["settled"] else "This empty land is yours now, with a few seeds and some coins.\n\n1.  Build your house\n2.  Plow the ground\n3.  Plant, harvest and sell your first crops\n\nAt level 5 a baby llama moves in with you."), 19)
 	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(words)
 	box.add_child(row)
@@ -634,7 +634,7 @@ func open_look(shop := false) -> void:
 	var refresh := func() -> void:
 		var price: int = to_pay.call()
 		save.disabled = look == _state["avatar"] or price > int(_state["coins"])
-		save.text = "Save" if price == 0 else "Buy for %d coins" % price
+		save.text = ("Wear it" if shop else "Save") if price == 0 else "Buy for %d coins" % price
 	refresh.call()
 	_closable(box)
 	_look_editor(box, look, _wearable(look), [save], refresh)
@@ -645,6 +645,8 @@ func _wearable(look: Dictionary) -> Dictionary:
 	var options: Dictionary = _catalog["avatar"].duplicate()
 	if Hero.is_one(look):
 		options["outfit"] = options["outfit"].filter(func(outfit: String) -> bool: return outfit == look["outfit"] or "outfit:" + outfit in _state["wardrobe"])
+	if _in_shop:
+		options["extra"] = options["extra"].filter(func(extra: String) -> bool: return not extra in ["mustache", "beard"] or extra == look["extra"])
 	return options
 
 
@@ -652,16 +654,14 @@ func _wearable(look: Dictionary) -> Dictionary:
 func _deal_rows(page: VBoxContainer, look: Dictionary, on_change: Callable) -> void:
 	var deals: Array = _state["deals"].keys()
 	if Hero.is_one(look):
-		deals = deals.filter(func(deal: String) -> bool: return deal.get_slice(":", 0) in HERO_TABS["Extras"])
+		deals = deals.filter(func(deal: String) -> bool: return deal.get_slice(":", 0) in ["hat", "extra"])
 	page.add_child(_label("Today's deals. Tap to try them on." if deals else "No deals for you today. Look at the other pages,\nor come back tomorrow!", 19))
 	for deal: String in deals:
 		var part := deal.get_slice(":", 0)
 		var choice := deal.get_slice(":", 1)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 14)
-		var button := _choice("Deal_" + part, choice.capitalize() + {"print": " print", "style": " hair"}.get(part, ""), null, func() -> void:
-			if part == "style" and not choice in _catalog["hairstyles"][look["body"]]:
-				look["body"] = _state["avatar"]["body"]
+		var button := _choice("Deal_" + part, choice.capitalize() + {"print": " print"}.get(part, ""), null, func() -> void:
 			look[part] = choice if look[part] != choice else (_state["avatar"][part] if _state["avatar"][part] != choice else _catalog["avatar"][part][0])
 			on_change.call())
 		button.custom_minimum_size = Vector2(190, 56)
@@ -681,6 +681,9 @@ const HERO_TABS := {
 	"Build": ["body", "build"], "Skin": ["skin"], "Face": ["face"], "Eyes": ["eye_shape", "eyes"], "Eyebrows": ["brows"], "Nose": ["nose"],
 	"Chin": ["chin"], "Ears": ["ears"], "Hair": ["hairdo", "hair"], "Clothes": ["outfit"], "Extras": ["hat", "extra", "accent"],
 }
+## The Clothing Shop sells what one can wear. Faces, bodies and hair are chosen with Edit look.
+const SHOP_TABS := {"Clothes": ["outfit", "print", "shirt", "pants"], "Shoes": ["shoes", "shoe_color"], "Hats": ["hat"], "Extras": ["extra", "accent"]}
+const HERO_SHOP_TABS := {"Clothes": ["outfit"], "Hats": ["hat"], "Extras": ["extra", "accent"]}
 const HAIR_NAMES := {"short": "Short", "crew": "Crew cut", "parted": "Side part", "swept": "Swept back", "spiky": "Spiky", "undercut": "Undercut", "topknot": "Man bun", "locks": "Dreadlocks",
 	"halfup": "Half up", "twinbuns": "Twin buns", "sidebraid": "Side braid", "curls": "Long curls", "none": "No hair"}
 const LOOK_NAMES := {"hairdo": "Hair", "eye_shape": "Shape", "brows": "Eyebrows", "style": "Hair", "hair": "Color", "shadow": "Eyes", "blush": "Cheeks", "shirt": "Top", "pants": "Bottom", "shoe_color": "Color", "extra": "Extra", "accent": "Color"}
@@ -790,6 +793,8 @@ func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, but
 	var open := {"tab": "Today" if _in_shop else ("Build" if Hero.is_one(look) else "Face"), "hero": null}
 	var last_hair := {}
 	var last_hairdo := {}
+	var tabs_for := func(hero: bool) -> Dictionary:
+		return (HERO_SHOP_TABS if hero else SHOP_TABS) if _in_shop else HERO_TABS if hero else LOOK_TABS
 	# The tabs of an adventurer are others than those of everyone else.
 	var draw_tabs := func(again: Callable) -> void:
 		var hero := Hero.is_one(look)
@@ -797,13 +802,13 @@ func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, but
 			return
 		open["hero"] = hero
 		_clear(tabs)
-		var all: Dictionary = HERO_TABS if hero else LOOK_TABS
+		var all: Dictionary = tabs_for.call(hero)
 		if open["tab"] != "Today" and not all.has(open["tab"]):
 			open["tab"] = "Clothes"
 		var tab_group := ButtonGroup.new()
 		var ids: Array = (["Today"] if _in_shop else []) + all.keys()
 		ids = ids.filter(func(id: String) -> bool: return id == "Today" or all[id].any(func(part: String) -> bool: return options[part].size() > 1))
-		tabs.columns = 6 if hero else ids.size()
+		tabs.columns = 6 if hero and not _in_shop else ids.size()
 		page.custom_minimum_size.y = 266 if hero else 322  # the same for every tab, so nothing jumps
 		for id: String in ids:
 			var tab := _choice("Look_" + id, id, tab_group, func() -> void:
@@ -817,7 +822,7 @@ func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, but
 	var draw := func(again: Callable) -> void:
 		draw_tabs.call(again)
 		var full_length := [Vector3(0, 0.95, 4.2), 0.0]
-		var view: Array = {"Today": full_length, "Clothes": full_length, "Build": full_length, "Shoes": [Vector3(0, 0.95, 1.9), -0.4], "Extras": [Vector3(0, 1.5, 2.2), 0.0]}.get(open["tab"], [Vector3(0, 1.45, 1.75), 0.0])
+		var view: Array = {"Today": full_length, "Clothes": full_length, "Build": full_length, "Shoes": [Vector3(0, 0.95, 1.9), -0.4], "Extras": [Vector3(0, 1.5, 2.2), 0.0], "Hats": [Vector3(0, 1.5, 2.2), 0.0]}.get(open["tab"], [Vector3(0, 1.45, 1.75), 0.0])
 		if open["hero"] and open["tab"] in ["Face", "Eyes", "Eyebrows", "Nose", "Chin", "Ears"]:
 			view = [Vector3(0, 1.47 if look["body"] == "man" else 1.43, 1.3), 0.0]
 		lens.position = view[0]
@@ -828,7 +833,7 @@ func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, but
 				farmer.dress(look)
 				changed.call())
 			return
-		for part: String in (HERO_TABS if open["hero"] else LOOK_TABS)[open["tab"]]:
+		for part: String in tabs_for.call(open["hero"])[open["tab"]]:
 			var values: Array = options[part] if part != "skin" or not open["hero"] else Hero.SKINS
 			if options[part].size() < 2 or part == "pants" and look["outfit"] == "dress":
 				continue
@@ -896,7 +901,7 @@ func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, but
 	var last := HBoxContainer.new()
 	last.add_theme_constant_override("separation", 12)
 	column.add_child(last)
-	buttons.push_front(_button("Surprise", "Surprise me", func() -> void:
+	var surprise := _button("Surprise", "Surprise me", func() -> void:
 		for part: String in options:
 			look[part] = options[part].filter(func(choice: String) -> bool: return _look_price(part, choice) == 0).pick_random()
 		look["style"] = _catalog["hairstyles"][look["body"]].filter(func(style: String) -> bool: return style in options["style"] and style != "none" and _look_price("style", style) == 0).pick_random()
@@ -905,7 +910,11 @@ func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, but
 		farmer.dress(look)
 		draw.call(draw)
 		if changed.is_valid():
-			changed.call(), BLUE))
+			changed.call(), BLUE)
+	if _in_shop:
+		surprise.free()
+	else:
+		buttons.push_front(surprise)
 	for button: Button in buttons:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		last.add_child(button)
@@ -1648,7 +1657,7 @@ func show_planning(kind: String, first: bool, fresh: bool) -> void:
 	sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var words := VBoxContainer.new()
 	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var title := "Step 1 of 2: Where should your house stand?" if first and kind == "house" else "Step 2 of 2: Where should your first field be? You can change it any time." if first else "Where should your %s be?" % called
+	var title := "First, build your house. Where should it stand?" if first else "Where should your %s be?" % called
 	for line: Array in [[title, 26], ["Drag the %s anywhere on your land, or tap a place. Green means it fits." % called, 18]]:
 		var label := _label(line[0], line[1])
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1661,13 +1670,10 @@ func show_planning(kind: String, first: bool, fresh: bool) -> void:
 	bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bar.add_theme_constant_override("separation", 12)
-	if first and kind == "field":
-		bar.add_child(_button("PlanBack", "Back", func() -> void: plan_pressed.emit("back"), BROWN))
-	elif not first:
+	if not first:
 		bar.add_child(_button("PlanCancel", "Later" if fresh else "Leave it there", func() -> void: plan_pressed.emit("cancel"), BROWN))
-	if kind != "field":
-		bar.add_child(_button("PlanTurn", "Turn", func() -> void: plan_pressed.emit("turn"), BLUE))
-	bar.add_child(_button("PlanNext", "Next: the field" if first and kind == "house" else "Start farming!" if first else "Build it here" if fresh else "Move it here", func() -> void: plan_pressed.emit("next"), GREEN))
+	bar.add_child(_button("PlanTurn", "Turn", func() -> void: plan_pressed.emit("turn"), BLUE))
+	bar.add_child(_button("PlanNext", "Build it here" if first or fresh else "Move it here", func() -> void: plan_pressed.emit("next"), GREEN))
 	for button: Button in bar.get_children():
 		button.custom_minimum_size.x = 210
 	_plan_layer.add_child(bar)
@@ -5282,7 +5288,10 @@ func _draw_hotbar() -> void:
 	if _held(_hotbar, _draw_hotbar):
 		return
 	_clear(_hotbar)
-	for crop: String in _catalog["crops"]:
+	# What the player has seeds of comes first, or it would hide behind the end of the bar.
+	var crops: Array = _catalog["crops"].keys()
+	var had := crops.filter(func(crop: String) -> bool: return owned(_catalog["crops"][crop]["seed"]) > 0)
+	for crop: String in had + crops.filter(func(crop: String) -> bool: return not crop in had):
 		var picked := crop == seed_crop
 		var count := owned(_catalog["crops"][crop]["seed"])
 		var tile := _bar_tile("Seed_" + crop, crop, picked, str(count))

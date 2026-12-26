@@ -34,7 +34,7 @@ function setup(old = true) {
 test('the guide leads from the first seed to the first egg and pays once per quest', () => {
   const { clock, game, id, act, plant, harvest } = setup(false);
   act('settle', { house: { x: 7, y: 2 }, field: { x: 0, y: 10 } });
-  assert.deepEqual(game.state(id).quests, { guide: { id: 'plant', step: 0, amount: 0 }, daily: null, nextDayAt: Date.UTC(2026, 11, 24, 16) });
+  assert.deepEqual(game.state(id).quests, { guide: { id: 'plant', step: 1, amount: 0 }, daily: null, nextDayAt: Date.UTC(2026, 11, 24, 16) });
   assert.deepEqual(game.state(id).animals, [], 'the llama comes later');
   const planted = plant(3, 10);
   assert.deepEqual(planted.done, ['Plant 3 crops']);
@@ -84,7 +84,7 @@ test('the guide leads from the first seed to the first egg and pays once per que
   assert.deepEqual(act('place_decor', { x: 8, y: 15, kind: 'path' }).done, ['Decorate your farm']);
   assert.deepEqual(game.recordQuest(id, 'meet')!.map((q) => q.text), ['Look for friends']);
   assert.equal(game.recordQuest(id, 'meet'), null);
-  game.db.exec('UPDATE players SET points = 199');
+  game.db.exec('UPDATE players SET points = 399');
   const up = act('plant', { x: 0, y: 17, crop: 'tomato' }).state;
   assert.deepEqual(act('rename', { animalId: up.animals.find((a) => a.kind === 'llama')!.id, name: 'Bituin' }).done, ['Name your llama']);
   assert.equal(game.state(id).quests.guide, null);
@@ -144,6 +144,7 @@ test('every quest in the catalog can be finished', () => {
   for (const q of [...guide, ...daily]) {
     const allowed = {
       tend: [],
+      lay_ground: ['soil', ...catalog.farm.paths],
       place_decor: [],
       meet: [],
       deliver: [],

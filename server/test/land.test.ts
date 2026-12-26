@@ -28,7 +28,7 @@ test('land is 30 by 30 at first, and each step adds 30 both ways', () => {
   assert.deepEqual(catalog.land.map((l) => [l.w, l.h]), [[30, 30], [60, 60], [90, 90], [120, 120], [150, 150]]);
   assert.deepEqual([yard.w, yard.h], [30, 30]);
   const { game, act, places } = setup();
-  act('settle', { house: places().house, field: places().field });
+  act('settle', { house: places().house, field: catalog.buildings.field!.start });
   game.db.exec('UPDATE players SET coins = 500000');
   for (const [i, { w, h }] of catalog.land.entries()) {
     const [east, south] = [yard.x + w - 1, yard.y + h - 1];
@@ -44,7 +44,7 @@ test('land is 30 by 30 at first, and each step adds 30 both ways', () => {
 
 test('what fits a farm of 30 by 30 stays there', () => {
   const { act, game, places, update } = setup();
-  act('settle', { house: places().house, field: places().field });
+  act('settle', { house: places().house, field: catalog.buildings.field!.start });
   act('plant', { x: 5, y: 11, crop: 'tomato' });
   const [before, state] = [places(), game.state(1)];
   update();
@@ -55,7 +55,7 @@ test('what fits a farm of 30 by 30 stays there', () => {
 
 test('older farms move into the new fence without losing anything', () => {
   const { act, build, game, id, places, update } = setup();
-  act('settle', { house: places().house, field: places().field });
+  act('settle', { house: places().house, field: catalog.buildings.field!.start });
   act('plant', { x: 5, y: 11, crop: 'tomato' });
   // As in the last version: a house and a field in the far east, and what stood by the old gate.
   build('house', 40, 0);

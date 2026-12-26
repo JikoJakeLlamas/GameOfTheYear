@@ -263,7 +263,8 @@
     "slotMinutes": 30,
     "forecast": 5,
     "dayMinutes": 70,
-    "week": { "rain": 3, "storm": 1, "windy": 1 },
+    "week": { "rain": 3, "storm": 1 },
+    "gusts": [1, 2],
     "share": 0.6,
     "fair": { "sunny": 5, "cloudy": 2 },
     "kinds": {
@@ -309,7 +310,7 @@
   },
   "farm": { "size": 20, "paths": ["dirt", "stones", "bricks"], "yard": { "x": -8, "y": -6, "w": 30, "h": 30 }, "gate": { "x": 8, "y": 20, "w": 8, "h": 5 } },
   "levels": {
-    "step": 10, "most": 50,
+    "step": 20, "most": 50,
     "points": { "plant": 1, "harvest": 3, "pick": 3, "plant_tree": 5, "feed": 2, "collect": 3, "buy_animal": 5, "breed": 5, "craft": 3, "reel": 3, "gather": 2, "tend": 1, "help": 1, "deliver": 6, "buy_building": 10, "fill_pots": 2, "cut_pots": 4, "improve": 15, "grow_house": 20, "grow_greenhouse": 15 }
   },
   "buildings": {
@@ -453,7 +454,8 @@
     "dailyAfter": "sell",
     "graduateAfter": "tree",
     "guide": [
-      { "id": "plant", "text": "Plant 3 crops", "tip": "Pick a seed at the bottom, then tap your field or drag over it.", "event": "plant", "qty": 3, "reward": { "coins": 5 } },
+      { "id": "plow", "text": "Plow 6 tiles", "tip": "Press Plow, then drag over the grass where your field should be. Plowing is free.", "event": "lay_ground", "of": "soil", "qty": 6, "reward": { "coins": 5 } },
+      { "id": "plant", "text": "Plant 3 crops", "tip": "Press Done, pick a seed at the bottom, then tap your field or drag over it.", "event": "plant", "qty": 3, "reward": { "coins": 5 } },
       { "id": "harvest", "text": "Harvest 6 crops", "tip": "Tomatoes take 5 minutes. Then press Harvest.", "event": "harvest", "qty": 6, "reward": { "items": { "tomato_seed": 5 } } },
       { "id": "sell", "text": "Sell 6 crops", "tip": "Press Shop to visit the market.", "event": "sell", "qty": 6, "reward": { "coins": 10 } },
       { "id": "town", "text": "Visit the town", "tip": "Press Town, or walk out of the gate.", "event": "visit", "qty": 1, "reward": { "coins": 10 } },
