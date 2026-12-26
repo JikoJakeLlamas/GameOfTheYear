@@ -489,7 +489,7 @@ func _plants() -> void:
 		groups[tree[0]].append(Vector3(tree[1].x + 0.5, 0, tree[1].y + 0.5))
 	for kind: String in groups:
 		_stands_at(groups[kind], 1.0)
-		_scatter(TreeModels.stages(kind)[3], groups[kind], 1.0, 1.2, MeshKit.windy(0.05, 0.6))
+		_scatter(TreeModels.stages(kind)[3], groups[kind], 1.0, 1.2, null)
 	var greens: Array[Vector3] = []
 	var palms: Array[Vector3] = []
 	var bananas: Array[Vector3] = []
@@ -500,9 +500,9 @@ func _plants() -> void:
 		var spot := Vector3(at.x, 0, at.y)
 		if free and not (greens + palms + bananas).any(func(other: Vector3) -> bool: return other.distance_squared_to(spot) < 5.5):
 			[greens, greens, greens, palms, bananas][_random.randi_range(0, 4)].append(spot)
-	_scatter(_tree(Color("#4f9a34")), greens, 0.95, 1.4, MeshKit.windy(0.24, 0.5))
-	_scatter(TreeModels.stages("coconut")[2], palms, 1.2, 1.6, MeshKit.windy(0.08, 0.6))
-	_scatter(TreeModels.stages("banana")[2], bananas, 1.1, 1.4, MeshKit.windy(0.08, 0.6))
+	_scatter(Canopy.tree(Color("#4f9a34")), greens, 0.95, 1.4, null)
+	_scatter(TreeModels.stages("coconut")[2], palms, 1.2, 1.6, null)
+	_scatter(TreeModels.stages("banana")[2], bananas, 1.1, 1.4, null)
 	var bushes: Array[Vector3] = []
 	var flowers: Array[Vector3] = []
 	for x: float in [8.0, 15.5, 18.0, 20.5, 27.5, 29.5]:

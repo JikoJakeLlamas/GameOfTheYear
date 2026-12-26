@@ -172,11 +172,7 @@ func set_land(tier: int, layout: Dictionary) -> void:
 static func _tree_mesh(kind: String) -> ArrayMesh:
 	if kind == "palm_tree":
 		return TreeModels.stages("coconut")[2]
-	var land := Scenery.new()
-	land.painted = true
-	var mesh: ArrayMesh = land._pine() if kind == "pine_tree" else land._tree(Color("#f27fb8") if kind == "blossom_tree" else Color("#4f9a34"), true)
-	land.free()
-	return mesh
+	return Canopy.pine() if kind == "pine_tree" else Canopy.tree(Color("#f27fb8") if kind == "blossom_tree" else Color("#4f9a34"))
 
 
 ## Everything the player plowed or paved, as the server lists it: for each kind, x and y of its tiles in turn.

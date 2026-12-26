@@ -16,7 +16,7 @@ const HOURS := {
 const CALM := 0.1  # plants hardly move unless it is windy
 ## weather: [sunlight left, light from all around, rain, wind]
 const WEATHER := {
-	"sunny": [1.0, 1.0, 0.0, CALM], "cloudy": [0.55, 1.05, 0.0, CALM], "windy": [0.95, 1.0, 0.0, 2.0],
+	"sunny": [1.0, 1.0, 0.0, CALM], "cloudy": [0.55, 1.05, 0.0, CALM], "windy": [0.95, 1.0, 0.0, 1.0],
 	"rain": [0.45, 0.98, 0.65, CALM * 1.5], "storm": [0.3, 0.85, 1.0, 2.6],
 }
 signal thunder
@@ -125,7 +125,7 @@ func rain() -> float:
 
 ## 0 on a calm day, 1 when it is windy or stormy.
 func wind() -> float:
-	return clampf((_now[3] - 0.3) / 1.6, 0.0, 1.0)
+	return clampf((_now[3] - 0.3) / 0.7, 0.0, 1.0)
 
 
 ## Leaves that fly by when it is windy.

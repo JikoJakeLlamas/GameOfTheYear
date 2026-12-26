@@ -155,16 +155,15 @@ func _old_tree() -> void:
 		_lantern(kit, hook)
 		_lamps.append(Vector3(hook.x, 0, hook.z + 0.6))
 	add_child(kit.node())
-	var crown := MeshKit.new()
-	for lump: Array in [[Vector3(0, 4.3, -0.4), Vector3(4.2, 2.6, 3.4)], [Vector3(-1.9, 3.8, 0.1), Vector3(2.6, 1.9, 2.4)], [Vector3(1.9, 3.8, 0.1), Vector3(2.6, 1.9, 2.4)], [Vector3(0.2, 3.7, 1.1), Vector3(2.6, 1.6, 1.8)]]:
-		crown.crown(foot + lump[0], lump[1], Color("#3f8a3a").lightened(0.04 * lump[0].x), 7, 10, true)
-	for i in 16:  # vines
+	var vines := MeshKit.new()
+	var lumps := [[Vector3(0, 4.3, -0.4), Vector3(4.2, 2.6, 3.4)], [Vector3(-1.9, 3.8, 0.1), Vector3(2.6, 1.9, 2.4)], [Vector3(1.9, 3.8, 0.1), Vector3(2.6, 1.9, 2.4)], [Vector3(0.2, 3.7, 1.1), Vector3(2.6, 1.6, 1.8)]]
+	for i in 16:
 		var turn := TAU * i / 16.0
 		var top := foot + Vector3(cos(turn) * 2.2, 3.2, sin(turn) * 1.4)
 		for k in 5:
-			crown.leaf(top - Vector3(0, k * 0.2, 0), Vector3(0.06 * (1 if k % 2 else -1), -0.2, 0.05), 0.12, Color("#6fae4a").darkened(0.05 * (k % 2)))
-	var leaves := crown.node()
-	leaves.material_override = MeshKit.windy(0.1, 1.5)
+			vines.leaf(top - Vector3(0, k * 0.2, 0), Vector3(0.06 * (1 if k % 2 else -1), -0.2, 0.05), 0.12, Color("#6fae4a").darkened(0.05 * (k % 2)))
+	var leaves := MeshInstance3D.new()
+	leaves.mesh = Canopy.old_crown(lumps.map(func(lump: Array) -> Array: return [foot + lump[0], lump[1]]), vines, 0.1, 1.5)
 	add_child(leaves)
 
 
@@ -253,14 +252,11 @@ func _fern() -> ArrayMesh:
 
 
 func _plants() -> void:
-	var near: Array[Vector3] = []
 	var groups: Array = [[], [], []]
 	for inside: bool in [true, false]:
 		for tile in trees(inside):
 			var at := Vector3(tile.x + 0.5, 0, tile.y + 0.5)
 			groups[_random.randi_range(0, 2) if inside else [0, 0, 1, 2, 2][_random.randi_range(0, 4)]].append(at)
-			if inside:
-				near.append(at)
 	var spots: Array[Array] = []
 	for group: Array in groups:
 		var list: Array[Vector3] = []
@@ -269,10 +265,9 @@ func _plants() -> void:
 		_stands_at(list, 1.1)
 	var dark := Color("#3a7f35")
 	var light := Color("#6aa83c")
-	var first := func(list: Array) -> int: return list.filter(func(at: Vector3) -> bool: return at in near).size()
-	_scatter(_tree(dark), spots[0], 1.05, 1.5, MeshKit.windy(0.2, 0.5), true, _tree(dark, true), first.call(spots[0]))
-	_scatter(_tree(light), spots[1], 0.95, 1.35, MeshKit.windy(0.24, 0.5), true, _tree(light, true), first.call(spots[1]))
-	_scatter(_pine(), spots[2], 1.0, 1.55, MeshKit.windy(0.12, 0.5))
+	_scatter(Canopy.tree(dark), spots[0], 1.05, 1.5, null)
+	_scatter(Canopy.tree(light), spots[1], 0.95, 1.35, null)
+	_scatter(Canopy.pine(), spots[2], 1.0, 1.55, null)
 	var ferns: Array[Vector3] = []
 	var bushes: Array[Vector3] = []
 	var flowers: Array[Vector3] = []

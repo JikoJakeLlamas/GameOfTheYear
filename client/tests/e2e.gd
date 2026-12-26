@@ -1913,7 +1913,7 @@ func run_weather() -> void:
 	game._look_up()
 	game.daylight.snap()
 	await wait(1.5)
-	check(find("Weather").tooltip_text == "Windy" and game.daylight._now[3] > 1.5 and game.daylight._leaves.emitting, "plants sway when it is windy")
+	check(find("Weather").tooltip_text == "Windy" and absf(game.daylight._now[3] - 1.0) < 0.05 and game.daylight._leaves.emitting, "plants sway when it is windy")
 	check(game.sounds._loops["wind"].playing, "the wind can be heard")
 	await shot("89-windy")
 	await call_test("weather?kind=rain")

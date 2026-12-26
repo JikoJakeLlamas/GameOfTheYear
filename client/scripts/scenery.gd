@@ -1689,11 +1689,11 @@ func _plants() -> void:
 	var far := greens.slice(inside)
 	var is_young := func(at: Vector3) -> bool: return at.z > 7.0
 	var close := greens.slice(0, inside)
-	_scatter(_tree(Color("#4f9a34")), far, 1.45, 2.0, null)
+	_scatter(Canopy.tree(Color("#4f9a34")), far, 1.45, 2.0, null)
 	for young: bool in [false, true]:
-		_scatter(_tree(Color("#4f9a34"), true), close.filter(func(at: Vector3) -> bool: return is_young.call(at) == young), 0.95 if young else 1.5, 1.15 if young else 1.8, null)
-		_scatter(_tree(Color("#f27fb8"), true), blossoms.filter(func(at: Vector3) -> bool: return is_young.call(at) == young), 1.0 if young else 1.45, 1.15 if young else 1.7, null)
-	_scatter(_pine(), pines, 1.35, 1.9, MeshKit.windy(0.13, 0.5))
+		_scatter(Canopy.tree(Color("#4f9a34")), close.filter(func(at: Vector3) -> bool: return is_young.call(at) == young), 0.95 if young else 1.5, 1.15 if young else 1.8, null)
+		_scatter(Canopy.tree(Color("#f27fb8")), blossoms.filter(func(at: Vector3) -> bool: return is_young.call(at) == young), 1.0 if young else 1.45, 1.15 if young else 1.7, null)
+	_scatter(Canopy.pine(), pines, 1.35, 1.9, null)
 	_scatter(_bush(), bushes, 0.85, 1.2, MeshKit.windy(0.24, 0.05))
 	# Every other spot gets a whole bush in bloom, and so do the corners of the paths.
 	var bloom: Array = [[], [], []]
@@ -1722,7 +1722,7 @@ func _plants() -> void:
 	for x: float in range(-4, _yard.end.x - 1, 10):
 		if not _is_used(x, -5.6):
 			slim.append(Vector3(x, 0, -5.6))
-	_scatter(_cypress(), slim, 0.95, 1.2, MeshKit.windy(0.1, 0.4))
+	_scatter(Canopy.cypress(), slim, 0.95, 1.2, null)
 	_stands_at(slim, 0.8)
 	_stands_at(greens, 1.1)
 	_stands_at(blossoms, 1.1)

@@ -378,90 +378,6 @@ static func _rail(kit: MeshKit, from: Vector2, to: Vector2, height: float) -> vo
 		kit.box(Vector3(middle.x, y, middle.y), Vector3(maxf(absf(direction.x) * length, 0.07), 0.1, maxf(absf(direction.y) * length, 0.07)), WOOD.lightened(0.1))
 
 
-## `rich` trees have branches and many small leaves. For the few that stand close to the player.
-func _tree(leaf: Color, rich := false) -> ArrayMesh:
-	var kit := MeshKit.new()
-	if painted:
-		return _painted_tree(kit, leaf, rich)
-	var bark := DARK_WOOD.lightened(0.08)
-	bark.a = MeshKit.BARK
-	kit.tube(Vector3(0, 0.6, 0), 0.22, 0.14, 1.3, bark, Vector3.ZERO, 14 if rich else 7)
-	for i in 4:
-		var angle := TAU * i / 4.0 + 0.5
-		kit.tube(Vector3(cos(angle) * 0.2, 0.08, sin(angle) * 0.2), 0.1, 0.03, 0.34, bark.darkened(0.08), Vector3(sin(angle) * 0.9, 0, -cos(angle) * 0.9) * -1.0, 5)
-		if rich:
-			# Branches that reach into the crown.
-			var reach := Vector3(cos(angle + 0.6), 1.5, sin(angle + 0.6)).normalized()
-			var lean := Basis(Quaternion(Vector3.UP, reach)).get_euler()
-			kit.tube(Vector3(0, 0.95, 0) + reach * 0.3, 0.075, 0.045, 0.7, bark, lean, 7)
-	kit.crown(Vector3(0, 1.95, 0), Vector3(2.3, 1.9, 2.3), leaf, 7, 8, rich)
-	return kit.build()
-
-
-## A grown tree of about three meters, to be scaled up. Its crown is lumpy: a few round parts around the middle.
-func _painted_tree(kit: MeshKit, leaf: Color, rich: bool) -> ArrayMesh:
-	var blooms := leaf.h < 0.15 or leaf.h > 0.45
-	var kind := Foliage.BLOSSOM if blooms else Foliage.BROAD
-	kit.ball(Vector3(0, 1.85, 0), Vector3(1.6, 1.15, 1.6), leaf.darkened(0.5), 7)
-	var plant := Foliage.new(3)
-	plant.crown(Vector3(0, 1.85, 0), Vector3(2.35, 1.75, 2.35), 58 if rich else 28, 0.56 if rich else 0.85, kind, leaf)
-	for i in 5:
-		var angle := TAU * i / 5.0 + 0.3
-		plant.crown(Vector3(cos(angle) * 0.72, 1.72 + 0.22 * (i % 2), sin(angle) * 0.72), Vector3(1.2, 1.0, 1.2), 20 if rich else 7, 0.46 if rich else 0.72, kind, leaf.lightened(0.05 * (i % 3)), -0.3)
-	plant.crown(Vector3(0, 2.28, 0), Vector3(0.9, 0.7, 0.9), 9 if rich else 4, 0.56 if rich else 0.8, kind, leaf, -0.2)
-	plant.crown(Vector3(0.1, 2.4, 0), Vector3(1.45, 0.95, 1.45), 22 if rich else 8, 0.46 if rich else 0.72, kind, leaf.lightened(0.07), -0.1)
-	var tree := plant.build(kit, 0.26, 0.5)
-	tree.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, Models.mesh("farm", "trunk_1" if blooms else "trunk_2").surface_get_arrays(0))
-	tree.surface_set_material(2, Models.look())
-	return tree
-
-
-func _pine() -> ArrayMesh:
-	var pine := MeshKit.new()
-	if painted:
-		var boughs := Foliage.new(4)
-		pine.tube(Vector3(0, 0.45, 0), 0.17, 0.1, 0.95, Color("#5a3d28", MeshKit.BARK), Vector3.ZERO, 7)
-		pine.tube(Vector3(0, 1.95, 0), 0.62, 0.05, 2.5, Color("#16341f"), Vector3.ZERO, 8)
-		for i in 7:
-			var wide := 0.98 - i * 0.135
-			for k in 11 - i:
-				var angle := TAU * k / (11.0 - i) + i * 0.7
-				var out := Vector3(cos(angle), 0.25, sin(angle))
-				boughs.bunch(Vector3(out.x * wide * 0.72, 0.86 + i * 0.4, out.z * wide * 0.72), out, (1.0 - i * 0.075) * 0.92, Foliage.NEEDLES, Color("#2f7a42").lerp(Color("#5fa04a"), i * 0.1 + 0.12 * (k % 2)), -out.x * 0.35)
-		boughs.bunch(Vector3(0, 3.42, 0), Vector3.UP, 0.42, Foliage.NEEDLES, Color("#6fb052"))
-		return boughs.build(pine, 0.13, 0.5)
-	pine.tube(Vector3(0, 0.4, 0), 0.2, 0.14, 0.8, DARK_WOOD, Vector3.ZERO, 6)
-	for i in 6:
-		var wide := 1.0 - i * 0.155
-		var green := Color(Color("#2c7040").lerp(Color("#6fae4a"), i * 0.09), MeshKit.LEAFY)
-		pine.tube(Vector3(0, 0.95 + i * 0.44, 0), wide, wide * 0.25, 0.72, green, Vector3.ZERO, 10)
-		for k in 12 - i:
-			var angle := TAU * k / (12.0 - i) + i
-			var out := Vector3(cos(angle), 0, sin(angle))
-			pine.leaf(out * wide * 0.8 + Vector3(0, 0.72 + i * 0.44, 0), out * 0.3 + Vector3(0, -0.2, 0), 0.26, green)
-	return pine.build()
-
-
-## Slim, like the ones along a garden path.
-func _cypress() -> ArrayMesh:
-	var kit := MeshKit.new()
-	kit.tube(Vector3(0, 0.15, 0), 0.1, 0.1, 0.3, DARK_WOOD, Vector3.ZERO, 6)
-	if painted:
-		kit.ball(Vector3(0, 1.15, 0), Vector3(0.6, 1.9, 0.6), Color("#17391f"), 7)
-		var plant := Foliage.new(9)
-		for i in 44:
-			var up := i / 43.0
-			var wide := 0.4 * pow(sin(PI * clampf(0.16 + up * 0.82, 0.0, 1.0)), 0.7)
-			var out := Vector3(cos(i * 2.4), 0.3, sin(i * 2.4))
-			plant.bunch(Vector3(out.x * wide, 0.22 + up * 2.15, out.z * wide), out, 0.42 - 0.12 * up, Foliage.SMALL, Color("#2f7038").lerp(Color("#5b9c46"), up * 0.6 + 0.15 * (i % 2)), 0.4 * sin(i * 3.0))
-		return plant.build(kit, 0.1, 0.4)
-	var green := Color("#2f7a3c", MeshKit.LEAFY)
-	kit.ball(Vector3(0, 0.95, 0), Vector3(0.85, 1.6, 0.85), green, 10)
-	kit.ball(Vector3(0, 1.55, 0), Vector3(0.6, 1.3, 0.6), Color("#469447", MeshKit.LEAFY), 9)
-	kit.leaves(Vector3(0, 1.1, 0), Vector3(0.8, 1.7, 0.8), 30, 0.16, Color("#4c9a45"), -0.8)
-	return kit.build()
-
-
 ## A bush covered in blossoms, like a hydrangea.
 func _flower_bush(color: Color) -> ArrayMesh:
 	var kit := MeshKit.new()
@@ -640,21 +556,20 @@ func _mushrooms() -> ArrayMesh:
 
 
 ## One group per part of the land, so the ones out of sight cost nothing.
-func _scatter(mesh: ArrayMesh, spots: Array[Vector3], smallest: float, biggest: float, wind: ShaderMaterial, shadows := true, special: ArrayMesh = null, how_many := 0) -> void:
+func _scatter(mesh: ArrayMesh, spots: Array[Vector3], smallest: float, biggest: float, wind: ShaderMaterial, shadows := true) -> void:
 	var groups := {}
 	for i in spots.size():
 		var spot := spots[i]
-		# The first few may have a mesh of their own.
-		var cell := Vector3i(floori(spot.x / PATCH), floori(spot.z / PATCH), 1 if i < how_many else 0)
+		var cell := Vector2i(floori(spot.x / PATCH), floori(spot.z / PATCH))
 		if not groups.has(cell):
 			groups[cell] = []
 		groups[cell].append(spot)
-	for cell: Vector3i in groups:
+	for cell: Vector2i in groups:
 		var group: Array = groups[cell]
 		var instance := MultiMeshInstance3D.new()
 		var multi := MultiMesh.new()
 		multi.transform_format = MultiMesh.TRANSFORM_3D
-		multi.mesh = special if cell.z else mesh
+		multi.mesh = mesh
 		multi.instance_count = group.size()
 		for i in group.size():
 			# Its place decides, so a plant always looks the same.

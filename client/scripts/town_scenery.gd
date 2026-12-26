@@ -1224,9 +1224,9 @@ func _plants() -> void:
 		var at := Vector3(_random.randf_range(1, 53), 0, _random.randf_range(35.8, 43.8))
 		if absf(at.x - 27.0) > 2.2 and not _taken(at):
 			flowers.append(at)
-	_scatter(_tree(Color("#4f9a34")), greens, 0.9, 1.3, MeshKit.windy(0.26, 0.5), true, _tree(Color("#4f9a34"), true), TREES.size())
-	_scatter(_tree(Color("#f27fb8"), true), blossoms, 1.1, 1.3, MeshKit.windy(0.3, 0.5))
-	_scatter(_pine(), pines, 0.9, 1.4, MeshKit.windy(0.13, 0.5))
+	_scatter(Canopy.tree(Color("#4f9a34")), greens, 0.9, 1.3, null)
+	_scatter(Canopy.tree(Color("#f27fb8")), blossoms, 1.1, 1.3, null)
+	_scatter(Canopy.pine(), pines, 0.9, 1.4, null)
 	_scatter(_bush(), bushes, 0.85, 1.2, MeshKit.windy(0.24, 0.05))
 	var bloom: Array = [[], [], []]
 	for i in in_beds.size():
