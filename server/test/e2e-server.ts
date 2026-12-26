@@ -2,7 +2,7 @@
 // POST /test/skip?ms=N moves a server's clock forward.
 // GET /test/suspend suspends everyone. GET /test/code answers with the last emailed code. /test/fb plays the part of Facebook.
 // GET /test/rich gives everyone 500 coins, /test/coins?to=30 that many, /test/points?to=199 so much for levels, /test/give?item=corn&qty=5 those, /test/pantry 10 of everything recipes need, /test/tired 20 energy. /test/graduate finishes everyone's first quests, /test/cash?add=500 gives LlamaCash, /test/saved links everyone's farm to an email, /test/pay pays all open top-ups, /test/license gives everyone the town license for dogs and two paid puppies and kittens. /test/sick makes everyone's bought animals ill, /test/bugs puts a snail on every growing crop, /test/fur?kind=cow&fur=brown+black colors everyone's first animal of a kind, /test/show fills the Animal Show and its stage, /test/album fills everyone's fish page and counts 150 caught fish. GET /test/visitor brings a second player to town, who tells what they heard on /test/heard.
-// GET /test/visitor?at=barangay brings them to the barangay farm instead, and /test/harvested?total=499 sets what was brought in this week.
+// GET /test/visitor?at=home brings them to their own farm, and ?at=visit to the farm of the last player, outside with them. GET /test/visitor?at=barangay brings them to the barangay farm instead, and /test/harvested?total=499 sets what was brought in this week.
 // No festival is held until /test/festival?id= starts one.
 // Every farm starts as one from before players could choose places, with a barn and all homes for animals, until /test/newcomers asks for farms as real new players get them.
 // The weather stays sunny until /test/weather?kind= changes it.
@@ -68,13 +68,24 @@ for (const port of ports) {
     if (url.pathname === '/test/visitor') {
       const token = 'e'.repeat(64);
       game.register(token, { name: 'Kiko', avatar: { skin: '#b57a50', hair: '#2b1d17', shirt: '#4aa564' } });
-      const there = url.searchParams.get('at') === 'barangay';
-      visitor = new WebSocket(`ws://127.0.0.1:${port}/v1/town${there ? '?at=barangay' : ''}`, { headers: { authorization: `Bearer ${token}` } });
-      visitor.on('message', (d) => heard.push(JSON.parse(String(d))));
-      visitor.once('open', () => {
-        visitor!.send(JSON.stringify({ t: 'move', ...(there ? { x: 11.5, z: 16.5 } : { x: 29.5, z: 40.5 }) }));
-        res.end('{}');
-      });
+      const at = url.searchParams.get('at');
+      const spot = { barangay: { x: 11.5, z: 16.5 }, home: { x: 12.5, z: 18.5 }, visit: { x: 11.5, z: 14.5 } }[String(at)] ?? { x: 29.5, z: 40.5 };
+      if (at === 'visit') {
+        const owner = Number(game.db.prepare("SELECT max(id) AS id FROM players WHERE name = 'Tester'").get()!.id);
+        game.ranks.visit(game.authenticate(token), owner, true);
+      }
+      const come = () => {
+        visitor = new WebSocket(`ws://127.0.0.1:${port}/v1/town${at ? `?at=${at}` : ''}`, { headers: { authorization: `Bearer ${token}` } });
+        visitor.on('message', (d) => heard.push(JSON.parse(String(d))));
+        visitor.once('open', () => {
+          if (at === 'home') visitor!.send(JSON.stringify({ t: 'out', on: true, ...spot }));
+          else visitor!.send(JSON.stringify({ t: 'move', ...spot }));
+          res.end('{}');
+        });
+      };
+      // At home nobody comes in while they are still elsewhere.
+      visitor?.close();
+      setTimeout(come, visitor ? 200 : 0);
       return;
     }
     if (url.pathname === '/test/visitor-does') {

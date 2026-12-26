@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { after, test } from 'node:test';
 import { WebSocket } from 'ws';
 import { Admin } from '../src/admin.ts';
-import { Game } from '../src/game.ts';
+import { catalog, Game } from '../src/game.ts';
 import { createApp } from '../src/http.ts';
 import { CAPACITY } from '../src/town.ts';
 import { oldFarms } from './helpers.ts';
@@ -22,15 +22,18 @@ async function setup() {
   app.listen(0, '127.0.0.1');
   await once(app, 'listening');
   const url = `ws://127.0.0.1:${(app.address() as AddressInfo).port}/v1/town`;
-  const visit = async (n: number, name = `Player ${n}`) => {
+  const visit = async (n: number, name = `Player ${n}`, at = '') => {
     game.register(token(n), { name, avatar });
-    const socket = new WebSocket(url, { headers: { authorization: `Bearer ${token(n)}` } });
+    const socket = new WebSocket(url + at, { headers: { authorization: `Bearer ${token(n)}` } });
     const heard: Message[] = [];
+    let refused: Error | undefined;
+    socket.on('error', (e) => (refused = e));
     socket.on('message', (d) => heard.push(JSON.parse(String(d))));
     const next = async (t: string): Promise<Message> => {
       for (let i = 0; i < 700; i++) {
         const at = heard.findIndex((m) => m.t === t);
         if (at >= 0) return heard.splice(at, 1)[0]!;
+        if (refused) throw refused;
         await new Promise((r) => setTimeout(r, 10));
       }
       throw new Error(`${name} never heard ${t}`);
@@ -38,7 +41,11 @@ async function setup() {
     const welcome = await next('welcome');
     return { socket, heard, next, welcome, send: (m: object) => socket.send(JSON.stringify(m)), player: game.authenticate(token(n)) };
   };
-  return { game, app, url, visit };
+  const call = async (n: number, path: string, body?: object): Promise<any> => {
+    const res = await fetch(`${url.replace(/^ws/, 'http').replace(/town$/, '')}${path}`, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${token(n)}` }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    return res.json();
+  };
+  return { game, app, url, visit, call };
 }
 
 test('others in town see new clothes at once', async () => {
@@ -214,4 +221,117 @@ test('suspended and erased players leave the town', async () => {
   game.deletePlayer(a.player);
   assert.equal(game.db.prepare('SELECT count(*) AS n FROM reports').get()!.n, 0);
   assert.equal(game.db.prepare('SELECT count(*) AS n FROM hidden_players').get()!.n, 0);
+});
+
+test('friends see each other on a farm while both are outside, and what changes there', async () => {
+  const { game, visit, call, app } = await setup();
+  const [a, b] = [await visit(1, 'Owner', '?at=home'), await visit(2)];
+  assert.deepEqual(a.welcome.people, []);
+  game.db.prepare('UPDATE players SET coins = 900').run();
+  await call(2, 'friends/add', { code: (await call(1, 'friends')).code });
+  const { requests } = await call(1, 'friends');
+  await call(1, 'friends/accept', { id: requests[0].id });
+  const friend = requests[0].id;
+
+  // The owner is in the house, so the friend is alone until they come out.
+  assert.equal((await call(2, 'friends/farm', { id: friend })).farm.name, 'Owner');
+  b.socket.close();
+  const guest = await visit(2, 'Player 2', '?at=visit');
+  assert.deepEqual(guest.welcome.people, []);
+  a.send({ t: 'out', on: true, x: 12, z: 14 });
+  const { person } = await guest.next('join');
+  assert.deepEqual([person.name, person.home, person.x, person.z], ['Owner', true, 12, 14]);
+  assert.equal((await a.next('welcome')).people.length === 0, false);
+  guest.send({ t: 'move', x: 13, z: 15 });
+  assert.deepEqual((await a.next('moves')).list[0].slice(1), [13, 15]);
+  guest.send({ t: 'say', what: 'hello' });
+  assert.equal((await a.next('say')).what, 'hello');
+  a.send({ t: 'work', what: 'sow' });
+  assert.deepEqual(await guest.next('emote'), { t: 'emote', id: person.id, what: 'sow' });
+
+  // Work of the owner shows on the friend's screen, and nobody in town sees either of them.
+  const kinds = game.db.prepare('SELECT count(*) AS n FROM decor').get()!.n;
+  game.act(a.player, 'place_decor', { kind: 'fence', x: 12, y: 16, requestId: 'fence-for-friends' });
+  assert.equal((await guest.next('farm_now')).farm.decor.length, Number(kinds) + 1);
+  const c = await visit(3);
+  assert.deepEqual(c.welcome.people, []);
+  assert.equal(app.town.size, 1);
+
+  // Going inside hides the owner again, and closing the farm sends the friend away.
+  a.send({ t: 'out', on: false });
+  assert.equal((await guest.next('leave')).id, person.id);
+  game.act(a.player, 'set_visits', { who: 'nobody', requestId: 'closed-for-now' });
+  assert.equal((await guest.next('farm_now')).farm, null);
+  await assert.rejects(visit(2, 'Player 2', '?at=visit'));
+});
+
+test('an invitation reaches a friend who plays, and only a friend', async () => {
+  const { visit, call, game } = await setup();
+  const [a, b] = [await visit(1, 'Owner', '?at=home'), await visit(2)];
+  await call(2, 'friends/add', { code: (await call(1, 'friends')).code });
+  const { requests: [{ id }] } = await call(1, 'friends');
+  a.send({ t: 'invite', friend: id });
+  assert.equal((await a.next('invite')).status, 'not_friends');
+  await call(1, 'friends/accept', { id });
+  game.act(a.player, 'set_visits', { who: 'nobody', requestId: 'closed-for-now' });
+  a.send({ t: 'invite', friend: id });
+  assert.equal((await a.next('invite')).status, 'closed');
+  game.act(a.player, 'set_visits', { who: 'friends', requestId: 'open-for-friends' });
+  a.send({ t: 'invite', friend: id });
+  assert.deepEqual(await a.next('invite'), { t: 'invite', status: 'sent', name: 'Player 2' });
+  assert.deepEqual(await b.next('invited'), { t: 'invited', name: 'Owner', friend: id });
+  a.send({ t: 'invite', friend: id });
+  assert.equal((await a.next('invite')).status, 'wait');
+  b.socket.close();
+});
+
+test('games on a farm need two players, and pay a few times a day', async () => {
+  const { visit, game, call } = await setup();
+  const a = await visit(1, 'Owner', '?at=home');
+  a.send({ t: 'out', on: true, x: 12, z: 14 });
+  await a.next('welcome');
+  a.send({ t: 'game', kind: 'eggs' });
+  assert.equal((await a.next('party_no')).why, 'alone');
+  game.register(token(2), { name: 'Player 2', avatar });
+  await call(2, 'friends/add', { code: (await call(1, 'friends')).code });
+  const { requests: [{ id }] } = await call(1, 'friends');
+  await call(1, 'friends/accept', { id });
+  await call(2, 'friends/farm', { id });
+  const b = await visit(2, 'Player 2', '?at=visit');
+  const coins = (player: number) => Number(game.db.prepare('SELECT coins FROM players WHERE id = ?').get(player)!.coins);
+  const start = [coins(a.player), coins(b.player)];
+  const things = catalog.party.games.eggs!.things;
+  for (const paid of [true, false]) {
+    if (!paid) game.db.prepare('UPDATE party_days SET games = ?').run(catalog.party.paidPerDay);
+    a.send({ t: 'game', kind: 'constructor' });
+    assert.equal((await a.next('party_no')).why, 'no_room');
+    a.send({ t: 'game', kind: 'eggs' });
+    const party = await b.next('party');
+    assert.deepEqual([party.kind, party.things.length, party.by], ['eggs', things, 'Owner']);
+    b.send({ t: 'game', kind: 'chicks' });
+    assert.equal((await b.next('party_no')).why, 'playing');
+    if (paid) {
+      a.send({ t: 'move', x: 90, z: 90 });
+      a.send({ t: 'catch', n: party.things[0][0] }); // much too far
+    }
+    for (const [i, [n, x, z]] of party.things.entries()) {
+      const who = i === 0 ? b : a;
+      who.send({ t: 'move', x, z });
+      who.send({ t: 'catch', n });
+      if (i === 1) who.send({ t: 'catch', n }); // twice counts once
+      await new Promise((r) => setTimeout(r, 60)); // more at once counts as a flood
+      assert.equal((await b.next('caught')).name, i === 0 ? 'Player 2' : 'Owner');
+    }
+    const [mine, theirs] = [await a.next('party_over'), await b.next('party_over')];
+    assert.equal(mine.all, true);
+    assert.deepEqual(mine.scores, [{ name: 'Owner', count: things - 1 }, { name: 'Player 2', count: 1 }]);
+    assert.deepEqual([mine.coins, theirs.coins], paid ? [15, 10] : [0, 0]);
+    a.send({ t: 'game', kind: 'eggs' });
+    assert.equal((await a.next('party_no')).why, 'wait');
+    a.heard.length = b.heard.length = 0;
+    if (paid) await new Promise((r) => setTimeout(r, 3100));
+  }
+  assert.deepEqual([coins(a.player) - start[0]!, coins(b.player) - start[1]!], [15, 10]);
+  game.deletePlayer(b.player);
+  assert.equal(game.db.prepare('SELECT count(*) AS n FROM party_days').get()!.n, 1);
 });

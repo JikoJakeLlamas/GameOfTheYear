@@ -1,7 +1,7 @@
 class_name Crowd
 extends Node3D
-## The other players in town or on the barangay farm, over a WebSocket: where they are, their greetings and what they write.
-## At home the connection only brings private messages and news.
+## The other players in town, on the barangay farm or on somebody's farm, over a WebSocket: where they are, their greetings and what they write.
+## In the house or in the forest the connection only brings private messages and news.
 
 signal changed(count: int)  # how many players are here, or 0 while not connected
 signal said(what: String)  # the server accepted this player's own greeting
@@ -15,6 +15,16 @@ signal field_changed(news: Dictionary)  # somebody worked on the barangay farm
 signal wrote(line: Dictionary, speaker: Avatar)  # speaker is null for someone who is not here
 signal chat_refused(why: String)
 signal farm_received(farm: Variant)  # someone's farm to visit, or null when they do not allow it
+signal came(player_name: String, owner: bool)  # to the farm where this player is. owner: it is theirs
+signal farm_changed(farm: Variant)  # the visited farm as it is now, or null when it is closed
+signal helped_here  # a friend did something on this player's own farm
+signal invited(player_name: String, friend: int)
+signal invite_answered(status: String, player_name: String)
+signal party_began(party: Dictionary)
+signal party_hopped(things: Array)
+signal party_caught(n: int, player_name: String, mine: bool)
+signal party_ended(result: Dictionary)
+signal party_refused(why: String)
 
 const ELSEWHERE := 4001
 const SIGNED_OUT := 4003
@@ -31,7 +41,9 @@ var _socket: WebSocketPeer
 var _people := {}  # id for this visit -> Avatar
 var _pets := {}  # the same id -> Critter, for those who brought one
 var _me := 0
-var _home := false  # alone on a farm or in the forest
+var _at := ""  # town, barangay, home or visit
+var _out := false  # where others can see this player. In town that is always so
+var _wants_out := false
 var _wanted := false
 var _retry_in := 0.0
 var _retry_wait := 1.0
@@ -44,7 +56,8 @@ func enter(url: String, token: String, at := "") -> void:
 	leave()
 	_url = url.replace("http", "ws") + "/v1/town" + ("?at=" + at if at else "") if url.begins_with("http") else ""
 	_token = token
-	_home = at == "home"
+	_at = at if at else "town"
+	_out = _at != "home"
 	_wanted = true
 	_retry_wait = 1.0
 	_retry_in = 0.0
@@ -58,11 +71,43 @@ func leave() -> void:
 
 
 func is_connected_to_town() -> bool:
-	return _me != 0 and not _home
+	return _me != 0 and _at in ["town", "barangay"]
+
+
+## Where others can see and hear this player, also on a farm.
+func is_out() -> bool:
+	return _me != 0 and _out
 
 
 func is_home() -> bool:
-	return _wanted and _home
+	return _wanted and _at == "home"
+
+
+## On a farm: whether the player is outside, where others there can see them.
+func be_out(on: bool) -> void:
+	_wants_out = on
+	if _me != 0 and _at in ["home", "visit"] and _out != on:
+		_out = on
+		_send({"t": "out", "on": on, "x": snappedf(player.position.x, 0.01), "z": snappedf(player.position.z, 0.01)})
+
+
+func work(what: String) -> void:
+	if _at in ["home", "visit"] and _people.size() > 0:
+		_send({"t": "work", "what": what})
+
+
+func invite(friend: int) -> void:
+	_send({"t": "invite", "friend": friend})
+
+
+func start_party(kind: String) -> void:
+	_send_place()
+	_send({"t": "game", "kind": kind})
+
+
+func catch_thing(n: int) -> void:
+	_send_place()
+	_send({"t": "catch", "n": n})
 
 
 func say(what: String) -> void:
@@ -143,12 +188,12 @@ func _process(delta: float) -> void:
 				if message is Dictionary:
 					_receive(message)
 			_send_in -= delta
-			if _me != 0 and not _home and _send_in <= 0.0 and _sent.distance_to(player.position) > 0.02:
+			if _me != 0 and _out and (_people.size() > 0 or not _at in ["home", "visit"]) and _send_in <= 0.0 and _sent.distance_to(player.position) > 0.02:
 				_send_place()
 		WebSocketPeer.STATE_CLOSED:
 			var code := _socket.get_close_code()
 			_drop()
-			if code == ELSEWHERE and not _home:  # at home it asks again later
+			if code == ELSEWHERE and _at != "home":  # at home it asks again later
 				_wanted = false
 				taken_over.emit()
 			elif code == SIGNED_OUT:
@@ -179,6 +224,7 @@ func _connect_socket() -> void:
 func _drop() -> void:
 	_socket = null
 	_me = 0
+	_out = _at != "home"  # as the server begins a new connection
 	_clear()
 	_retry_in = _retry_wait
 	_retry_wait = minf(_retry_wait * 2.0, 15.0)
@@ -205,8 +251,12 @@ func _receive(message: Dictionary) -> void:
 			_clear()
 			for person: Dictionary in message["people"]:
 				_add(person)
+			be_out.call_deferred(_wants_out)
 		"join":
 			_add(message["person"])
+			_sent = Vector3.INF  # they do not know yet where this player stands
+			if _at in ["home", "visit"]:
+				came.emit(message["person"]["name"], message["person"].get("home", false))
 		"leave":
 			_remove(int(message["id"]))
 		"moves":
@@ -244,12 +294,39 @@ func _receive(message: Dictionary) -> void:
 		"farm":
 			farm_received.emit(message["farm"])
 			return
+		"farm_now":
+			farm_changed.emit(message["farm"])
+			return
+		"changed":
+			helped_here.emit()
+			return
+		"invited":
+			invited.emit(message["name"], int(message["friend"]))
+			return
+		"invite":
+			invite_answered.emit(message["status"], message.get("name", ""))
+			return
+		"party":
+			party_began.emit(message)
+			return
+		"hop":
+			party_hopped.emit(message["list"])
+			return
+		"caught":
+			party_caught.emit(int(message["n"]), message["name"], int(message["id"]) == _me)
+			return
+		"party_over":
+			party_ended.emit(message)
+			return
+		"party_no":
+			party_refused.emit(message["why"])
+			return
 		"quests":
 			quests_changed.emit(message["finished"])
 			return
 		"chat":
 			var writer := int(message["id"])
-			wrote.emit(message, null if _home else player if message["mine"] else _people.get(writer))
+			wrote.emit(message, null if not _out else player if message["mine"] else _people.get(writer))
 			return
 		"chat_no":
 			chat_refused.emit(message["why"])

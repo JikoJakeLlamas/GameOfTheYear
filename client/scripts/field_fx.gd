@@ -152,6 +152,12 @@ func _fly(item: String, i: int, farmer: Node3D, wait: float) -> void:
 
 
 func _tell(text: String, wait: float) -> void:
+	tell(self, Vector3.ZERO, text, wait)
+	_lasts = maxf(_lasts, wait + 1.5)
+
+
+## Words that rise from a place and fade away.
+static func tell(parent: Node3D, at: Vector3, text: String, wait := -0.5) -> void:
 	var label := Label3D.new()
 	label.text = text
 	label.font_size = 80
@@ -163,13 +169,13 @@ func _tell(text: String, wait: float) -> void:
 	label.outline_render_priority = 5
 	label.modulate = Color("#fff2b0")
 	label.outline_modulate = Color("#6b3d10")
-	label.position = Vector3(0, 1.5, 0)
+	label.position = at + Vector3(0, 1.5, 0)
 	label.visible = false
-	add_child(label)
+	parent.add_child(label)
 	var tween := label.create_tween()
 	tween.tween_interval(wait + 0.5)
 	tween.tween_callback(label.show)
-	tween.tween_property(label, "position:y", 2.5, 0.9).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tween.tween_property(label, "position:y", at.y + 2.5, 0.9).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.3).set_delay(0.6)
 	tween.parallel().tween_property(label, "outline_modulate:a", 0.0, 0.3).set_delay(0.6)
-	_lasts = maxf(_lasts, wait + 1.5)
+	tween.tween_callback(label.queue_free)

@@ -122,6 +122,11 @@ var _tracker_text: Label
 var _tracker_tip: Label
 var _tracker_bar: ProgressBar
 var _where := "farm"  # farm, town or visit
+signal invite_pressed(friend: int)
+signal party_pressed(kind: String)
+var company := 0  # other players outside on this farm
+var _party_button: Button
+var _party_sign: Label
 var _shown_in := {}  # button -> the places where it is useful
 var _cover: ColorRect
 var _cover_text: Label
@@ -200,6 +205,15 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_fit_safe_area)
 	_fit_safe_area()
 
+	_party_sign = _label("", 21)
+	_party_sign.name = "PartySign"
+	_party_sign.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_party_sign.offset_top = 18
+	_party_sign.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_party_sign.add_theme_stylebox_override("normal", Ui.plate(26.0, 11.0))
+	_party_sign.visible = false
+	_play.add_child(_party_sign)
+
 	_toast = _label("")
 	_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_toast.offset_top = 96
@@ -260,6 +274,76 @@ func uncover() -> void:
 	tween.tween_callback(_cover.hide)
 
 
+## How many others are outside on this farm.
+func show_company(count: int) -> void:
+	if count != company:
+		company = maxi(0, count)
+		_show_buttons()
+
+
+## The game with friends that goes on, at the top of the screen. Empty for none.
+func show_party(kind: String, found: int, total: int, left_ms: float) -> void:
+	_party_sign.visible = not kind.is_empty() and not photographing
+	if _party_sign.visible:
+		_party_sign.text = "%s  %d of %d    %d s" % [_catalog["party"]["games"][kind]["name"], found, total, ceili(left_ms / 1000.0)]
+
+
+func open_party() -> void:
+	var box := _open_panel("Play together")
+	var rules: Dictionary = _catalog["party"]
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 10)
+	rows.custom_minimum_size.x = 680
+	for kind: String in rules["games"]:
+		var game: Dictionary = rules["games"][kind]
+		var row := _card(rows, 8)
+		row.add_child(_picture({"chicks": "chicken", "eggs": "egg"}[kind], 84))
+		var words := VBoxContainer.new()
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		words.alignment = BoxContainer.ALIGNMENT_CENTER
+		words.add_child(_label(game["name"], 22))
+		words.add_child(_label({"chicks": "%d chicks ran away and keep running.\nCatch them all in %d seconds!", "eggs": "%d painted eggs lie around the farm.\nFind them all in %d seconds!"}[kind] % [int(game["things"]), int(game["seconds"])], 17))
+		row.add_child(words)
+		row.add_child(_button("Party_" + kind, "Start", func() -> void:
+			close_modal()
+			party_pressed.emit(kind), GREEN))
+	box.add_child(rows)
+	box.add_child(_centered_line("Everyone on this farm plays. All found: %d coins each, and %d more for the best.\nThe first %d games of a day give coins." % [int(rules["coins"]), int(rules["best"]), int(rules["paidPerDay"])]))
+	_closable(box)
+	box.add_child(_button("PartySay", "Say or show something", func() -> void: greet_pressed.emit(), BLUE))
+
+
+func open_party_result(kind: String, result: Dictionary) -> void:
+	var box := _open_panel("You found them all!" if result["all"] else "Time is up!")
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 6)
+	rows.custom_minimum_size.x = 460
+	for i in mini(5, result["scores"].size()):
+		var row := _card(rows, 6)
+		row.add_child(_picture("star" if i == 0 else {"chicks": "chicken", "eggs": "egg"}[kind], 44))
+		var who := _label(result["scores"][i]["name"], 21)
+		who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(who)
+		row.add_child(_label(str(int(result["scores"][i]["count"])), 24))
+	box.add_child(rows)
+	if result["scores"].is_empty():
+		box.add_child(_centered_line("Nobody found one this time."))
+	if int(result["coins"]) > 0:
+		box.add_child(_centered_line("+%d coins for you!" % int(result["coins"])))
+	if company > 0:
+		box.add_child(_button("PartyAgain", "Play again", func() -> void:
+			close_modal()
+			party_pressed.emit(kind), GREEN))
+	_closable(box)
+
+
+func open_invitation(who: String, friend: int) -> void:
+	var box := _open_panel("%s invites you!" % who)
+	box.add_child(_centered_line("Come to their farm. You can help there,\nchat and play games together."))
+	box.add_child(_button("AcceptInvite", "Go there now", func() -> void: friend_action.emit("/farm", {"id": friend}), GREEN))
+	box.add_child(_button("Later", "Not now", close_modal, BROWN))
+
+
 func set_place_title(title: String) -> void:
 	_place.text = title
 
@@ -274,7 +358,9 @@ func _show_buttons() -> void:
 	for control: Control in _shown_in:
 		control.visible = _where in _shown_in[control] and not is_building() and not arranging
 	_arrange_shelf()
-	chat.settle(_where in ["town", "barangay"])
+	chat.settle(_where in ["town", "barangay"] or company > 0 and _where in ["farm", "visit"])
+	if _party_button and company == 0:
+		_party_button.visible = false
 	if _plow_button:
 		_plow_button.visible = _where == "farm" and not arranging
 		Ui.disc(_plow_button, "green" if is_laying() else "")
@@ -2776,7 +2862,7 @@ func open_friends(list: Dictionary) -> void:
 	var mine := _label("Your friend code:  %s-%s" % [code.left(4), code.right(4)], 21)
 	mine.name = "FriendCode"
 	box.add_child(mine)
-	box.add_child(_label("Give it only to people you know.", 16))
+	box.add_child(_label("Give it only to people you know. Invite friends who play now to your farm, and play games together there!", 16))
 	var adding := HBoxContainer.new()
 	adding.add_theme_constant_override("separation", 12)
 	var edit := LineEdit.new()
@@ -2798,7 +2884,12 @@ func open_friends(list: Dictionary) -> void:
 	for friend: Dictionary in list["friends"]:
 		var id := int(friend["id"])
 		var status: Array = {"town": ["In town", Ui.GOOD], "online": ["Playing now", Ui.GOOD], "offline": ["Not playing", Ui.QUIET]}[friend["status"]]
+		var invite := _button("Invite_%d" % id, "Invite", func() -> void:
+			close_modal()
+			invite_pressed.emit(id), GREEN)
+		invite.disabled = friend["status"] == "offline"
 		_friend_row(rows, friend["name"], status[0], status[1], [
+			invite,
 			_button("WriteFriend_%d" % id, "Chat", func() -> void:
 				close_modal()
 				_fold("chat", false)
@@ -5202,10 +5293,11 @@ func _build_controls() -> void:
 		"arrange": [Vector2(-242, -124), open_furniture],
 		"heart": [Vector2(-142, -146), func() -> void: heart_pressed.emit()],
 		"photo": [Vector2(-206, -318), func() -> void: photo_pressed.emit()],
+		"party": [Vector2(-322, -226), open_party],
 	}
 	for id: String in actions:
 		var first: bool = actions[id][0] == Vector2(-142, -146)  # what is done most in a place
-		var button := _icon_button(id, {"arrange": "Edit home"}.get(id, id.capitalize()), actions[id][1], 126 if first else 80 if id == "photo" else 94, "green" if first else "")
+		var button := _icon_button(id, {"arrange": "Edit home", "party": "Play"}.get(id, id.capitalize()), actions[id][1], 126 if first else 80 if id == "photo" else 94, "green" if first else "")
 		if id == "ride":
 			_ride_button = button
 		if id == "gather":
@@ -5228,9 +5320,12 @@ func _build_controls() -> void:
 		_play.add_child(button)
 		if id == "heart":
 			_heart_button = button
+		if id == "party":
+			_party_button = button
+			(button.get_child(0) as TextureRect).texture = load("res://art/balloons.png")
 		if id == "fish":
 			_fish_label = button.get_child(1)
-		_shown_in[button] = {"shop": ["farm", "town", "room"], "gather": ["forest"], "work": ["barangay"], "goal": ["barangay"], "help": ["visit"], "ride": ["farm", "town", "visit", "forest", "barangay"], "outside": ["room", "guest", "glass"], "arrange": ["room"], "town": ["farm", "visit", "forest", "barangay"], "greet": ["town", "barangay"], "farm": ["town"], "fish": ["town"], "heart": ["visit"], "photo": ["farm", "town", "visit", "forest", "barangay", "room", "guest", "glass"]}.get(id, ["farm"])
+		_shown_in[button] = {"shop": ["farm", "town", "room"], "gather": ["forest"], "work": ["barangay"], "goal": ["barangay"], "help": ["visit"], "ride": ["farm", "town", "visit", "forest", "barangay"], "outside": ["room", "guest", "glass"], "arrange": ["room"], "town": ["farm", "visit", "forest", "barangay"], "greet": ["town", "barangay"], "farm": ["town"], "fish": ["town"], "heart": ["visit"], "party": ["farm", "visit"], "photo": ["farm", "town", "visit", "forest", "barangay", "room", "guest", "glass"]}.get(id, ["farm"])
 	_show_buttons()
 	_arrange_bar = HBoxContainer.new()
 	_arrange_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 24)

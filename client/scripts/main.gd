@@ -22,6 +22,14 @@ const SOUNDS := {
 ## How the farmer moves while doing it.
 const WORK := {"plant": "sow", "plant_tree": "sow", "harvest": "pull", "pick": "pull"}
 const MESSAGES := {
+	"party_alone": "Invite a friend first. You need two players or more.",
+	"party_playing": "There is a game already. Join in!",
+	"party_wait": "One moment. Then you can start the next one.",
+	"party_no_room": "There is no room for this game here.",
+	"invite_offline": "They are not playing right now.",
+	"invite_closed": "Your farm is closed for visits. Open it under Account, Settings.",
+	"invite_not_friends": "You are no longer friends.",
+	"invite_wait": "One moment. Then you can invite the next friend.",
 	"offline": "No connection. Please try again.",
 	"not_ready": "Not ready yet.",
 	"not_enough_items": "You don't have enough of that.",
@@ -186,6 +194,8 @@ var _face_taken: Variant  # when the picture from Facebook that is shown was tak
 var _busy := false
 var _last_result := {}  # what the server said about the latest action
 var _travelling := false
+var _party: PartyField  # a game with friends on this farm, or null
+var _party_info := {}  # its kind and total, and when it ends in _party_info["ends"], in milliseconds of this device
 var _payment_left := 0.0
 var _asking_payment := false
 var _told_pets := false  # why they stayed at home, once each time the game is opened
@@ -264,7 +274,7 @@ func _ready() -> void:
 	hud.travel_pressed.connect(_walk_out)
 	hud.greet_pressed.connect(func() -> void: hud.open_greetings(catalog["greetings"], crowd.hidden))
 	hud.greeting_chosen.connect(func(what: String) -> void:
-		if crowd.is_connected_to_town():
+		if crowd.is_out():
 			crowd.say(what)
 		else:
 			_explain("not_in_town"))
@@ -338,6 +348,31 @@ func _ready() -> void:
 			Sounds.play("oops", -4.0)
 			_explain(result))
 	crowd.changed.connect(_show_crowd)
+	crowd.came.connect(func(who: String, owner: bool) -> void:
+		Sounds.play("chime", -7.0, 0.0)
+		hud.toast("%s is here too!" % who if place != farm else "%s came to your farm!" % who))
+	crowd.farm_changed.connect(_refresh_visited)
+	crowd.helped_here.connect(_connect_again)
+	hud.invite_pressed.connect(crowd.invite)
+	crowd.invite_answered.connect(func(status: String, who: String) -> void:
+		if status == "sent":
+			hud.toast("Invitation sent! Wait for %s on your farm." % who, 3.5)
+		else:
+			_explain("invite_" + status))
+	crowd.invited.connect(func(who: String, friend: int) -> void:
+		Sounds.play("chime", -4.0, 0.0)
+		if is_playing() and not hud.is_modal_open() and not hud.planning and not hud.is_building() and not _travelling and not hud.photographing and not angler.active and _party == null:
+			hud.open_invitation(who, friend)
+		else:
+			hud.toast("%s invites you to their farm! Look under Friends." % who, 4.0))
+	hud.party_pressed.connect(crowd.start_party)
+	crowd.party_began.connect(_begin_party)
+	crowd.party_hopped.connect(func(things: Array) -> void:
+		if _party:
+			_party.hop(things))
+	crowd.party_caught.connect(_party_catch)
+	crowd.party_ended.connect(_end_party)
+	crowd.party_refused.connect(func(why: String) -> void: _explain("party_" + why))
 	crowd.taken_over.connect(func() -> void: hud.toast("Your farmer is in town on another device."))
 	crowd.signed_out.connect(_ping)
 	crowd.quests_changed.connect(func(finished: Array) -> void:
@@ -956,6 +991,8 @@ func _travel(their_farm := {}, wanted := "") -> void:
 			crowd.get_parent().remove_child(crowd)
 		place.add_child(crowd)
 		crowd.enter(api.base_url, api.token, "barangay" if place == barangay else "")
+	elif visiting:
+		_bring_crowd("visit")
 	else:
 		_listen_at_home()
 	_travelling = false
@@ -970,13 +1007,81 @@ func _travel(their_farm := {}, wanted := "") -> void:
 
 ## Private messages also reach players who are not in town.
 func _listen_at_home() -> void:
-	if crowd.is_home():
-		return
+	if not crowd.is_home():
+		_bring_crowd("home")
+	_step_out()
+
+
+## To the other players on a farm: this one, or the one that is visited.
+func _bring_crowd(at: String) -> void:
 	crowd.leave()
 	if crowd.get_parent():
 		crowd.get_parent().remove_child(crowd)
 	add_child(crowd)
-	crowd.enter(api.base_url, api.token, "home")
+	crowd.enter(api.base_url, api.token, at)
+	_step_out()
+
+
+## Others on a farm see each other outside, and not in the house or in the forest.
+func _step_out() -> void:
+	crowd.be_out(visited != null and place == visited or place == farm and farm.settled)
+
+
+# --- Games with friends on a farm ---
+
+func _begin_party(info: Dictionary) -> void:
+	_drop_party()
+	if not place is Farm:
+		return
+	_party_info = {"kind": info["kind"], "total": int(info["total"]), "ends": Time.get_ticks_msec() + float(info["left"]), "mine": 0}
+	_party = PartyField.new()
+	place.add_child(_party)
+	_party.begin(info["kind"], info["things"], avatar)
+	hud.close_modal()
+	hud.stop_building()
+	Sounds.play("fanfare", -6.0, 0.0)
+	hud.toast({"chicks": "The chicks ran away! Catch them together: walk up to them.", "eggs": "Painted eggs lie all over the farm! Find them together: walk over them."}[info["kind"]], 4.0)
+	_show_party()
+
+
+func _show_party() -> void:
+	if _party:
+		hud.show_party(_party_info["kind"], _party_info["total"] - _party.left(), _party_info["total"], maxf(0.0, _party_info["ends"] - Time.get_ticks_msec()))
+	else:
+		hud.show_party("", 0, 0, 0.0)
+
+
+func _drop_party() -> void:
+	if _party and is_instance_valid(_party):
+		_party.queue_free()
+	_party = null
+	hud.show_party("", 0, 0, 0.0)
+
+
+func _party_catch(n: int, who: String, mine: bool) -> void:
+	if _party == null:
+		return
+	var at := _party.take(n)
+	if at != Vector3.INF:
+		Sounds.play("pop", -4.0 if mine else -12.0)
+		_party_info["mine"] += 1 if mine else 0
+		FieldFx.tell(place, at, "+1" if mine else who)
+	_show_party()
+
+
+func _end_party(result: Dictionary) -> void:
+	if _party == null:
+		return
+	var kind: String = _party_info["kind"]
+	_drop_party()
+	Sounds.play("fanfare" if result["all"] else "chime", -4.0, 0.0)
+	avatar.emote("cheer" if result["all"] else "clap")
+	if int(result["coins"]) > 0:
+		_connect_again()
+	if hud.is_modal_open() or hud.is_building() or hud.photographing:
+		hud.toast("The game is over. %s" % ("+%d coins!" % result["coins"] if int(result["coins"]) > 0 else "Well done!"), 3.0)
+	else:
+		hud.open_party_result(kind, result)
 
 
 func _hear(line: Dictionary, speaker: Avatar) -> void:
@@ -1003,6 +1108,9 @@ func _show_only_here() -> void:
 		if each:
 			each.visible = each == place
 			each.process_mode = PROCESS_MODE_INHERIT if each == place else PROCESS_MODE_DISABLED
+	if _party and (not is_instance_valid(_party) or _party.get_parent() != place):
+		_drop_party()
+	_step_out()
 
 
 ## From the map. where is farm, town, forest or barangay.
@@ -1315,10 +1423,43 @@ func _sleep() -> void:
 		hud.uncover()
 
 
+## The owner or a friend changed something while this player is there.
+func _refresh_visited(their_farm: Variant) -> void:
+	if visited == null or place != visited or _travelling:
+		return
+	if their_farm == null:
+		hud.toast("This farm is closed for visits now.")
+		_travel({}, "town")
+		return
+	var moved := visited.set_land(int(their_farm["land"]), their_farm["layout"])
+	_fill_visited(their_farm)
+	_visited_herd.set_animals(their_farm["animals"])
+	_visited_herd.set_pets(their_farm["pets"])
+	if moved:
+		_visited_herd.find_homes()
+	visited.refresh(now_ms())
+	_visited_herd.refresh(now_ms())
+	if not visited.can_stand(avatar.position) or moved:
+		avatar.position = visited.way_out(avatar.position)
+
+
 func _build_visited(their_farm: Dictionary) -> Farm:
 	visited = Farm.new()
 	visited.build(catalog, int(their_farm["land"]), their_farm["layout"])
 	visited.title = "%s's farm" % their_farm["name"]
+	_fill_visited(their_farm)
+	add_child(visited)
+	_visited_herd = Herd.new()
+	_visited_herd.setup(catalog, visited, avatar, true)
+	add_child(_visited_herd)
+	_visited_herd.set_animals(their_farm["animals"])
+	_visited_herd.set_pets(their_farm["pets"])
+	visited.refresh(now_ms())
+	_visited_herd.refresh(now_ms())
+	return visited
+
+
+func _fill_visited(their_farm: Dictionary) -> void:
 	visited.set_ground(their_farm["ground"]["kinds"], their_farm["ground"].get("felled", []))
 	visited.plantings = their_farm["plantings"]
 	visited.set_decor(their_farm["decor"])
@@ -1331,15 +1472,6 @@ func _build_visited(their_farm: Dictionary) -> Farm:
 	_visited_room = their_farm["room"]
 	_visited_house = their_farm["house"]
 	hud.show_heart(their_farm["hearted"])
-	add_child(visited)
-	_visited_herd = Herd.new()
-	_visited_herd.setup(catalog, visited, avatar, true)
-	add_child(_visited_herd)
-	_visited_herd.set_animals(their_farm["animals"])
-	_visited_herd.set_pets(their_farm["pets"])
-	visited.refresh(now_ms())
-	_visited_herd.refresh(now_ms())
-	return visited
 
 
 ## Matches the sky to the time and weather that all players share.
@@ -1371,6 +1503,9 @@ func _look_up() -> void:
 
 
 func _show_crowd(count: int) -> void:
+	hud.show_company(count - 1 if place is Farm else 0)
+	if place is Farm:
+		hud.set_place_title(place.title + (": %d players" % count if count > 1 else ""))
 	if place == town or place == barangay:
 		hud.set_place_title(place.title + (": only you" if count == 1 else ": %d players" % count if count > 1 else ": connecting"))
 	if place == barangay and count > 0 and not _travelling:
@@ -1457,7 +1592,9 @@ func perform(action: String, params: Dictionary) -> bool:
 		await get_tree().process_frame
 	_busy = true
 	if WORK.has(params.get("what", action) if action == "work_field" else action):
-		avatar.emote.call_deferred(WORK[params.get("what", action)] if action == "work_field" else WORK[action])  # at once, also when the answer takes a while
+		var move: String = WORK[params.get("what", action)] if action == "work_field" else WORK[action]
+		avatar.emote.call_deferred(move)  # at once, also when the answer takes a while
+		crowd.work(move)
 	var reply := await api.act(action, params)
 	_busy = false
 	if not reply["ok"]:
@@ -1500,6 +1637,7 @@ func perform(action: String, params: Dictionary) -> bool:
 		herd.move_to(farm)
 		camera.snap()
 		hud.uncover()
+		_step_out()
 	elif dragged:
 		if place == farm:
 			avatar.walk(PackedVector3Array())  # the way there may lead through the building now
@@ -1818,6 +1956,10 @@ func _process(delta: float) -> void:
 			barangay.refresh(now_ms())
 	if angler.active and hud.is_modal_open():
 		_stop_fishing()
+	if _party:
+		for n in _party.close_by():
+			crowd.catch_thing(n)
+		_show_party()
 	if not _plan.is_empty() and not _busy:
 		_follow_plan(delta)
 	if room and place == room:
@@ -2249,6 +2391,11 @@ func tap(screen: Vector2) -> void:
 		else:
 			hud.open_pet(int(pet.info["id"]))
 		return
+	if place is Farm and (hud.seed_crop + hud.sapling).is_empty():
+		var friend := crowd.person_at(from, direction)
+		if friend != 0:
+			hud.open_player(friend, crowd.name_of(friend), crowd.title_of(friend))
+			return
 	if place == town:
 		_tap_town(from, direction)
 		return
@@ -2556,7 +2703,7 @@ func _show_move(what: String) -> void:
 	if avatar.is_walking() or angler.active:
 		return
 	avatar.emote(what)
-	if place == town or place == barangay:
+	if crowd.is_out():
 		crowd.emote(what)
 
 
@@ -2767,6 +2914,7 @@ func _helped(result: Dictionary) -> String:
 			visited.trees[tile]["readyAt"] = result["readyAt"]
 		_show_harvest(visited, result["gone"].map(func(gone: Dictionary) -> Dictionary: return visited.planting_at(Vector2i(int(gone["x"]), int(gone["y"])))).filter(func(p: Dictionary) -> bool: return not p.is_empty()), result["produce"], int(result["amount"]))
 		avatar.emote("pull")
+		crowd.work("pull")
 		for gone: Dictionary in result["gone"]:
 			visited.plantings.erase(visited.planting_at(Vector2i(int(gone["x"]), int(gone["y"]))))
 		Sounds.play("harvest", -4.0)

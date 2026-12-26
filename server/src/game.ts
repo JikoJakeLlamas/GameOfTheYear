@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import catalogJson from './catalog.json' with { type: 'json' };
+import { PARTY_SCHEMA, type PartyCatalog } from './parties.ts';
 import { QUEST_SCHEMA, type QuestCatalog, Quests } from './quests.ts';
 import { RANK_SCHEMA, Ranks } from './ranks.ts';
 import { Bank, BANK_SCHEMA, type BankCatalog } from './bank.ts';
@@ -103,6 +104,7 @@ export type Catalog = {
   nursery: NurseryCatalog;
   house: { paintPrice: number; roof: string[]; walls: string[]; tiers: HomeTier[] }; // the first colors are free
   quests: QuestCatalog;
+  party: PartyCatalog;
   greetings: Record<string, { text: string; move: string }>;
   moves: Record<string, { name: string; stays?: boolean }>; // those that stay last until the player walks
   hairstyles: Record<string, string[]>; // for each body, the free ones first. The first one is used when none was chosen.
@@ -404,7 +406,7 @@ export class Game {
     this.now = now;
     this.weather = new Weather(now);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + STABLE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA + FOREST_SCHEMA + FESTIVAL_SCHEMA + HELP_SCHEMA + BAZAAR_SCHEMA + BARANGAY_SCHEMA + DELIVERY_SCHEMA + HOME_SCHEMA + ALBUM_SCHEMA + RANCH_SCHEMA + LAYOUT_SCHEMA + SHOW_SCHEMA + GREENHOUSE_SCHEMA + WALLET_SCHEMA);
+    this.db.exec(SCHEMA + QUEST_SCHEMA + RANK_SCHEMA + ROOM_SCHEMA + BANK_SCHEMA + HEALTH_SCHEMA + GARAGE_SCHEMA + STABLE_SCHEMA + WORKSHOP_SCHEMA + PETS_SCHEMA + FOREST_SCHEMA + FESTIVAL_SCHEMA + HELP_SCHEMA + BAZAAR_SCHEMA + BARANGAY_SCHEMA + DELIVERY_SCHEMA + HOME_SCHEMA + ALBUM_SCHEMA + RANCH_SCHEMA + LAYOUT_SCHEMA + SHOW_SCHEMA + GREENHOUSE_SCHEMA + WALLET_SCHEMA + PARTY_SCHEMA);
     this.quests = new Quests(this.db, now, (id, { coins, items }) => {
       if (coins) this.db.prepare('UPDATE players SET coins = coins + ? WHERE id = ?').run(coins, id);
       for (const [item, qty] of Object.entries(items ?? {})) if (qty) this.addItem(id, item, qty);

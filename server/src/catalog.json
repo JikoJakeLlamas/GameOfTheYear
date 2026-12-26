@@ -748,6 +748,13 @@
       "well": "I hope you have a good day."
     }
   },
+  "party": {
+    "games": {
+      "chicks": { "name": "Catch the chicks", "seconds": 60, "things": 12, "hopSeconds": 4 },
+      "eggs": { "name": "Egg hunt", "seconds": 60, "things": 18 }
+    },
+    "atLeast": 2, "reach": 2.2, "coins": 10, "some": 5, "best": 5, "paidPerDay": 3
+  },
   "greetings": {
     "hello": { "text": "Hello!", "move": "wave" },
     "welcome": { "text": "Nice to meet you!", "move": "wave" },

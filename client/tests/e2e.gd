@@ -144,6 +144,8 @@ func _ready() -> void:
 		await run_land()
 		await run_trees()
 		await run_fishing()
+	elif scenario == "together":
+		await run_together()
 	elif scenario == "friends":
 		await run_weather()
 		await run_friends()
@@ -1998,6 +2000,121 @@ func run_weather() -> void:
 	check(find("Weather").tooltip_text == "Clear" and find("Weather").text == "10:00 PM", "the clock and weather follow the game's day")
 	Daylight.fixed_hour = 10.0
 	await game._connect_again()
+
+
+## Two friends on one farm: they see each other, play a game, and go to the farm of the other.
+func run_together() -> void:
+	await call_test("graduate")
+	await call_test("visitor")
+	await press(find("Social"))
+	await until(func() -> bool: return find("FriendCode") != null)
+	var code: String = (find("FriendCode") as Label).text.right(9)
+	await press(find("Close"))
+	await visitor_calls("friends/add", {"code": code})
+	await press(find("Social"))
+	await until(func() -> bool: return find("Accept_*") != null)
+	await press(find("Accept_*"))
+	await until(func() -> bool: return find("Invite_*") != null)
+	check(panel_fits() and not (find("Invite_*") as Button).disabled, "a friend who plays can be invited")
+	await shot("400-friends")
+	await press(find("Invite_*"))
+	await until(func() -> bool: return game.hud._toast.text.begins_with("Invitation sent!"))
+	check((await call_test("heard"))["heard"].any(func(m: Dictionary) -> bool: return m["t"] == "invited" and m["name"] == "Tester"), "the invitation arrives")
+
+	# Kiko comes.
+	game.avatar.position = game.farm.center(Vector2i(10, 13))
+	game.camera.snap()
+	check(not find("Party").is_visible_in_tree(), "alone there is no Play button")
+	await call_test("visitor?at=visit")
+	await until(func() -> bool: return game.crowd._people.size() == 1)
+	check(game.hud._toast.text == "Kiko came to your farm!", "it says who came")
+	await until(func() -> bool: return find("Party").is_visible_in_tree())
+	check(game.hud._place.text == "My Farm: 2 players", "the sign counts the players")
+	await visitor_does({"t": "say", "what": "hello"})
+	await wait(0.6)
+	await shot("401-kiko-came")
+	var kiko: Avatar = game.crowd._people.values()[0]
+	check(kiko.visible and kiko.position.distance_to(Vector3(11.5, 0, 14.5)) < 1.0, "the friend stands on the farm")
+	await click(game.camera.unproject_position(kiko.position + Vector3(0, 0.9, 0)))
+	await until(func() -> bool: return find("WriteTo") != null)
+	await press(find("Close"))
+
+	# In the house nobody sees the other.
+	game._go_inside()
+	await until(func() -> bool: return game.place == game.room and not game.hud._cover.visible)
+	await until(func() -> bool: return game.crowd._people.is_empty())
+	check(true, "in the house a player is alone")
+	await press(find("Outside"))
+	await until(func() -> bool: return game.place == game.farm and game.crowd._people.size() == 1 and not game.hud._cover.visible)
+
+	# The chicks run away, and both catch them.
+	await press(find("Party"))
+	await until(func() -> bool: return find("Party_chicks") != null)
+	check(panel_fits(), "the games fit the screen")
+	await shot("402-games")
+	var before := coins()
+	await press(find("Party_chicks"))
+	await until(func() -> bool: return game._party != null)
+	check(game._party.left() == 12 and find("PartySign").is_visible_in_tree(), "twelve chicks ran away")
+	game.avatar.position += Vector3(0, 0, -1)
+	await wait(1.0)
+	await shot("403-chicks")
+	var first: int = game._party._things.keys()[0]
+	var at: Vector3 = game._party._spots[first].position
+	await visitor_does({"t": "move", "x": at.x, "z": at.z})
+	await visitor_does({"t": "catch", "n": first})
+	await wait(0.25)
+	check(not game._party._things.has(first), "what a friend catches is gone")
+	await shot("404-caught")
+	for i in 90:
+		if game._party == null:
+			break
+		var chicks: Array = game._party._things.values()
+		if not chicks.is_empty():
+			game.avatar.position = chicks[0].position + Vector3(0.3, 0, 0.3)
+		await wait(0.2)
+	await until(func() -> bool: return find("PartyAgain") != null)
+	check(panel_fits(), "the result fits the screen")
+	await until(func() -> bool: return coins() == before + 15)
+	check(true, "both found them all, and the best gets more")
+	await wait(0.3)
+	await shot("405-result")
+	await press(find("Close"))
+	await wait(3.0)
+	await press(find("Party"))
+	await press(find("Party_eggs"))
+	await until(func() -> bool: return game._party != null)
+	await wait(0.8)
+	await shot("406-eggs")
+	check(game._party_info["total"] == 18 and game._party.left() > 12, "eighteen eggs lie in the grass")
+	await skip(61_000)
+	await until(func() -> bool: return game._party == null)
+	check(find("PartySign") == null or not find("PartySign").is_visible_in_tree(), "the time ends the game")
+	await press(find("Close"))
+
+	# Kiko goes home and invites back.
+	await call_test("visitor?at=home")
+	await until(func() -> bool: return game.crowd._people.is_empty())
+	check(not find("Party").is_visible_in_tree() and game.hud._place.text == "My Farm", "alone again")
+	var friend := int((await visitor_calls("friends"))["friends"][0]["id"])
+	await visitor_does({"t": "invite", "friend": friend})
+	await until(func() -> bool: return find("AcceptInvite") != null)
+	check(panel_fits(), "the invitation fits the screen")
+	await shot("407-invitation")
+	await press(find("AcceptInvite"))
+	await until(func() -> bool: return game.place == game.visited and not game.hud._cover.visible)
+	await until(func() -> bool: return game.crowd._people.size() == 1)
+	check(game.hud._toast.text == "Kiko is here too!" or game.hud._place.text == "Kiko's farm: 2 players", "the owner is outside")
+	await wait(0.6)
+	await shot("408-at-kikos")
+	var fences: int = game.visited.decor.size()
+	await call_test("rich")
+	await visitor_acts({"action": "place_decor", "kind": "fence", "x": 12, "y": 16})
+	await until(func() -> bool: return game.visited.decor.size() == fences + 1)
+	check(true, "what the owner builds shows at once")
+	await visitor_acts({"action": "set_visits", "who": "nobody"})
+	await until(func() -> bool: return game.place == game.town and not game.hud._cover.visible)
+	check(true, "a closed farm sends the visitors to town")
 
 
 func run_friends() -> void:

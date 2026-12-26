@@ -16,7 +16,7 @@ const batches = [
   { trees: 8807, ranks: 8809, pets: 8811, premium: 8833 },
   { pasture: 8808, house: 8810, forest: 8812 },
   { festival: 8813, helping: 8814, bazaar: 8815 },
-  { photo: 8816, barangay: 8817, horses: 8818, chat: 8834 },
+  { photo: 8816, barangay: 8817, horses: 8818, chat: 8834, together: 8841 },
   { deliveries: 8819, homes: 8820, show: 8824 },
   { album: 8821, ranch: 8822, babies: 8823 },
   { greenhouse: 8825, guide: 8827, lessons: 8828 },
