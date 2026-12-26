@@ -44,6 +44,8 @@ signal payment_checked
 signal trick_pressed(id: int, trick: String)
 signal ride_pressed(on: Dictionary)  # what the ride action wants: a kind of vehicle, a horse, or null to get off
 signal inside_pressed
+signal edit_home_pressed
+signal cut_picked(tile: Vector2i)
 signal furniture_picked(kind: String)
 signal stairs_picked(design: String)
 signal arrange_pressed(what: String)  # turn, place, away or done
@@ -160,6 +162,8 @@ var _may_help := false
 var _heart_button: Button
 var arranging := false  # furniture, inside the house
 var _arrange_bar: HBoxContainer
+var wall_tool := ""  # while building inside: room_wall, room_door or remove
+var _wall_bar: HBoxContainer
 var _ride_button: Button
 var _groom_pick := {}  # horse id -> the coat and the cloth chosen in the stable
 var _paint_pick := {}  # vehicle -> the color chosen in the shop
@@ -332,6 +336,7 @@ func show_state(state: Dictionary, catalog: Dictionary) -> void:
 		_draw_portrait(state["avatar"])
 	_draw_hotbar()
 	_draw_build_bar()
+	_draw_wall_bar()
 	_draw_tracker()
 	_show_badge("craft", _finished_crafts())
 	_draw_sky()
@@ -945,6 +950,17 @@ func _tree_rows(box: VBoxContainer) -> void:
 		_buy_part(card, tree["sapling"], [1])
 		_sell_part(card, tree["produce"])
 	_scrolled(box, grid, "Market_trees", MARKET_ROOM)
+	for kind: String in Farm.DECOR_TREES:
+		var card := _shop_card(grid, kind, _catalog["items"][kind]["name"], "Only for looks • You have %d" % owned(kind))
+		var price := 0 if owned(kind) > 0 else int(_catalog["decor"][kind]["price"])
+		var plant := _button("Plant_" + kind, "Plant it" if price == 0 else "Plant: %d coins" % price, func() -> void:
+			close_modal()
+			if _where == "farm":
+				_start_building(kind)
+			else:
+				toast("Go home to your farm to plant it."), BLUE)
+		plant.disabled = price > int(_state["coins"])
+		card.add_child(_small(plant))
 	box.add_child(_centered_line("Trees stay and give fruit again every few hours. You have %d of %d trees." % [_state["trees"].size(), int(_catalog["land"][int(_state["land"]) - 1]["trees"])]))
 
 
@@ -954,6 +970,32 @@ func ask_dig_up(tile: Vector2i, kind: String) -> void:
 	box.add_child(_button("DigUp", "Dig it up", func() -> void:
 		close_modal()
 		action_requested.emit("remove_tree", {"x": tile.x, "y": tile.y}), RED))
+	box.add_child(_button("CutInstead", "Cut it down for wood", func() -> void: cut_picked.emit(tile), BROWN))
+	box.add_child(_button("Back", "Leave it", close_modal, GREEN))
+
+
+## thing: as Farm.thing_under says it. grown: whether it gives all its wood.
+func ask_cut(thing: Dictionary, grown: bool) -> void:
+	var rules: Dictionary = _catalog["cutting"]
+	var kind: String = thing["kind"]
+	var called: String = _catalog["trees"][kind]["name"] if thing["what"] == "tree" else _catalog["items"][kind]["name"]
+	var wood := int(rules["wood"][kind]) if grown else int(rules["young"])
+	var box := _open_panel("Cut down this %s?" % called.to_lower())
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	for icon: String in ["axe", "wood"]:
+		row.add_child(_picture(icon, 72))
+	row.add_child(_label("You get %d wood.\nThe market buys it for %d coins each." % [wood, int(_catalog["items"]["wood"]["sellPrice"])], 20))
+	box.add_child(row)
+	var order := {"x": thing["at"].x, "y": thing["at"].y}
+	if thing["what"] == "wild":
+		order["wild"] = kind
+	var cut := _button("CutDown", "Cut it down: %d coins" % int(rules["price"]), func() -> void:
+		close_modal()
+		action_requested.emit("cut_tree", order), RED)
+	cut.disabled = int(_state["coins"]) < int(rules["price"])
+	box.add_child(cut)
 	box.add_child(_button("Back", "Leave it", close_modal, GREEN))
 
 
@@ -1444,7 +1486,7 @@ func open_build() -> void:
 		toast("Go home to your farm to build.")
 		return
 	stop_building()
-	var box := _open_panel("Build")
+	var box := _open_panel("Edit farm")
 	var grid := GridContainer.new()
 	grid.columns = 5
 	grid.add_theme_constant_override("h_separation", 12)
@@ -1455,24 +1497,30 @@ func open_build() -> void:
 			grid.add_child(_picture_button("Place_" + kind, kind if ResourceLoader.exists("res://art/%s.png" % kind) else "build", "Place your %s" % _catalog["buildings"][kind]["name"].to_lower(), func() -> void:
 				close_modal()
 				plan_pressed.emit(kind), Ui.GOLD))
+	grid.add_child(_picture_button("EditFarm", "move", "Move anything on the farm", func() -> void:
+		close_modal()
+		_start_building("move"), Ui.GOLD))
+	grid.add_child(_picture_button("CutTrees", "axe", "Cut down trees", func() -> void:
+		close_modal()
+		_start_building("cut")))
 	grid.add_child(_picture_button("Plow", "ground_soil", "Plow and make paths, free", func() -> void:
 		close_modal()
 		_start_building("soil")))
-	grid.add_child(_picture_button("Decorate", "decorate", "Decorate the farm", func() -> void:
+	grid.add_child(_picture_button("Decorate", "decorate", "Decorate and plant trees", func() -> void:
 		close_modal()
 		_start_building()))
-	grid.add_child(_picture_button("MoveThings", "move", "Move or turn buildings", open_moving))
+	grid.add_child(_picture_button("MoveThings", "farm", "Move or turn buildings", open_moving))
 	grid.add_child(_picture_button("Builder", "build", "Buy buildings in town", func() -> void:
 		close_modal()
 		plan_pressed.emit("builder")))
-	grid.add_child(_picture_button("GoInside", "outside", "Go inside the house", func() -> void:
+	grid.add_child(_picture_button("EditHome", "armchair", "Edit home, inside", func() -> void:
 		close_modal()
-		inside_pressed.emit()))
+		edit_home_pressed.emit()))
 	grid.add_child(_picture_button("GrowHouse", "town", "Make the house bigger", open_house))
 	grid.add_child(_picture_button("PaintHouse", "paint", "Paint the house", open_paint))
 	var places: Dictionary = _state["layout"]["places"]
 	if places.has("barn") or _catalog["animals"].keys().any(func(kind: String) -> bool: return places.has(kind)):
-		grid.add_child(_picture_button("Ranch", "farm", "Barn and fences", open_ranch))
+		grid.add_child(_picture_button("Ranch", "fence", "Barn and fences", open_ranch))
 	if places.get("greenhouse") != null:
 		grid.add_child(_picture_button("Greenhouse", "rose", "Greenhouse", open_greenhouse))
 	grid.add_child(_picture_button("MoreLand", "land", "Get more land", open_land))
@@ -1499,6 +1547,7 @@ func open_moving() -> void:
 	_closable(box)
 
 
+const EDIT := {"move": "Drag anything to another place: lamps, trees, fields and buildings.", "cut": "Tap a tree to cut it down. You get wood, which you can sell.", "remove": "Tap something to put it back in your bag."}  # what else a finger can do on the farm
 const LAID := {"soil": "Plow", "dirt": "Dirt path", "stones": "Stone path", "bricks": "Brick path", "grass": "Grass"}  # what the ground can become
 const BUILDING_GROUPS := {"Animal homes": ["chicken", "duck", "cow", "sheep", "goat", "bunny", "pig", "horse"], "Farm": ["barn", "greenhouse", "shed", "well", "windmill"], "Garden": ["sunflowers", "lavender", "tulips", "trophies", "hives", "pergola", "pond", "gazebo"]}
 var _picked_building := "chicken"  # at the Construction Company
@@ -1658,6 +1707,13 @@ func open_land() -> void:
 
 func _start_building(tool := "") -> void:
 	build_tool = _catalog["decor"].keys()[0] if tool.is_empty() else tool
+	if tool in EDIT or _catalog["decor"].has(tool):
+		seed_crop = ""
+		sapling = ""
+		fertilizing = false
+		_show_building(true)
+		toast(EDIT.get(tool, "Tap your land to put it there."), 3.5)
+		return
 	seed_crop = ""
 	sapling = ""
 	fertilizing = false
@@ -1683,8 +1739,19 @@ func _draw_build_bar() -> void:
 	if not is_building() or _held(_build_bar, _draw_build_bar):
 		return
 	_clear(_build_bar)
-	if build_tool != "remove" and not is_laying() and not _catalog["decor"][build_tool].has("price") and owned(build_tool) == 0:
+	if not build_tool in EDIT and not is_laying() and not _catalog["decor"][build_tool].has("price") and owned(build_tool) == 0:
 		build_tool = _catalog["decor"].keys()[0]
+	for kind: String in ["move"] if is_laying() else EDIT.keys():
+		var tile := _bar_tile("Build_" + kind, {"cut": "axe"}.get(kind, kind), build_tool == kind, str(int(_catalog["cutting"]["price"])) if kind == "cut" else "")
+		tile.pressed.connect(func() -> void:
+			build_tool = kind
+			toast(EDIT[kind], 3.0)
+			_show_building.call_deferred(true))
+		_build_bar.add_child(tile)
+	if not is_laying():
+		var plow := _bar_tile("Build_plow", "ground_soil", false, "")
+		plow.pressed.connect(func() -> void: _start_building.call_deferred("soil"))
+		_build_bar.add_child(plow)
 	# The tools for the ground have a bar of their own.
 	for kind: String in LAID if is_laying() else {}:
 		var left := ground_left(kind) if kind != "grass" else 0
@@ -1694,23 +1761,22 @@ func _draw_build_bar() -> void:
 			toast({"soil": "Drag to plow. %d more tiles on this land." % left, "grass": "Drag to turn soil or a path back into grass."}.get(kind, "%s: drag to draw it. %d more tiles on this land." % [LAID[kind], left]))
 			_draw_build_bar.call_deferred())
 		_build_bar.add_child(tile)
-	for kind: String in [] if is_laying() else _catalog["decor"].keys() + ["remove"]:
-		var stock := owned(kind) if kind != "remove" else 0
-		if kind != "remove" and stock == 0 and not _catalog["decor"][kind].has("price"):
+	var kinds: Array = [] if is_laying() else Farm.DECOR_TREES.keys()
+	for kind: String in [] if is_laying() else _catalog["decor"]:
+		if not kind in kinds:
+			kinds.append(kind)
+	for kind: String in kinds:
+		var stock := owned(kind)
+		if stock == 0 and not _catalog["decor"][kind].has("price"):
 			continue  # made with Craft first
-		var price := 0 if kind == "remove" or stock > 0 else int(_catalog["decor"][kind]["price"])
+		var price := 0 if stock > 0 else int(_catalog["decor"][kind]["price"])
 		var tile := _bar_tile("Build_" + kind, kind, build_tool == kind, "x%d" % stock if stock > 0 else str(price) if price > 0 else "")
 		tile.modulate.a = 1.0 if price <= int(_state["coins"]) else 0.45
 		tile.pressed.connect(func() -> void:
 			build_tool = kind
-			toast("Tap something to put it back in your bag." if kind == "remove"
-					else "%s, %s" % [_catalog["items"][kind]["name"], "from your bag" if stock > 0 else "%d coins each" % price])
+			toast("%s, %s" % [_catalog["items"][kind]["name"], "from your bag" if stock > 0 else "%d coins each" % price])
 			_draw_build_bar.call_deferred())
 		_build_bar.add_child(tile)
-	var done := _bar_tile("Build_done", "", false, "")
-	done.add_child(_centered("Done"))
-	done.pressed.connect(func() -> void: stop_building.call_deferred())
-	_build_bar.add_child(done)
 	_fit_bar(_build_bar)
 
 
@@ -2753,14 +2819,47 @@ func open_friends(list: Dictionary) -> void:
 func show_arranging(on: bool, holding := false) -> void:
 	arranging = on
 	_arrange_bar.visible = on
+	_tray(_wall_bar).visible = false
+	wall_tool = ""
 	for button: Button in _arrange_bar.get_children():
 		if str(button.name) in ["ArrangeTurn", "ArrangePlace", "ArrangeAway"]:
 			button.disabled = not holding
 	_show_buttons()
 
 
+## Building walls and doors inside the house: a bar of its own instead of the one for moving things.
+func start_walls() -> void:
+	close_modal()
+	show_arranging(true)
+	_arrange_bar.visible = false
+	_tray(_wall_bar).visible = true
+	wall_tool = "room_wall"
+	_draw_wall_bar()
+	toast("Drag over the floor to build a wall. Then pick Door and tap a wall.", 4.0)
+
+
+func _draw_wall_bar() -> void:
+	if wall_tool.is_empty() or _held(_wall_bar, _draw_wall_bar):
+		return
+	_clear(_wall_bar)
+	for kind: String in ["room_wall", "room_door", "remove"]:
+		var stock := owned(kind) if kind != "remove" else 0
+		var price := 0 if kind == "remove" else int(_catalog["items"][kind]["buyPrice"])
+		var tile := _bar_tile("Wall_" + kind, kind, wall_tool == kind, "x%d" % stock if stock > 0 else str(price) if price > 0 else "")
+		tile.pressed.connect(func() -> void:
+			wall_tool = kind
+			toast({"room_wall": "Drag over the floor to build a wall. %d coins for each part.", "room_door": "Tap a wall to make a door in it. %d coins each."}[kind] % price if price > 0 else "Tap or drag over walls to take them down. They go into your bag.")
+			_draw_wall_bar.call_deferred())
+		_wall_bar.add_child(tile)
+	var done := _bar_tile("Wall_done", "", false, "")
+	done.add_child(_centered("Done"))
+	done.pressed.connect(func() -> void: arrange_pressed.emit.call_deferred("done"))
+	_wall_bar.add_child(done)
+	_fit_bar(_wall_bar)
+
+
 func open_furniture() -> void:
-	var box := _open_panel("My furniture")
+	var box := _open_panel("Edit home")
 	_redraw_modal = open_furniture
 	var grid := GridContainer.new()
 	grid.columns = 5
@@ -2798,6 +2897,7 @@ func open_furniture() -> void:
 	row.add_child(_button("FurnitureShop", "Shop", func() -> void: open_home_shop(), BLUE))
 	if int(_state["house"]["tier"]) >= int(_catalog["room"]["stairs"]["tier"]):
 		row.add_child(_button("Stairs", "Stairs", open_stairs, BLUE))
+	row.add_child(_button("BuildWalls", "Build rooms", start_walls, BLUE))
 	row.add_child(_button("RoomLook", "Walls and floor", func() -> void: open_room_look(), BLUE))
 	_closable(box)
 	box.add_child(row)
@@ -4986,8 +5086,8 @@ func _build_sidebar() -> void:
 	column.add_theme_constant_override("separation", 5)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for id: String in ["quests", "build", "inventory", "craft", "social", "plow"]:
-		var press: Callable = {"quests": open_quests, "build": open_build, "inventory": open_inventory, "craft": open_craft, "social": func() -> void: social_pressed.emit(), "plow": _toggle_plowing}[id]
-		var item := _icon_button(id, {"inventory": "Bag", "social": "Friends"}.get(id, id.capitalize()), press, 76)
+		var press: Callable = {"quests": open_quests, "build": func() -> void: (open_furniture if _where == "room" else open_build).call(), "inventory": open_inventory, "craft": open_craft, "social": func() -> void: social_pressed.emit(), "plow": _toggle_plowing}[id]
+		var item := _icon_button(id, {"inventory": "Bag", "social": "Friends", "build": "Edit"}.get(id, id.capitalize()), press, 76)
 		if id == "plow":
 			item.name = "PlowNow"
 			_plow_button = item
@@ -5099,7 +5199,7 @@ func _build_controls() -> void:
 	}
 	for id: String in actions:
 		var first: bool = actions[id][0] == Vector2(-142, -146)  # what is done most in a place
-		var button := _icon_button(id, id.capitalize(), actions[id][1], 126 if first else 80 if id == "photo" else 94, "green" if first else "")
+		var button := _icon_button(id, {"arrange": "Edit home"}.get(id, id.capitalize()), actions[id][1], 126 if first else 80 if id == "photo" else 94, "green" if first else "")
 		if id == "ride":
 			_ride_button = button
 		if id == "gather":
@@ -5136,10 +5236,23 @@ func _build_controls() -> void:
 			["ArrangeAway", "Put away", arrange_pressed.emit.bind("away"), BROWN], ["ArrangeDone", "Done", arrange_pressed.emit.bind("done"), BROWN]]:
 		_arrange_bar.add_child(_button(choice[0], choice[1], choice[2], choice[3]))
 	_play.add_child(_arrange_bar)
+	_wall_bar = _bar()
+	_tray(_wall_bar).visible = false
+	_tray(_wall_bar).offset_left = 0
+	_tray(_wall_bar).offset_right = 0
 	_build_bar = _bar()
 	_tray(_build_bar).visible = false
 	_tray(_build_bar).offset_left = 0
 	_tray(_build_bar).offset_right = 0
+	# "Done" stays in sight, however long the bar is.
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	_tray(_build_bar).add_child(row)
+	_build_bar.get_parent().reparent(row, false)
+	var done := _bar_tile("Build_done", "", false, "")
+	done.add_child(_centered("Done"))
+	done.pressed.connect(func() -> void: stop_building.call_deferred())
+	row.add_child(done)
 
 
 ## A row of tiles at the bottom. The finger slides it when there are more than fit.
@@ -5200,15 +5313,14 @@ func _tray(bar: HBoxContainer) -> Control:
 ## and at the smallest size half a tile at the end shows that there is more.
 func _fit_bar(bar: HBoxContainer) -> void:
 	var count := bar.get_child_count()
-	var room := (_seeds_wide - 40.0 if bar == _hotbar else 1040.0) - 34.0  # inside the ends of the tray. The round buttons are gone while building
+	var room := (_seeds_wide - 40.0 if bar == _hotbar else 950.0 if bar == _build_bar else 1040.0) - 34.0  # inside the ends of the tray. The round buttons are gone while building
 	var wide := clampf((room + 2.0) / count - 2.0, 74.0, 84.0)
 	(bar.get_parent() as Control).custom_minimum_size = Vector2(minf((wide + 2.0) * count - 2.0, room), 84)
 	_tray(bar).reset_size.call_deferred()
 	for tile: Button in bar.get_children():
 		tile.mouse_filter = Control.MOUSE_FILTER_PASS
 		tile.custom_minimum_size = Vector2(wide, 84)
-		if tile.name != "Build_done":
-			(tile.get_child(0) as Control).position.x = (wide - 58.0) / 2.0
+		(tile.get_child(0) as Control).position.x = (wide - 58.0) / 2.0
 
 
 func _draw_fertilizer() -> void:

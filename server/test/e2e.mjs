@@ -21,7 +21,7 @@ const batches = [
   { album: 8821, ranch: 8822, babies: 8823 },
   { greenhouse: 8825, guide: 8827, lessons: 8828 },
   { start: 8829, land: 8831, custom: 8832 },
-  { heroes: 8840 },
+  { heroes: 8840, rooms: 8835, edit: 8836 },
   { settings: 8826 },
   { benchmark: 8830 },
   { camera: 8800, town: 8803 },

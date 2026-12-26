@@ -57,6 +57,10 @@ var _turned := {}  # as the server says
 var _ground_kinds := {}
 var _ways := Ways.new()
 var _meadow: Array[Vector2i] = []  # where trees grow that nobody planted
+var _in_bloom := {}  # those of them that blossom
+var felled := {}  # where such a tree is gone
+var _ghost: MeshInstance3D  # what the player moves
+const DECOR_TREES := {"shade_tree": 1.15, "blossom_tree": 1.15, "pine_tree": 1.0, "palm_tree": 1.35}  # how big they grow
 var _tile_plane := PlaneMesh.new()
 var _picked: MeshInstance3D
 
@@ -69,11 +73,11 @@ func build(catalog: Dictionary, first_land: int, layout: Dictionary) -> void:
 	_land_tiers = catalog["land"]
 	for kind: String in catalog["decor"]:
 		_solid_kinds[kind] = catalog["decor"][kind]["solid"]
-	for part: String in DecorModels.PARTS + ["lamplight"]:
+	for part: String in DecorModels.PARTS + ["lamplight"] + DECOR_TREES.keys():
 		var holder := MultiMeshInstance3D.new()
 		holder.multimesh = MultiMesh.new()
 		holder.multimesh.transform_format = MultiMesh.TRANSFORM_3D
-		holder.multimesh.mesh = MeshKit.light_pool() if part == "lamplight" else DecorModels.mesh(part)
+		holder.multimesh.mesh = MeshKit.light_pool() if part == "lamplight" else _tree_mesh(part) if DECOR_TREES.has(part) else DecorModels.mesh(part)
 		if part in ["flowers", "bush"]:
 			holder.material_override = MeshKit.windy(0.2, 0.05)
 		add_child(holder)
@@ -141,6 +145,9 @@ func set_land(tier: int, layout: Dictionary) -> void:
 	add_child(_scenery)
 	var plants := _scenery.trees()
 	_meadow.assign(plants[0] + plants[1])
+	_in_bloom = {}
+	for tile: Vector2i in plants[1]:
+		_in_bloom[tile] = true
 	_lay_out(ground.grow(1), _solid(), plants[0] + plants[1] + ([_sale_tile()] if selling else []))
 	waters = []
 	if places.has("pond"):
@@ -161,10 +168,26 @@ func set_land(tier: int, layout: Dictionary) -> void:
 	_show_ground()
 
 
+## A tree that is only for looks.
+static func _tree_mesh(kind: String) -> ArrayMesh:
+	if kind == "palm_tree":
+		return TreeModels.stages("coconut")[2]
+	var land := Scenery.new()
+	land.painted = true
+	var mesh: ArrayMesh = land._pine() if kind == "pine_tree" else land._tree(Color("#f27fb8") if kind == "blossom_tree" else Color("#4f9a34"), true)
+	land.free()
+	return mesh
+
+
 ## Everything the player plowed or paved, as the server lists it: for each kind, x and y of its tiles in turn.
-func set_ground(kinds: Dictionary) -> void:
-	if kinds == _ground_kinds:
+## gone: the same for trees of the meadow that were cut down or moved.
+func set_ground(kinds: Dictionary, gone := []) -> void:
+	var cut := {}
+	for i in range(0, gone.size(), 2):
+		cut[Vector2i(int(gone[i]), int(gone[i + 1]))] = true
+	if kinds == _ground_kinds and cut == felled:
 		return
+	felled = cut
 	_ground_kinds = kinds
 	soil = {}
 	paths = {}
@@ -182,7 +205,7 @@ func set_ground(kinds: Dictionary) -> void:
 func _show_ground() -> void:
 	crops.show_ground(_soil_tiles())
 	_ways.show_paths(paths, _scenery)
-	var made := soil.merged(paths)
+	var made := soil.merged(paths).merged(felled)
 	_scenery.clear(made)
 	# A tree of the meadow makes way too.
 	for tile in _meadow:
@@ -291,7 +314,7 @@ func show_plan(kind: String, at: Vector2i, good: bool) -> void:
 	var area := _area(kind, at)
 	if kind == "field":
 		crops.show_ground(tiles_in(area))
-		_scenery.clear(soil)
+		_scenery.clear(soil.merged(felled))
 		_cover(_plan, area.grow(1), 0.2)
 	else:
 		_scenery.move(kind, area, turn_of(kind))
@@ -493,7 +516,7 @@ func set_decor(list: Array) -> void:
 	if fresh == decor:
 		return
 	for tile: Vector2i in decor:
-		_grid.set_point_solid(tile, tile in _meadow and not (soil.has(tile) or paths.has(tile)))
+		_grid.set_point_solid(tile, wild_at(tile) != "")
 	decor = fresh
 	var spots := {}
 	for part: String in _decor_layers:
@@ -520,7 +543,7 @@ func set_decor(list: Array) -> void:
 		multi.instance_count = spots[part].size()
 		for i in spots[part].size():
 			var spot: Variant = spots[part][i]
-			multi.set_instance_transform(i, Transform3D(Basis(Vector3.UP, spot[1] * PI / 2.0), spot[0]) if spot is Array else Transform3D(Basis.IDENTITY, spot))
+			multi.set_instance_transform(i, Transform3D(Basis(Vector3.UP, spot[1] * PI / 2.0), spot[0]) if spot is Array else Transform3D(Basis.from_scale(Vector3.ONE * DECOR_TREES.get(part, 1.0)), spot))
 
 
 func set_trees(list: Array) -> void:
@@ -546,6 +569,94 @@ func tree_under(from: Vector3, direction: Vector3) -> Vector2i:
 			best = tile
 			best_distance = from.distance_to(hit)
 	return best
+
+
+# --- Moving and cutting ---
+
+## The kind of tree that grows here since before the player came, or empty.
+func wild_at(tile: Vector2i) -> String:
+	if not tile in _meadow or soil.has(tile) or paths.has(tile) or felled.has(tile):
+		return ""
+	return "blossom_tree" if _in_bloom.has(tile) else "shade_tree"
+
+
+## What a finger points at: {"what": building, tree, decor, wild or ground, "kind", "at"}. Empty when there is nothing.
+func thing_under(from: Vector3, direction: Vector3) -> Dictionary:
+	var best := {}
+	var nearest := INF
+	var look := func(what: String, kind: String, at: Vector2i, bounds: AABB) -> float:
+		var hit: Variant = bounds.intersects_ray(from, direction)
+		if hit == null or from.distance_to(hit) >= nearest:
+			return nearest
+		best.merge({"what": what, "kind": kind, "at": at}, true)
+		return from.distance_to(hit)
+	var over := func(tile: Vector2i, tall: float) -> AABB: return AABB(center(tile) - Vector3(0.5, 0, 0.5), Vector3(1, tall, 1))
+	for kind: String in places:
+		var tall: float = house_tall if kind == "house" else 3.0 if kind in ["barn", "greenhouse", "windmill"] else 0.4 if kind in Scenery.PENS else 1.6
+		nearest = look.call("building", kind, places[kind].position, AABB(Vector3(places[kind].position.x, 0, places[kind].position.y), Vector3(places[kind].size.x, tall, places[kind].size.y)))
+	for tile: Vector2i in trees:
+		nearest = look.call("tree", trees[tile]["kind"], tile, over.call(tile, 2.3))
+	for tile: Vector2i in decor:
+		nearest = look.call("decor", decor[tile], tile, over.call(tile, 2.8 if DECOR_TREES.has(decor[tile]) else 2.2 if decor[tile] in ["lamp", "flower_arch", "christmas_tree", "kubo"] else 0.1 if decor[tile] == "path" else 0.9))
+	for tile: Vector2i in _meadow:
+		if wild_at(tile):
+			nearest = look.call("wild", wild_at(tile), tile, over.call(tile, 2.8))
+	if best.is_empty():
+		var floor_at: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
+		var tile := NONE if floor_at == null else tile_at(floor_at)
+		if soil.has(tile) or paths.has(tile):
+			return {"what": "ground", "kind": "soil" if soil.has(tile) else paths[tile], "at": tile}
+	return best
+
+
+## The tiles that move together: a plot of soil is one piece.
+func plot_of(thing: Dictionary) -> Array[Vector2i]:
+	var tiles: Array[Vector2i] = [thing["at"]]
+	if thing["kind"] == "soil":
+		var seen := {thing["at"]: true}
+		var i := 0
+		while i < tiles.size():
+			for step: Vector2i in [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.UP, Vector2i.DOWN]:
+				if soil.has(tiles[i] + step) and not seen.has(tiles[i] + step):
+					seen[tiles[i] + step] = true
+					tiles.append(tiles[i] + step)
+			i += 1
+	return tiles
+
+
+## Why a thing cannot go there, as an error name, or empty when it can. The server has the same rules.
+func why_not_move(thing: Dictionary, tiles: Array[Vector2i], away: Vector2i, player_tile: Vector2i) -> String:
+	if thing["what"] != "ground":
+		return why_not_build("tree" if thing["what"] in ["tree", "wild"] else thing["kind"], thing["at"] + away, player_tile)
+	var own := {}
+	for tile in tiles:
+		own[tile] = true
+	var growing := {}
+	for p: Dictionary in plantings:
+		growing[Vector2i(int(p["x"]), int(p["y"]))] = true
+	for tile in tiles:
+		var to := tile + away
+		if not ground.has_point(to) or places.values().any(func(rect: Rect2i) -> bool: return rect.has_point(to)) or thing["kind"] == "soil" and gate_way.has_point(to):
+			return "outside_field"
+		if not own.has(to) and (soil.has(to) or paths.has(to) or growing.has(to)) or trees.has(to) or thing["kind"] == "soil" and decor.has(to):
+			return "tile_occupied"
+	return ""
+
+
+## A copy of the thing over the tile where it would go. An empty thing takes it away.
+func show_ghost(thing: Dictionary, tile := Vector2i.ZERO, now_ms := 0.0) -> void:
+	if thing.is_empty() or thing["what"] == "ground":
+		if _ghost:
+			_ghost.queue_free()
+			_ghost = null
+		return
+	if _ghost == null:
+		_ghost = MeshInstance3D.new()
+		var tree: bool = thing["what"] == "tree"
+		_ghost.mesh = _tree_layers[thing["kind"]][tree_stage(trees[thing["at"]], now_ms)].mesh if tree else _decor_layers[thing["kind"]].mesh
+		_ghost.scale = Vector3.ONE * (TREE_SIZE if tree else float(DECOR_TREES.get(thing["kind"], 1.0)))
+		add_child(_ghost)
+	_ghost.position = center(tile) + Vector3(0, 0.25, 0)
 
 
 ## The shortest way to stand next to a tile. Empty when there is none, or when already there.

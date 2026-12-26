@@ -79,7 +79,7 @@ test('walls and floor, visitors, and erasing', () => {
   coins(30);
   act('paint_room', look);
   assert.equal(game.state(id).coins, 5);
-  assert.deepEqual(game.publicFarm(id, true)!.room, { ...look, furniture: room.starter, upstairs: [], stairs: null });
+  assert.deepEqual(game.publicFarm(id, true)!.room, { ...look, furniture: room.starter, upstairs: [], stairs: null, dividers: [], dividersUp: [] });
   game.deletePlayer(id);
   assert.equal(game.db.prepare('SELECT (SELECT count(*) FROM furniture) + (SELECT count(*) FROM rooms) AS n').get()!.n, 0);
 });
@@ -134,4 +134,77 @@ test('a cottage has an upper floor with stairs that can be moved and changed', (
   assert.equal(game.publicFarm(id, true)!.room.stairs!.owned.length, 0);
   game.deletePlayer(id);
   assert.equal(game.db.prepare('SELECT count(*) AS n FROM stairs').get()!.n, 0);
+});
+
+test('walls and doors make rooms inside the house', () => {
+  const { act, clock, coins, game, id } = setup();
+  const set = (kind: unknown, edges: unknown, storey: unknown = 1) => act('set_dividers', { kind, edges, storey });
+  const now = () => game.state(id).room;
+  const bag = () => game.state(id).inventory;
+  const wall = catalog.items.room_wall!.buyPrice!;
+  const door = catalog.items.room_door!.buyPrice!;
+  coins(1000);
+  // A corner of two by two: its west side, then its south side with a door.
+  set('room_wall', [8, 5, 1, 8, 6, 1]);
+  set('room_wall', [8, 5, 0]);
+  set('room_door', [9, 5, 0]);
+  assert.equal(game.state(id).coins, 1000 - 3 * wall - door);
+  assert.deepEqual(now().dividers, [{ x: 8, y: 5, side: 0, kind: 'room_wall' }, { x: 8, y: 5, side: 1, kind: 'room_wall' }, { x: 9, y: 5, side: 0, kind: 'room_door' }, { x: 8, y: 6, side: 1, kind: 'room_wall' }]);
+  assert.deepEqual(game.publicFarm(id, true)!.room.dividers, now().dividers);
+  // Only what changes is paid, also when an edge is named twice.
+  set('room_wall', [8, 5, 1, 7, 5, 0, 7, 5, 0]);
+  assert.equal(game.state(id).coins, 1000 - 4 * wall - door);
+  assert.throws(() => set('room_wall', [7, 5, 0]), code('nothing_here'));
+  // Taken down they go into the bag, and come from there first.
+  set('', [7, 5, 0]);
+  assert.equal(bag().room_wall, 1);
+  assert.throws(() => set('', [7, 5, 0]), code('nothing_here'));
+  set('room_wall', [9, 5, 0]);
+  assert.deepEqual([bag().room_wall, bag().room_door], [undefined, 1]);
+  set('room_door', [9, 5, 0]);
+  assert.deepEqual([bag().room_wall, bag().room_door], [1, undefined]);
+  assert.equal(game.state(id).coins, 1000 - 4 * wall - door);
+
+  // Not through things, the way out, or outside. The bed covers (0,0) to (1,1), the rug (3,3) to (5,4).
+  for (const edge of [[1, 0, 1], [0, 1, 0], [5, 6, 1]]) assert.throws(() => set('room_wall', edge), code('tile_occupied'));
+  set('room_wall', [2, 0, 1, 4, 3, 1]);
+  for (const edge of [[0, 0, 0], [0, 0, 1], [10, 0, 1], [0, 7, 0], [0, 7, 1], [1, 1, 2], [-1, 1, 0]]) assert.throws(() => set('room_wall', edge), code('bad_tile'));
+  for (const edges of [null, [], [1, 1], ['1', 1, 0], [1.5, 1, 0], Array(123).fill(1)]) assert.throws(() => set('room_wall', edges), code('bad_tile'));
+  for (const kind of ['sofa', null, 3]) assert.throws(() => set(kind, [1, 3, 0]), code('bad_request'));
+  assert.throws(() => set('room_wall', [3, 3, 0], 2), code('no_upstairs'));
+  // Nothing of a line is built when a part of it cannot be, or cannot be paid.
+  const before = now().dividers.length;
+  assert.throws(() => set('room_wall', [2, 2, 0, 1, 2, 0, 0, 1, 0]), code('tile_occupied'));
+  coins(wall);
+  assert.throws(() => set('room_wall', [2, 5, 0, 1, 5, 0, 3, 5, 0]), code('not_enough_coins'));
+  assert.equal(now().dividers.length, before);
+
+  // Furniture stands next to a wall, never through it. Rugs may lie under one.
+  coins(100000);
+  game.addItem(id, 'toilet', 1);
+  game.addItem(id, 'bathtub', 1);
+  game.addItem(id, 'bath_tiles', 1);
+  act('place_furniture', { kind: 'toilet', x: 8, y: 5, turn: 0 });
+  assert.throws(() => act('place_furniture', { kind: 'bathtub', x: 7, y: 6, turn: 0 }), code('wall_here'));
+  act('place_furniture', { kind: 'bathtub', x: 8, y: 6, turn: 0 });
+  act('place_furniture', { kind: 'bath_tiles', x: 8, y: 4, turn: 0 });
+
+  // The stairs of a bigger house keep clear of walls, on both floors.
+  game.addItem(id, 'wood', 100);
+  act('grow_house', { tier: 2 });
+  clock.t = game.state(id).house.doneAt!;
+  act('remove_furniture', { x: 4, y: 3 });
+  set('', [4, 3, 1]);
+  const at = { x: 3, y: 3, turn: 0, design: 'wood' }; // steps (3,3) to (3,5), foot (3,6), landing (3,2)
+  set('room_wall', [3, 6, 0]);
+  assert.throws(() => act('set_stairs', at), code('wall_here'));
+  set('', [3, 6, 0]);
+  act('set_stairs', at);
+  for (const edge of [[3, 4, 0], [3, 6, 0]]) assert.throws(() => set('room_wall', edge), code('tile_occupied'));
+  for (const edge of [[3, 4, 0], [3, 3, 0]]) assert.throws(() => set('room_wall', edge, 2), code('tile_occupied'));
+  set('room_wall', [3, 3, 1, 3, 4, 1, 3, 3, 0]);
+  set('room_door', [3, 6, 0, 4, 5, 1], 2);
+  assert.equal(now().dividersUp.length, 2);
+  game.deletePlayer(id);
+  assert.equal(game.db.prepare('SELECT count(*) AS n FROM dividers').get()!.n, 0);
 });

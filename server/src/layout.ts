@@ -32,11 +32,18 @@ CREATE TABLE IF NOT EXISTS ground ( -- what the player made of the grass
   y INTEGER NOT NULL,
   kind TEXT NOT NULL, -- soil, or a kind of path
   PRIMARY KEY (player_id, x, y)
-) STRICT;`;
+) STRICT;
+CREATE TABLE IF NOT EXISTS felled ( -- where a tree of the meadow stood that the player cut down or moved
+  player_id INTEGER NOT NULL REFERENCES players(id),
+  x INTEGER NOT NULL,
+  y INTEGER NOT NULL,
+  PRIMARY KEY (player_id, x, y)
+) STRICT, WITHOUT ROWID;`;
 
 const SOIL = 'soil';
 const SIDES = ['south', 'east', 'north', 'west'];
 const MOST_TILES = 400; // in one request
+const WILD = ['shade_tree', 'blossom_tree']; // what grows in the meadow
 
 const has = (r: Rect, x: number, y: number) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 const meet = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -76,6 +83,7 @@ export class Layout {
     game.moreActions.buy_building = (id, p) => this.buy(id, p);
     game.moreActions.place_building = (id, p) => this.place(id, p);
     game.moreActions.lay_ground = (id, p) => this.lay(id, p);
+    game.moreActions.move_thing = (id, p) => this.move(id, p);
   }
 
   /** What a new farm begins with. */
@@ -225,7 +233,8 @@ export class Layout {
   tiles(playerId: number) {
     const kinds: Record<string, number[]> = {};
     for (const { x, y, kind } of this.game.db.prepare('SELECT x, y, kind FROM ground WHERE player_id = ? ORDER BY kind, y, x').all(playerId)) (kinds[String(kind)] ??= []).push(Number(x), Number(y));
-    return { kinds, most: this.most(playerId) };
+    const felled = this.game.db.prepare('SELECT x, y FROM felled WHERE player_id = ? ORDER BY y, x').all(playerId).flatMap((t) => [Number(t.x), Number(t.y)]);
+    return { kinds, most: this.most(playerId), felled };
   }
 
   /** Makes grass into soil or a path, or back into grass. Tiles where that cannot be are left as they are. Free, so that nobody is afraid to try. */
@@ -273,6 +282,67 @@ export class Layout {
     }
     if (!laid) throw new GameError(409, problem);
     return { laid, ...(laid < wanted.length && ['soil_full', 'paths_full'].includes(problem) ? { problem } : {}) };
+  }
+
+  /** Only the game knows where the trees of the meadow stand. So each tile counts once, and there are only as many as such a land can have. */
+  fell(playerId: number, x: number, y: number, kind: unknown) {
+    const { db } = this.game;
+    const { w, h } = this.game.land(playerId);
+    const { n } = db.prepare('SELECT count(*) AS n FROM felled WHERE player_id = ?').get(playerId)!;
+    if (typeof kind !== 'string' || !WILD.includes(kind)) throw new GameError(400, 'unknown_tree');
+    if (!this.isOpen(playerId, x, y) || Number(n) >= (w * h) / 30) throw new GameError(409, 'nothing_here');
+    const { changes } = db.prepare('INSERT OR IGNORE INTO felled (player_id, x, y) VALUES (?, ?, ?)').run(playerId, x, y);
+    if (!changes) throw new GameError(409, 'nothing_here');
+    return kind;
+  }
+
+  /**
+   * Puts what is on one tile somewhere else, for free: a decoration, a tree that goes on growing, or a whole plot of soil with its crops.
+   * Of a path only one tile moves.
+   */
+  private move(playerId: number, p: Params) {
+    const { db } = this.game;
+    const from = this.spot(p.from);
+    const to = this.spot(p.to);
+    const [dx, dy] = [to.x - from.x, to.y - from.y];
+    if (!dx && !dy) throw new GameError(409, 'bad_request');
+    const at = (table: string) => db.prepare(`SELECT kind FROM ${table} WHERE player_id = ? AND x = ? AND y = ?`).get(playerId, from.x, from.y)?.kind;
+    const rows = (table: string) => new Set(db.prepare(`SELECT x, y FROM ${table} WHERE player_id = ?`).all(playerId).map((t) => `${t.x} ${t.y}`));
+    const table = ['decor', 'trees'].find((name) => at(name) !== undefined);
+    if (table || p.wild !== undefined) {
+      if (!this.isOpen(playerId, to.x, to.y)) throw new GameError(400, 'bad_tile');
+      if (['plantings', 'decor', 'trees'].some((name) => rows(name).has(`${to.x} ${to.y}`))) throw new GameError(409, 'tile_occupied');
+      if (table) db.prepare(`UPDATE ${table} SET x = ?, y = ? WHERE player_id = ? AND x = ? AND y = ?`).run(to.x, to.y, playerId, from.x, from.y);
+      else db.prepare('INSERT INTO decor (player_id, x, y, kind) VALUES (?, ?, ?, ?)').run(playerId, to.x, to.y, this.fell(playerId, from.x, from.y, p.wild));
+      return { moved: 1 };
+    }
+    const kind = at('ground');
+    if (kind === undefined) throw new GameError(409, 'nothing_here');
+    const all = new Map(db.prepare('SELECT x, y, kind FROM ground WHERE player_id = ?').all(playerId).map((t) => [`${t.x} ${t.y}`, { x: Number(t.x), y: Number(t.y), kind: String(t.kind) }]));
+    const plot = new Map([[`${from.x} ${from.y}`, from]]);
+    if (kind === SOIL)
+      for (const { x, y } of plot.values())
+        for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as const) if (all.get(`${nx} ${ny}`)?.kind === SOIL) plot.set(`${nx} ${ny}`, { x: nx, y: ny });
+    const { yard, gate } = this.ground(playerId);
+    const stand = Object.entries(this.view(playerId).places).flatMap(([name, spot]) => (spot ? [rect(name, spot)] : []));
+    const [crops, trees, decor] = [rows('plantings'), rows('trees'), rows('decor')];
+    for (const { x, y } of plot.values()) {
+      const [nx, ny] = [x + dx, y + dy];
+      const key = `${nx} ${ny}`;
+      if (!has(yard, nx, ny) || stand.some((r) => has(r, nx, ny)) || (kind === SOIL && has(gate, nx, ny))) throw new GameError(400, 'bad_tile');
+      if (!plot.has(key) && (all.has(key) || crops.has(key))) throw new GameError(409, 'tile_occupied');
+      if (trees.has(key) || (kind === SOIL && decor.has(key))) throw new GameError(409, 'tile_occupied');
+    }
+    const remove = db.prepare('DELETE FROM ground WHERE player_id = ? AND x = ? AND y = ?');
+    const add = db.prepare('INSERT INTO ground (player_id, x, y, kind) VALUES (?, ?, ?, ?)');
+    for (const { x, y } of plot.values()) remove.run(playerId, x, y);
+    for (const { x, y } of plot.values()) add.run(playerId, x + dx, y + dy, String(kind));
+    // First far away, so that no two crops are ever on the same tile.
+    const growing = db.prepare('SELECT rowid AS id, x, y FROM plantings WHERE player_id = ?').all(playerId).filter((t) => plot.has(`${t.x} ${t.y}`));
+    const put = db.prepare('UPDATE plantings SET x = ?, y = ? WHERE rowid = ?');
+    for (const [i, t] of growing.entries()) put.run(-1000 - i, 0, t.id!);
+    for (const t of growing) put.run(Number(t.x) + dx, Number(t.y) + dy, t.id!);
+    return { moved: plot.size };
   }
 
   /** places: every building of this farm, or null for one that still waits. The field is only among them while the player looks for its first place. */

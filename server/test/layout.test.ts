@@ -248,3 +248,102 @@ test('many tiles are planted and harvested at once, each as if done alone', () =
   for (const bad of [{ what: 'sell', tiles }, { what: 'harvest', tiles: [] }, { what: 'harvest' }, { what: 'harvest', tiles: Array(201).fill([0, 0]) }]) assert.throws(() => act('work_field', bad), code('bad_request'));
   assert.throws(() => act('work_field', { what: 'harvest', tiles: [null] }), code('bad_tile'));
 });
+
+test('decorations, trees and whole plots with their crops can be moved for free', () => {
+  const { act, clock, game, id, settle } = setup();
+  settle(at('house'), at('field')); // soil from (4,10) to (15,17)
+  const move = (fx: number, fy: number, x: unknown, y: unknown) => act('move_thing', { from: { x: fx, y: fy }, to: { x, y } });
+  const things = () => game.state(id);
+  game.addItem(id, 'lamp', 1);
+  act('place_decor', { x: 20, y: 3, kind: 'lamp' });
+  const { coins } = things();
+  move(20, 3, 25, 4);
+  assert.equal(things().coins, coins);
+  assert.deepEqual(things().decor, [{ x: 25, y: 4, kind: 'lamp' }]);
+  assert.throws(() => move(20, 3, 21, 3), code('nothing_here'));
+  assert.throws(() => move(25, 4, 25, 4), code('bad_request'));
+  for (const [x, y] of [[8, 3], [yard.x - 1, 0], [gate.x, gate.y], [1.5, 2], ['3', 1]]) assert.throws(() => move(25, 4, x, y), code('bad_tile'));
+
+  game.addItem(id, 'mango_sapling', 1);
+  act('plant_tree', { x: 22, y: 3, kind: 'mango' });
+  const tree = things().trees[0]!;
+  assert.throws(() => move(22, 3, 25, 4), code('tile_occupied'));
+  clock.t += 60_000;
+  move(22, 3, 23, 3);
+  assert.deepEqual(things().trees, [{ ...tree, x: 23 }], 'it goes on growing');
+
+  // The field moves one tile to the right, over most of its own place.
+  for (const x of [4, 5, 15]) act('plant', { x, y: 10, crop: 'tomato' });
+  const crop = things().plantings.map((c) => [c.x, c.y, c.readyAt]);
+  move(4, 10, 5, 10);
+  assert.deepEqual(things().plantings.map((c) => [c.x, c.y, c.readyAt]).sort(), crop.map(([x, y, r]) => [Number(x) + 1, y, r]).sort());
+  const soil = things().ground.kinds.soil!;
+  assert.equal(soil.length, 2 * 96);
+  assert.ok(!soil.some((v, i) => i % 2 === 0 && (v < 5 || v > 16)));
+  assert.throws(() => move(5, 10, 5, 5), code('bad_tile'), 'not into the house');
+  act('place_decor', { x: 25, y: 12, kind: 'path' });
+  assert.throws(() => move(5, 10, 14, 10), code('tile_occupied'));
+  // Of a path only one tile goes along.
+  act('lay_ground', { kind: 'dirt', tiles: [[30, 2], [31, 2], [32, 2]] });
+  move(31, 2, 31, 5);
+  assert.deepEqual(things().ground.kinds.dirt, [30, 2, 32, 2, 31, 5]);
+  assert.throws(() => move(30, 2, 5, 10), code('tile_occupied'));
+});
+
+test('trees are cut down for wood, and some are only for looks', () => {
+  const { act, clock, game, id, settle } = setup();
+  settle(at('house'), at('field'));
+  const { price, young, wood } = catalog.cutting;
+  const have = () => [game.state(id).coins, game.state(id).inventory.wood ?? 0];
+  game.db.prepare('UPDATE players SET coins = 1000').run();
+  act('place_decor', { x: 25, y: 4, kind: 'pine_tree' });
+  assert.deepEqual(have(), [1000 - catalog.decor.pine_tree!.price!, 0]);
+  const [coins] = have();
+  assert.equal((act('cut_tree', { x: 25, y: 4 }).result as { qty: number }).qty, wood.pine_tree);
+  assert.deepEqual(have(), [coins! - price, wood.pine_tree]);
+  assert.deepEqual(game.state(id).decor, []);
+  assert.throws(() => act('cut_tree', { x: 25, y: 4 }), code('nothing_here'));
+  act('place_decor', { x: 25, y: 4, kind: 'path' });
+  assert.throws(() => act('cut_tree', { x: 25, y: 4 }), code('nothing_here'), 'a path is no tree');
+  game.addItem(id, 'mango_sapling', 2);
+  act('plant_tree', { x: 22, y: 3, kind: 'mango' });
+  act('plant_tree', { x: 23, y: 3, kind: 'mango' });
+  assert.equal((act('cut_tree', { x: 22, y: 3 }).result as { qty: number }).qty, young);
+  clock.t = Number(game.state(id).trees[0]!.grownAt);
+  assert.equal((act('cut_tree', { x: 23, y: 3 }).result as { qty: number }).qty, wood.mango);
+  act('sell', { item: 'wood', qty: 5 });
+  game.db.prepare('UPDATE players SET coins = ?').run(price - 1);
+  game.addItem(id, 'blossom_tree', 1);
+  act('place_decor', { x: 26, y: 4, kind: 'blossom_tree' });
+  assert.throws(() => act('cut_tree', { x: 26, y: 4 }), code('not_enough_coins'));
+  assert.equal(game.state(id).decor.length, 2);
+  for (const kind of [...Object.keys(catalog.trees), 'shade_tree', 'palm_tree']) assert.ok(wood[kind], kind);
+});
+
+test('trees that grew in the meadow can be cut or moved, each one once', () => {
+  const { act, game, id, settle } = setup();
+  settle(at('house'), at('field'));
+  const { wood } = catalog.cutting;
+  game.db.prepare('UPDATE players SET coins = 100000').run();
+  const cut = (x: number, y: number, wild: unknown = 'shade_tree') => act('cut_tree', { x, y, wild }).result as { qty: number };
+  assert.equal(cut(25, 3).qty, wood.shade_tree);
+  assert.equal(cut(27, 2, 'blossom_tree').qty, wood.blossom_tree);
+  assert.throws(() => cut(25, 3), code('nothing_here'));
+  for (const wild of ['mango', 'pine_tree', 3, null]) assert.throws(() => cut(30, 3, wild), code('unknown_tree'));
+  assert.throws(() => cut(8, 3), code('bad_tile'), 'the house stands there');
+  const move = (from: number[], to: number[]) => act('move_thing', { from: { x: from[0], y: from[1] }, to: { x: to[0], y: to[1] }, wild: 'shade_tree' });
+  move([26, 5], [30, 5]);
+  assert.throws(() => move([26, 5], [31, 5]), code('nothing_here'));
+  assert.throws(() => move([33, 14], [30, 5]), code('tile_occupied'));
+  assert.deepEqual(game.state(id).decor, [{ x: 30, y: 5, kind: 'shade_tree' }]);
+  assert.deepEqual(game.state(id).ground.felled, [27, 2, 25, 3, 26, 5]);
+  assert.deepEqual(game.publicFarm(id, true)!.ground.felled, [27, 2, 25, 3, 26, 5]);
+  // Never more than there can be.
+  const { w, h } = catalog.land[0]!;
+  const add = game.db.prepare('INSERT INTO felled VALUES (?, ?, 100)');
+  for (let i = 3; i < (w * h) / 30 - 1; i++) add.run(id, i);
+  cut(33, 14);
+  assert.throws(() => cut(35, 15), code('nothing_here'));
+  game.deletePlayer(id);
+  assert.equal(game.db.prepare('SELECT count(*) AS n FROM felled').get()!.n, 0);
+});

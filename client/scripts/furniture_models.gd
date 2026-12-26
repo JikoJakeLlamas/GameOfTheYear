@@ -2,12 +2,14 @@ class_name FurnitureModels
 ## What stands inside a house. Each faces south, towards the camera, with the middle of its tiles at the origin.
 
 const KINDS: Array[String] = ["bed", "table", "round_table", "chair", "armchair", "sofa", "rug", "round_rug", "bookshelf", "wardrobe", "house_plant",
-		"floor_lamp", "stove", "sink", "fridge", "trophy_case", "aquarium", "television", "fireplace", "piano"]
+		"floor_lamp", "stove", "sink", "fridge", "trophy_case", "aquarium", "television", "fireplace", "piano", "toilet", "shower", "bathtub", "washbasin", "bath_tiles"]
 const WOOD := Color("#a8703c", MeshKit.WOODEN)
 const DARK := Color("#6d4526", MeshKit.WOODEN)
 const PALE := Color("#dcb27a", MeshKit.WOODEN)
 const CREAM := Color("#fbf3e2")
 const STEEL := Color("#c9d1d6")
+const PORCELAIN := Color("#f6f5f0")
+const OAK := Color("#c08a52", MeshKit.WOODEN)
 const GOLD := Color("#e8b83c")
 const CASE_SHELVES: Array[float] = [0.36, 0.86, 1.36]  # where cups stand in the trophy case
 static var _made := {}
@@ -338,6 +340,86 @@ static func _build(kit: MeshKit, kind: String) -> void:
 			kit.tube(Vector3(0.66, 1.42, -0.2), 0.05, 0.07, 0.17, Color("#8fc3e0"), Vector3.ZERO, 14)
 			for i in 5:
 				kit.ball(Vector3(0.66 + cos(i * 1.26) * 0.07, 1.58, -0.2 + sin(i * 1.26) * 0.07), Vector3.ONE * 0.11, Color("#e8577a").lightened(0.1 * (i % 3)), 9)
+
+		"toilet":
+			kit.box(Vector3(0, 0.02, 0.06), Vector3(0.78, 0.04, 0.72), Color("#8cc8d8", MeshKit.CLOTH))
+			kit.tube(Vector3(0, 0.17, 0.02), 0.19, 0.15, 0.28, PORCELAIN.darkened(0.04), Vector3.ZERO, 20)
+			kit.ball(Vector3(0, 0.33, 0.06), Vector3(0.5, 0.34, 0.62), PORCELAIN, 22)
+			kit.ball(Vector3(0, 0.44, 0.08), Vector3(0.5, 0.09, 0.62), PORCELAIN.lightened(0.3), 24)
+			kit.ball(Vector3(0, 0.468, 0.1), Vector3(0.33, 0.06, 0.42), Color("#7cc4dc"), 20)
+			kit.ball(Vector3(0, 0.72, -0.17), Vector3(0.48, 0.58, 0.08), OAK, 22, Vector3(-0.14, 0, 0))
+			kit.box(Vector3(0, 0.66, -0.33), Vector3(0.56, 0.5, 0.22), PORCELAIN)
+			kit.box(Vector3(0, 0.935, -0.33), Vector3(0.62, 0.07, 0.27), PORCELAIN.lightened(0.3))
+			kit.tube(Vector3(0, 0.98, -0.33), 0.045, 0.045, 0.03, GOLD, Vector3.ZERO, 14)
+			kit.capsule(Vector3(0.41, 0.62, -0.18), 0.018, 0.22, GOLD, Vector3(PI / 2.0, 0, 0), 8)
+			kit.tube(Vector3(0.41, 0.56, -0.1), 0.085, 0.085, 0.13, Color("#fffdf6", MeshKit.CLOTH), Vector3(PI / 2.0, 0, 0), 18)
+		"shower":
+			kit.box(Vector3(0, 0.06, 0), Vector3(0.94, 0.12, 0.92), PORCELAIN)
+			kit.box(Vector3(0, 0.125, 0.02), Vector3(0.78, 0.02, 0.74), Color("#a9dcea"))
+			kit.tube(Vector3(0, 0.14, 0.05), 0.06, 0.06, 0.015, STEEL, Vector3.ZERO, 14)
+			_wall_tiles(kit, Vector3(0, 0.12, -0.44), Vector2(0.94, 2.0), 4, 8)
+			kit.capsule(Vector3(0, 1.45, -0.37), 0.02, 1.3, STEEL, Vector3.ZERO, 10)
+			kit.capsule(Vector3(0, 2.06, -0.22), 0.02, 0.32, STEEL, Vector3(PI / 2.0, 0, 0), 10)
+			kit.tube(Vector3(0, 2.0, -0.06), 0.15, 0.05, 0.07, STEEL.lightened(0.2), Vector3.ZERO, 20)
+			for i in 7:
+				kit.capsule(Vector3(sin(i * 0.9) * 0.1, 1.72 - 0.09 * (i % 3), -0.06 + cos(i * 0.9) * 0.1), 0.01, 0.24, Color("#c8effa"), Vector3.ZERO, 6)
+			for side: float in [-0.1, 0.1]:
+				kit.ball(Vector3(side, 1.02, -0.36), Vector3.ONE * 0.09, Color("#d9574a") if side < 0 else Color("#3f8fd2"), 12)
+			for x: float in [-0.45, 0.45]:
+				kit.tube(Vector3(x, 1.1, 0.42), 0.02, 0.02, 2.0, STEEL, Vector3.ZERO, 10)
+			kit.capsule(Vector3(0, 2.1, 0.42), 0.022, 0.96, STEEL, Vector3(0, 0, PI / 2.0), 10)
+			for i in 6:  # the curtain is drawn to one side
+				kit.capsule(Vector3(-0.41 + i * 0.075, 1.15, 0.42), 0.055, 1.84, Color("#f2a0b8" if i % 2 else "#ffe3ea", MeshKit.CLOTH), Vector3.ZERO, 10)
+		"bathtub":
+			kit.box(Vector3(0, 0.1, 0), Vector3(1.6, 0.12, 0.6), PORCELAIN.darkened(0.12))
+			for x: float in [-0.66, 0.66]:
+				for z: float in [-0.25, 0.25]:
+					kit.ball(Vector3(x, 0.07, z), Vector3(0.16, 0.16, 0.16), GOLD, 12)
+			kit.capsule(Vector3(0, 0.36, 0), 0.38, 1.84, PORCELAIN, Vector3(0, 0, PI / 2.0), 24)
+			kit.box(Vector3(0, 0.6, 0), Vector3(1.86, 0.1, 0.86), PORCELAIN.lightened(0.3))
+			kit.box(Vector3(0, 0.64, 0), Vector3(1.62, 0.05, 0.64), Color("#7cc9e2"))
+			for i in 13:
+				var way := i * 2.4
+				kit.ball(Vector3(-0.3 + cos(way) * 0.045 * i, 0.68, sin(way) * 0.02 * i), Vector3.ONE * (0.13 + 0.05 * (i % 3)), Color("#ffffff").darkened(0.03 * (i % 2)), 10)
+			kit.tube(Vector3(0.82, 0.78, 0), 0.03, 0.025, 0.28, GOLD, Vector3.ZERO, 10)
+			kit.capsule(Vector3(0.74, 0.92, 0), 0.026, 0.22, GOLD, Vector3(0, 0, PI / 2.0), 10)
+			for z: float in [-0.14, 0.14]:
+				kit.ball(Vector3(0.84, 0.7, z), Vector3.ONE * 0.1, GOLD, 10)
+			kit.ball(Vector3(0.28, 0.73, 0.12), Vector3(0.2, 0.14, 0.15), Color("#ffd23c"), 14)  # a duck
+			kit.ball(Vector3(0.35, 0.83, 0.12), Vector3.ONE * 0.12, Color("#ffd23c"), 12)
+			kit.ball(Vector3(0.42, 0.82, 0.12), Vector3(0.07, 0.03, 0.06), Color("#f0803a"), 8)
+			kit.box(Vector3(-0.5, 0.62, 0.44), Vector3(0.4, 0.34, 0.04), Color("#8cc37a", MeshKit.CLOTH))
+		"washbasin":
+			kit.box(Vector3(0, 0.36, -0.05), Vector3(0.78, 0.66, 0.62), Color("#7fb0c4", MeshKit.WOODEN))
+			kit.box(Vector3(0, 0.04, -0.07), Vector3(0.7, 0.08, 0.54), DARK)
+			for side: float in [-1.0, 1.0]:
+				kit.box(Vector3(side * 0.19, 0.37, 0.27), Vector3(0.34, 0.54, 0.03), Color("#96c6d8", MeshKit.WOODEN))
+				kit.ball(Vector3(side * 0.06, 0.42, 0.3), Vector3.ONE * 0.05, GOLD, 10)
+			kit.box(Vector3(0, 0.73, -0.04), Vector3(0.88, 0.07, 0.72), PORCELAIN.lightened(0.2))
+			kit.ball(Vector3(0, 0.78, 0.02), Vector3(0.6, 0.14, 0.48), PORCELAIN, 22)
+			kit.ball(Vector3(0, 0.825, 0.02), Vector3(0.48, 0.07, 0.36), Color("#8fd0e4"), 20)
+			kit.tube(Vector3(0, 0.92, -0.26), 0.025, 0.02, 0.26, STEEL, Vector3.ZERO, 10)
+			kit.capsule(Vector3(0, 1.04, -0.18), 0.022, 0.2, STEEL, Vector3(PI / 2.0, 0, 0), 10)
+			kit.tube(Vector3(0.32, 0.85, -0.12), 0.05, 0.045, 0.16, Color("#e88ab0"), Vector3.ZERO, 12)
+			kit.tube(Vector3(-0.32, 0.83, -0.12), 0.05, 0.05, 0.12, Color("#fffaf0"), Vector3.ZERO, 12)
+			for i in 2:
+				kit.capsule(Vector3(-0.34 + i * 0.04, 0.93, -0.12), 0.012, 0.2, [Color("#d9574a"), Color("#4a9ad0")][i], Vector3(0, 0, 0.25 - i * 0.5), 8)
+			kit.tube(Vector3(0, 1.42, -0.4), 0.34, 0.34, 0.05, GOLD, Vector3(PI / 2.0, 0, 0), 30)
+			kit.tube(Vector3(0, 1.42, -0.38), 0.3, 0.3, 0.04, Color("#c4e9f4"), Vector3(PI / 2.0, 0, 0), 30)
+			kit.box(Vector3(-0.08, 1.46, -0.357), Vector3(0.05, 0.3, 0.004), Color("#ffffff"), Vector3(0, 0, -0.6))
+		"bath_tiles":
+			for x in 6:
+				for z in 6:
+					kit.box(Vector3(-0.825 + x * 0.33, 0.012, -0.825 + z * 0.33), Vector3(0.318, 0.026, 0.318), Color("#f7fbfb") if (x + z) % 2 else Color("#8fcbdc"))
+
+
+## White and blue tiles on a wall, that looks south.
+static func _wall_tiles(kit: MeshKit, low: Vector3, size: Vector2, across: int, up: int) -> void:
+	kit.box(low + Vector3(0, size.y / 2.0, 0), Vector3(size.x, size.y, 0.05), Color("#d5e4e6"))
+	var each := Vector2(size.x / across, size.y / up)
+	for x in across:
+		for y in up:
+			kit.box(low + Vector3((x + 0.5) * each.x - size.x / 2.0, (y + 0.5) * each.y, 0.03), Vector3(each.x - 0.015, each.y - 0.015, 0.02), Color("#6fb6cc") if y == up - 2 else Color("#f7fbfb"))
 
 
 ## Sides, back, top and bottom of a cabinet with an open front, 0.5 deep.

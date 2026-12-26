@@ -19,7 +19,7 @@ def made(name):
     """Another picture's model, to put into this one, about as big as 2 and in the middle."""
     toy = Toy()
     import importlib, sys
-    makers = [m for m in ("icon_first", "icon_ui", "icon_nav", "icon_food", "icon_dishes") if m in sys.modules]
+    makers = [m for m in ("icon_first", "icon_ui", "icon_nav", "icon_food", "icon_dishes", "icon_things") if m in sys.modules]
     found = next((sys.modules[m].ICONS[name][0] for m in makers if name in sys.modules[m].ICONS), None) or getattr(sys.modules["icon_dishes"], name)
     found(toy)
     low, high = toy.bounds()

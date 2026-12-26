@@ -15,7 +15,7 @@ const MOST_LAID := 400
 const PICK_COLORS := {"plant": Color("#a8ff6a"), "harvest": Color("#ffd84a"), "fertilize": Color("#8fd8ff"), "soil": Color("#c98a55"), "grass": Color("#8fe06a")}
 const SERVER_FILE := "user://test_server.txt"
 const SOUNDS := {
-	"plant": "plant", "plant_tree": "plant", "lay_ground": "plant", "remove_tree": "plant", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "buy_building": "coin", "place_building": "craft", "settle": "craft", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "fanfare", "buy_license": "fanfare", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "shoo": "pop", "spray": "splash", "deliver": "coin", "skip_order": "pop", "buy_vehicle": "coin", "paint_vehicle": "craft", "groom": "chime", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "offer": "pop", "buy_offer": "coin", "take_back": "pop", "take_earnings": "coin", "barangay_reward": "fanfare", "heal": "chime", "vet_visit": "chime",
+	"plant": "plant", "plant_tree": "plant", "lay_ground": "plant", "remove_tree": "plant", "cut_tree": "craft", "move_thing": "plant", "set_dividers": "craft", "pick": "harvest", "harvest": "harvest", "buy": "coin", "sell": "coin", "buy_animal": "coin", "buy_building": "coin", "place_building": "craft", "settle": "craft", "feed": "munch", "collect": "pop", "place_furniture": "plant", "remove_furniture": "pop", "festival_gift": "fanfare", "swap_stars": "coin", "gather": "harvest", "adopt_pet": "fanfare", "buy_license": "fanfare", "cuddle": "chime", "walk_pet": "pop", "name_pet": "pop", "buy_spot": "craft", "buy_recipe": "coin", "fertilize": "plant", "shoo": "pop", "spray": "splash", "deliver": "coin", "skip_order": "pop", "buy_vehicle": "coin", "paint_vehicle": "craft", "groom": "chime", "ride": "pop", "checkup": "chime", "take_vitamins": "chime", "save_coins": "coin", "take_coins": "coin", "paint_room": "craft", "sleep": "chime", "give_heart": "chime", "send_gift": "pop", "open_gift": "chime", "offer": "pop", "buy_offer": "coin", "take_back": "pop", "take_earnings": "coin", "barangay_reward": "fanfare", "heal": "chime", "vet_visit": "chime",
 	"craft": "craft", "take_crafts": "pop", "eat": "munch", "eat_out": "munch", "place_decor": "plant", "remove_decor": "pop",
 	"wear_title": "pop", "improve": "craft", "breed": "chime", "rehome": "coin", "grow_greenhouse": "craft", "fill_pots": "plant", "cut_pots": "harvest", "enter_show": "fanfare", "vote_show": "chime", "paint_house": "craft", "grow_house": "craft", "dress": "pop", "cast": "splash", "reel": "splash",
 }
@@ -58,6 +58,7 @@ const MESSAGES := {
 	"upstairs_taken": "Something upstairs is in the way there.",
 	"no_upstairs": "Your house has no upper floor yet.",
 	"tile_occupied": "There is already something here.",
+	"wall_here": "A wall runs through here.",
 	"bad_name": "Use 2 to 16 letters or numbers for the name.",
 	"bad_email": "That email does not look right.",
 	"code_just_sent": "A code was just sent. Check your email or wait a minute.",
@@ -189,6 +190,7 @@ var _payment_left := 0.0
 var _asking_payment := false
 var _told_pets := false  # why they stayed at home, once each time the game is opened
 var _goal := Callable()
+var _editing := false  # the plan began while the farm was edited, and that goes on after it
 var _press_at := Vector2.INF
 var steering := Vector2.ZERO  # where the finger or the keys lead the farmer right now
 var _finger := Vector2.INF  # on the world, not on a button
@@ -292,6 +294,7 @@ func _ready() -> void:
 	hud.ranks_pressed.connect(_open_ranks)
 	hud.show_pressed.connect(_open_show)
 	hud.inside_pressed.connect(func() -> void: _go_inside())
+	hud.edit_home_pressed.connect(_edit_home)
 	hud.ride_pressed.connect(func(on: Dictionary) -> void: perform("ride", on))
 	hud.deliver_pressed.connect(_start_delivery)
 	hud.carry_on_pressed.connect(_carry_on)
@@ -865,6 +868,9 @@ func _on_plan(what: String) -> void:
 
 
 func _end_plan() -> void:
+	if _editing:
+		_editing = false
+		hud._start_building.call_deferred("move")
 	_plan = {}
 	_plan_finger = Vector2.INF
 	hud.show_planning("", false, false)
@@ -1042,6 +1048,16 @@ func _go_inside(glass := false) -> void:
 	camera.zoom = maxf(camera.zoom, room.fitting_zoom())
 	camera.room_middle = room.middle()
 	_arrive(place.center(place.arrival) + Vector3(0.5, 0, 0), PI, "glass" if glass else "room" if mine else "guest")
+
+
+## Straight into the house, with everything ready to arrange it.
+func _edit_home() -> void:
+	if place != room or _room_of != farm:
+		if place != farm:
+			await _travel({}, "farm")
+		await _go_inside()
+	if room and _room_of == farm:
+		hud.open_furniture()
 
 
 ## Up or down the stairs. Each floor is a room of its own.
@@ -1256,6 +1272,16 @@ func _tap_room(from: Vector3, direction: Vector3) -> void:
 		elif ground != null and room.is_open(room.tile_at(ground)):
 			_go(room.tile_at(ground), Callable())
 		return
+	if hud.wall_tool:
+		var low: Variant = Plane(Vector3.UP, HouseRoom.LOW / 2.0).intersects_ray(from, direction)
+		var edge := HouseRoom.NO_EDGE if low == null else room.edge_at(low)
+		if edge == HouseRoom.NO_EDGE or room.dividers.get(edge, "remove") == hud.wall_tool:
+			return
+		if hud.wall_tool != "remove" and room.edge_blocked(edge):
+			_explain("tile_occupied")
+		else:
+			_build_walls([edge] as Array[Vector3i])
+		return
 	if hud.arranging:
 		if not room.held.is_empty():
 			if ground != null:
@@ -1281,6 +1307,10 @@ func _tap_room(from: Vector3, direction: Vector3) -> void:
 			_go(room.at_stairs(), _climb)
 	elif kind == "piano":
 		Sounds.play("chime", -6.0, 0.3)
+	elif kind in ["toilet", "shower", "bathtub", "washbasin"]:
+		var tile := room.beside(piece, avatar.position)
+		if tile != Place.NONE:
+			_go(tile, Sounds.play.bind("splash", -8.0))
 	elif ground != null and room.is_open(room.tile_at(ground)):
 		_go(room.tile_at(ground), Callable())
 
@@ -1304,7 +1334,7 @@ func _build_visited(their_farm: Dictionary) -> Farm:
 	visited = Farm.new()
 	visited.build(catalog, int(their_farm["land"]), their_farm["layout"])
 	visited.title = "%s's farm" % their_farm["name"]
-	visited.set_ground(their_farm["ground"]["kinds"])
+	visited.set_ground(their_farm["ground"]["kinds"], their_farm["ground"].get("felled", []))
 	visited.plantings = their_farm["plantings"]
 	visited.set_decor(their_farm["decor"])
 	visited.set_trees(their_farm["trees"])
@@ -1398,7 +1428,7 @@ func _apply(new_state: Dictionary) -> void:
 	_clock_offset_ms = state["serverTime"] - Time.get_unix_time_from_system() * 1000.0
 	farm.plantings = state["plantings"]
 	farm.set_land(int(state["land"]), state["layout"])
-	farm.set_ground(state["ground"]["kinds"])
+	farm.set_ground(state["ground"]["kinds"], state["ground"].get("felled", []))
 	farm.set_decor(state["decor"])
 	farm.set_trees(state["trees"])
 	farm.paint_house(state["house"])
@@ -1410,6 +1440,8 @@ func _apply(new_state: Dictionary) -> void:
 	farm.trophies = state["trophies"]
 	if room and _room_of == farm:
 		room.furnish(state["room"], state["trophies"])
+		if place == room and not room.can_stand(avatar.position) and room.is_open(room.tile_at(avatar.position)):
+			avatar.position = room.center(room.tile_at(avatar.position))  # a wall was built right there
 	farm.refresh(now_ms())
 	herd.set_animals(state["animals"])
 	herd.ridden = -1 if state["horse"] == null else int(state["horse"])
@@ -1459,7 +1491,8 @@ func perform(action: String, params: Dictionary) -> bool:
 	var was_tired := hud.is_tired()
 	if action == "expand_land":
 		await hud.cover("Moving the fence...")
-	elif action in ["settle", "place_building"]:
+	var dragged := action == "place_building" and _plan.is_empty()  # stays where it was let go, without a break
+	if action == "settle" or action == "place_building" and not dragged:
 		await hud.cover("Building your farm..." if action == "settle" else "Building...")
 		if not _plan.is_empty():
 			var planned: String = _plan["kind"]
@@ -1481,6 +1514,14 @@ func perform(action: String, params: Dictionary) -> bool:
 		herd.move_to(farm)
 		camera.snap()
 		hud.uncover()
+	elif dragged:
+		if place == farm:
+			if not farm.is_open(farm.tile_at(avatar.position)):
+				avatar.walk(PackedVector3Array())
+				avatar.position = farm.nearest_open(avatar.position)
+			_used_door = Place.NONE
+			_used_door = _door_here()  # a door that came to the player waits until they step away
+			herd.move_to(farm)
 	elif action == "place_building":
 		if place == farm:  # beside it, to see how it looks
 			var kind: String = params["kind"]
@@ -1651,6 +1692,8 @@ func perform(action: String, params: Dictionary) -> bool:
 			news = "Welcome to the farm, little one!"
 		"plant_tree":
 			news = "%s planted! First fruit in %s." % [catalog["trees"][result["kind"]]["name"], hud.duration(farm.trees[Vector2i(int(params["x"]), int(params["y"]))]["readyAt"] - now_ms())]
+		"cut_tree":
+			news = "+%d wood" % int(result["qty"])
 		"remove_tree":
 			news = "%s is back in your bag." % catalog["items"][result["item"]]["name"]
 		"remove_decor":
@@ -1791,6 +1834,8 @@ func _process(delta: float) -> void:
 		_stop_fishing()
 	if not _plan.is_empty() and not _busy:
 		_follow_plan(delta)
+	if room and place == room:
+		room.look_around(delta, avatar.position, hud.arranging)
 	steering = Vector2.ZERO
 	if is_playing() and not hud.is_modal_open() and not _travelling and not hud.planning:
 		var direction := _lead(delta)
@@ -1827,10 +1872,12 @@ func _process(delta: float) -> void:
 func _lead(delta: float) -> Vector2:
 	if _finger == Vector2.INF or _pinched or hud.photographing:
 		return Vector2.ZERO
-	_held_for += delta
+	_held_for += minf(delta, 0.05)  # one slow picture does not turn a quick drag into a resting finger
 	if not _sweep.is_empty() or (not _leading and _held_for < HOLD_SECONDS):
 		return Vector2.ZERO
 	if not _leading:
+		if hud.build_tool == "move" and _start_sweep(true):
+			return Vector2.ZERO
 		_leading = true
 		_stick_at = _press_at
 	var way := _finger - _stick_at
@@ -1856,12 +1903,28 @@ func _let_go() -> void:
 # --- Many tiles at once ---
 
 ## A quick drag over the field works on all tiles it covers. False when there is nothing to do where it began.
-func _start_sweep() -> bool:
+## still: the finger rests. That picks up things, but not the ground, so that it can still lead the farmer there.
+func _start_sweep(still := false) -> bool:
+	if place == room and hud.wall_tool:
+		var ground: Variant = _floor_under(_press_at)
+		if ground == null:
+			return false
+		_sweep = {"from": ground, "edges": [] as Array[Vector3i]}
+		_sweep_walls(_finger)
+		return true
 	if place != farm or hud.photographing or angler.active or not hud.sapling.is_empty():
 		return false
 	var from := _tile_under(_press_at)
 	if from == Place.NONE:
 		return false
+	if hud.build_tool == "move":
+		var thing := farm.thing_under(camera.project_ray_origin(_press_at), camera.project_ray_normal(_press_at))
+		if thing.is_empty() or still and thing["what"] == "ground":
+			return false
+		_sweep = {"what": "move", "thing": thing, "from": from, "tiles": farm.plot_of(thing), "away": Vector2i.ZERO, "problem": ""}
+		Sounds.play("pop", -10.0)
+		_sweep_to(_finger)
+		return true
 	var what := ""
 	if hud.is_building():
 		if hud.is_laying():
@@ -1882,6 +1945,109 @@ func _start_sweep() -> bool:
 	return true
 
 
+func _floor_under(screen: Vector2) -> Variant:
+	return Plane(Vector3.UP, HouseRoom.LOW / 2.0).intersects_ray(camera.project_ray_origin(screen), camera.project_ray_normal(screen))
+
+
+## A straight line of walls or doors follows the finger, from corner to corner of the tiles.
+func _sweep_walls(screen: Vector2) -> void:
+	var ground: Variant = _floor_under(screen)
+	if ground == null:
+		return
+	var good: Array[Vector3i] = []
+	var bad: Array[Vector3i] = []
+	for edge in room.edges_between(_sweep["from"], ground):
+		if hud.wall_tool == "remove":
+			if room.dividers.has(edge):
+				good.append(edge)
+		elif room.edge_blocked(edge):
+			bad.append(edge)
+		elif room.dividers.get(edge, "") != hud.wall_tool:
+			good.append(edge)
+	if good.size() != _sweep["edges"].size():
+		Sounds.play("tap", -18.0)
+	_sweep["edges"] = good
+	if hud.wall_tool == "remove":
+		room.show_edges(good, bad, Color(1.0, 0.75, 0.2, 0.8))
+		hud.hints.show_words("Take down %d" % good.size() if good else "", screen)
+		return
+	room.show_edges(good, bad)
+	var price: int = maxi(0, good.size() - hud.owned(hud.wall_tool)) * int(catalog["items"][hud.wall_tool]["buyPrice"])
+	hud.hints.show_words("%s %d%s" % [catalog["items"][hud.wall_tool]["name"], good.size(), ": %d coins" % price if price > 0 else ""] if good else "Something is in the way" if bad else "", screen)
+
+
+## Moves what the finger holds on the farm by so many tiles, for now only to look at.
+func _carry(away: Vector2i, screen: Vector2) -> void:
+	var thing: Dictionary = _sweep["thing"]
+	if away == _sweep["away"] and _sweep.has("shown"):
+		return
+	_sweep["moved"] = _sweep.has("shown") or away != Vector2i.ZERO
+	_sweep["away"] = away
+	_sweep["shown"] = true
+	Sounds.play("tap", -18.0)
+	var problem := ""
+	if thing["what"] == "building":
+		problem = farm.why_not_place(thing["kind"], thing["at"] + away)
+		farm.show_plan(thing["kind"], thing["at"] + away, problem.is_empty())
+	else:
+		var tiles: Array[Vector2i] = _sweep["tiles"]
+		if away != Vector2i.ZERO:
+			problem = farm.why_not_move(thing, tiles, away, farm.tile_at(avatar.position))
+		var there: Array[Vector2i] = []
+		there.assign(tiles.map(func(tile: Vector2i) -> Vector2i: return tile + away))
+		farm.show_picked(there, Color("#7dff6a") if problem.is_empty() else Color("#ff5a4a"))
+		farm.show_ghost(thing, thing["at"] + away, now_ms())
+	_sweep["problem"] = problem
+	hud.hints.show_words(_name_of(thing), screen)
+
+
+func _name_of(thing: Dictionary) -> String:
+	match thing["what"]:
+		"building": return catalog["buildings"][thing["kind"]]["name"]
+		"tree": return catalog["trees"][thing["kind"]]["name"]
+		"ground": return Hud.LAID[thing["kind"]] if thing["kind"] != "soil" else "Plowed field"
+		_: return catalog["items"][thing["kind"]]["name"]
+
+
+## The finger lets go of what it moved.
+func _drop() -> void:
+	var held := _sweep
+	var thing: Dictionary = held["thing"]
+	var to: Vector2i = thing["at"] + held["away"]
+	_let_go()
+	if held["away"] == Vector2i.ZERO or _busy or not held["problem"].is_empty():
+		if thing["what"] == "building":
+			farm.hide_plan(thing["kind"])
+		if held["away"] != Vector2i.ZERO and not held["problem"].is_empty():
+			Sounds.play("oops", -6.0)
+			_explain(held["problem"])
+		elif not held.get("moved", false):
+			_edit_thing(thing)  # only pressed for a moment
+		return
+	if thing["what"] == "building":
+		var done := await perform("place_building", {"kind": thing["kind"], "x": to.x, "y": to.y, "turn": farm.turn_of(thing["kind"])})
+		if not done:
+			farm.hide_plan(thing["kind"])
+		farm._plan.visible = false
+		return
+	var order := {"from": {"x": thing["at"].x, "y": thing["at"].y}, "to": {"x": to.x, "y": to.y}}
+	if thing["what"] == "wild":
+		order["wild"] = thing["kind"]
+	perform("move_thing", order)
+
+
+func _build_walls(edges: Array[Vector3i]) -> void:
+	if edges.is_empty() or _busy or not room or _room_of != farm:
+		return
+	var numbers: Array[int] = []
+	for edge in edges:
+		numbers.append_array([edge.x, edge.y, edge.z])
+	var tool := hud.wall_tool
+	if await perform("set_dividers", {"kind": "" if tool == "remove" else tool, "edges": numbers, "storey": room.storey}) and room and tool == HouseRoom.WALL \
+			and not room.has_way_out(room.tile_at(avatar.position)):
+		hud.toast("There is no way out of here yet. Pick Door, then tap one of the walls.", 4.0)
+
+
 func _tile_under(screen: Vector2) -> Vector2i:
 	var ground: Variant = Plane(Vector3.UP, 0.0).intersects_ray(camera.project_ray_origin(screen), camera.project_ray_normal(screen))
 	return Place.NONE if ground == null else farm.tile_at(ground)
@@ -1889,10 +2055,16 @@ func _tile_under(screen: Vector2) -> Vector2i:
 
 ## Paths follow the finger. Everything else fills the rectangle from the first tile to the finger.
 func _sweep_to(screen: Vector2) -> void:
+	if hud.wall_tool:
+		_sweep_walls(screen)
+		return
 	var to := _tile_under(screen)
 	if to == Place.NONE:
 		return
 	var what: String = _sweep["what"]
+	if what == "move":
+		_carry(to - _sweep["from"], screen)
+		return
 	var from: Vector2i = _sweep["from"]
 	var tiles: Array[Vector2i] = []
 	if what in catalog["farm"]["paths"]:
@@ -1943,6 +2115,9 @@ func _same_group(tiles: Array[Vector2i], what: String) -> int:
 func _end_sweep() -> void:
 	if not _sweep.is_empty():
 		_sweep = {}
+		if room:
+			room.show_edges([] as Array[Vector3i])
+		farm.show_ghost({})
 		farm.show_picked([] as Array[Vector2i])
 		hud.hints.show_words("")
 
@@ -1983,7 +2158,13 @@ func _input(event: InputEvent) -> void:
 			_stick_at = _press_at
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
 		if not _sweep.is_empty():
-			_finish_sweep()
+			if hud.wall_tool:
+				_build_walls(_sweep["edges"])
+				_let_go()
+			elif _sweep["what"] == "move":
+				_drop()
+			else:
+				_finish_sweep()
 			_press_at = Vector2.INF  # this was no tap
 		elif _leading:
 			if _stick_used or _held_for > TAP_SECONDS:
@@ -2060,7 +2241,9 @@ func tap(screen: Vector2) -> void:
 		return
 	if hud.is_building():
 		var spot: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, direction)
-		if spot != null:
+		if hud.build_tool in ["move", "cut", "remove"]:
+			_edit_thing(farm.thing_under(from, direction))
+		elif spot != null:
 			_build_on(farm.tile_at(spot))
 		return
 	var pet := herd.pet_at(from, direction)
@@ -2140,6 +2323,31 @@ func tap(screen: Vector2) -> void:
 		_go(tile, _use_tile.bind(tile))
 
 
+## A tap on something while the farm is edited.
+func _edit_thing(thing: Dictionary) -> void:
+	var what: String = thing.get("what", "")
+	var kind: String = thing.get("kind", "")
+	if hud.build_tool == "move":
+		if what == "building":
+			_start_plan(kind)  # it can be turned there too
+			_editing = true
+		else:
+			hud.toast("Hold it and drag it to another place." if what else "Drag anything to move it: lamps, trees, fields and buildings.")
+	elif hud.build_tool == "cut":
+		if catalog["cutting"]["wood"].has(kind) and what in ["tree", "decor", "wild"]:
+			hud.ask_cut(thing, what != "tree" or now_ms() >= farm.trees[thing["at"]]["grownAt"])
+		else:
+			hud.toast("Tap a tree to cut it down.")
+	elif what == "decor":
+		perform("remove_decor", {"x": thing["at"].x, "y": thing["at"].y})
+	elif what == "tree":
+		hud.ask_dig_up(thing["at"], kind)
+	elif what == "wild":
+		hud.toast("This tree grew here by itself. Pick the axe to cut it down.")
+	else:
+		_explain("nothing_here")
+
+
 func _build_on(tile: Vector2i) -> void:
 	if hud.is_laying():
 		var tiles := farm.layable([tile] as Array[Vector2i], hud.build_tool)
@@ -2151,14 +2359,6 @@ func _build_on(tile: Vector2i) -> void:
 			_explain("nothing_here" if hud.build_tool == "grass" else "outside_field")
 		return
 	var where := {"x": tile.x, "y": tile.y}
-	if hud.build_tool == "remove":
-		if farm.decor.has(tile):
-			perform("remove_decor", where)
-		elif farm.trees.has(tile):
-			hud.ask_dig_up(tile, farm.trees[tile]["kind"])
-		else:
-			_explain("nothing_here")
-		return
 	var problem := farm.why_not_build(hud.build_tool, tile, farm.tile_at(avatar.position))
 	if not problem.is_empty():
 		_explain(problem)

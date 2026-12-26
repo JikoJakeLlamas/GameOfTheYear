@@ -172,6 +172,12 @@ def on(part, x, y, out=0.0, near=0.025):
     return p[i] + n[i] * out
 
 
+def nostril(t, part, at, size, color, side):
+    """A dark hollow that lies on the skin in front of at."""
+    q = on(part, at[0], at[1])
+    t.ball(q, (*size, 0.045), color, (0, side, 0), "soft")
+
+
 def trace(t, part, points, r, color, finish="soft"):
     q = np.array([on(part, x, y) for x, y in points])
     if len(q) > 3:
@@ -725,9 +731,9 @@ def cow(t):
     head = b.skin()
     b.ball((0, 1.225, 1.11), (0.37, 0.26, 0.26), pink, 0.05)
     b.ball((0, 1.165, 1.09), (0.26, 0.14, 0.22), pink, 0.05)
-    for s in (-1, 1):
-        b.ball((s * 0.085, 1.262, 1.225), (0.062, 0.05, 0.06), "#8d4a47", 0.015, cut=True)
     muzzle = b.skin("skin")
+    for s in (-1, 1):
+        nostril(t, muzzle, b.p((s * 0.085, 1.262, 0)), (0.125, 0.10), "#7a3b39", s * 0.35)
     for s in (-1, 1):
         lean = (0.3, s * 0.25, s * -0.15)
         b.ball((s * 0.34, 1.46, 0.74), (0.32, 0.18, 0.11), black, 0.05, lean)
@@ -790,7 +796,7 @@ def goat(t):
         eye(t, (s * eyes[0], eyes[1], eyes[2]), 0.225, (0.02, s * 0.35), "#8a5a26")
     bust(t, milky, None, 0.9, 0.13, neck=0.34, collar=-0.64, tint=lambda p, c: blend(c, tan, step(fuzz(p * 1.1, 3), 0.53, 0.56)))
     ring_band(t, (0, -0.64, -0.13), 0.475, 0.14, "#3f9a5c")
-    bell(t, (0, -0.86, 0.43), 1.1)
+    bell(t, (0, -0.86, 0.50), 1.1)
 
 
 @pet(yaw=0.5)
@@ -822,9 +828,9 @@ def sheep(t):
         trace(t, head, [(0, nose[1] - 0.10), (s * 0.06, nose[1] - 0.135), (s * 0.13, nose[1] - 0.13), (s * 0.18, nose[1] - 0.08)], [0.011, 0.011, 0.010, 0.005], "#2a1b16")
         t.ball((s * eyes[0], eyes[1], eyes[2] - 0.012), (0.27, 0.27, 0.19), "#e9d9c4", (0.02, s * 0.4, 0), "satin")
         eye(t, (s * eyes[0], eyes[1], eyes[2] + 0.018), 0.215, (0.02, s * 0.4), "#7a4a26")
-    at, r = b.p((0, 0.90, 0.455)), 0.265 * b.k
-    q = ring_band(t, at, r, 0.35, "#3f7fae")
-    bell(t, at + q @ np.array((0, -0.10, r * 1.08)) - (0, 0.10, 0), 1.0)
+    at, r = b.p((0, 0.90, 0.455)), 0.298 * b.k
+    q = ring_band(t, at, r, 0.30, "#3f7fae", 0.085)
+    bell(t, at + q @ np.array((0, -0.10, r * 1.16)) - (0, 0.10, 0), 1.1)
 
 
 @pet(yaw=0.42)
@@ -836,11 +842,12 @@ def pig(t):
     b.ball((0, 0.52, 0.66), (0.26, 0.16, 0.24), pink, 0.06)
     b.limb((0, 0.63, 0.7), (0, 0.625, 0.87), 0.135, 0.130, rose, 0.03, flat=True)
     for s in (-1, 1):
-        b.ball((s * 0.047, 0.635, 0.885), (0.048, 0.075, 0.07), "#8c4742", 0.01, cut=True)
         b.ball((s * 0.138, 0.755, 0.755), (0.10, 0.10, 0.065), pink, 0.012, cut=True)
         b.paint((s * 0.2, 0.6, 0.72), (0.16, 0.13, 0.2), rose, 0.45)
     b.paint((0.2, 0.8, 0.62), (0.22, 0.24, 0.28), spot, 0.1, 0.08)
     head = b.skin("skin")
+    for s in (-1, 1):
+        nostril(t, head, b.p((s * 0.050, 0.635, 0)), (0.088, 0.145), "#8c4742", 0)
     for s in (-1, 1):
         b.line([(s * 0.16, 0.87, 0.46), (s * 0.235, 0.985, 0.50), (s * 0.275, 0.98, 0.60), (s * 0.275, 0.87, 0.69)], [0.075, 0.080, 0.062, 0.020], pink)
         b.paint((s * 0.25, 0.93, 0.66), (0.13, 0.20, 0.10), rose, 0.4)
@@ -930,7 +937,7 @@ def steed(name, base, mane, mark, yaw=0.62):
         if mark == "dapples":
             b.tint(lambda p, c: blend(c, "#f2f3f6", step(spots(p, 0.10, 0.42), 0.0, 0.35) * step(1.62 - p[:, 1], 0, 0.15) * 0.8))
         elif mark == "patches":
-            b.tint(lambda p, c: blend(c, sock, step(fuzz(p * 3.1, 5), 0.52, 0.55) * step(1.80 - p[:, 1], 0, 0.06)))
+            b.tint(lambda p, c: blend(c, sock, step(fuzz(p * 2.7, 5), 0.47, 0.50) * step(1.90 - p[:, 1], 0, 0.06)))
         head = b.skin()
         ears = pointed(b, [((s * 0.082, 2.03, 0.86), (s * 0.108, 2.26, 0.875)) for s in (-1, 1)], 0.052, base, "#c99a80")
         eyes, nose = b.p((0.143, 1.925, 1.022)), b.p((0, 1.66, 1.36))

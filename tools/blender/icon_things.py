@@ -746,8 +746,7 @@ def banana_tree(t):
     mound(t)
 
 
-@icon(yaw=0.0, tilt=0.03)
-def coconut_tree(t):
+def palm(t, fruit=True):
     line = [np.array((0.24 * (i / 9) ** 2, 1.95 * i / 9, 0)) for i in range(10)]
     t.path(line, np.linspace(0.125, 0.075, 10), "#a98a66", "wood")
     for i in range(15):
@@ -756,10 +755,117 @@ def coconut_tree(t):
     top = (0.24, 1.98, 0)
     for i in range(10):
         frond_big(t, top, i * TAU / 10, 1.08, 0.19, 0.30 if i % 2 else 0.75, "#5da63a" if i % 2 else "#478f32", False, i)
-    for i in range(5):
+    for i in range(5 if fruit else 0):
         b = i * TAU / 5 + 0.4
         t.ball((0.24 + math.cos(b) * 0.24 - 0.02, 1.60, math.sin(b) * 0.24), (0.23, 0.26, 0.23), "#7fae3c" if i % 2 else "#8a5a34", finish="skin")
     mound(t, 0.46)
+
+
+@icon(yaw=0.0, tilt=0.03)
+def coconut_tree(t):
+    palm(t)
+
+
+@icon(yaw=0.5, tilt=0.03)
+def palm_tree(t):
+    palm(t, False)
+
+
+CLUMPS = ((0, 1.28, 0, 1.06), (-0.44, 1.02, 0.14, 0.72), (0.46, 1.04, 0.10, 0.74), (0.04, 0.98, 0.42, 0.70), (0.0, 1.0, -0.42, 0.7), (-0.24, 1.42, 0.24, 0.62), (0.28, 1.44, 0.16, 0.62))
+
+
+def big_tree(t, color, trunk):
+    from icon_game import foliage
+    t.path([(0.03, -0.02, 0), (0, 0.30, 0), (-0.02, 0.62, 0), (0.02, 0.95, 0)], [0.17, 0.12, 0.105, 0.08], trunk, "wood")
+    for a in (0.5, 2.6, 4.4):
+        t.path([(0, 0.42, 0), (math.cos(a) * 0.22, 0.68, math.sin(a) * 0.22), (math.cos(a) * 0.42, 0.90, math.sin(a) * 0.42)], [0.08, 0.06, 0.04], trunk, "wood")
+    for i in range(6):
+        a = i * TAU / 6 + 0.3
+        t.path([(0, 0.09, 0), (math.cos(a) * 0.20, 0.03, math.sin(a) * 0.20), (math.cos(a) * 0.34, -0.03, math.sin(a) * 0.34)], [0.09, 0.06, 0.02], trunk, "wood")
+    for x, y, z, k in CLUMPS:
+        size = np.array((k, k * 0.86, k))
+        t.ball((x, y, z), size * 0.88, dark(color, 0.38), finish="leaf")
+        foliage(t, np.array((x, y, z)), size * 0.98, int(330 * k), 0.145, mix(color, light(color, 0.14), min(max(y - 0.6, 0), 1)), -0.8)
+
+
+@icon(yaw=0.2, tilt=0.05)
+def shade_tree(t):
+    big_tree(t, "#569a38", "#8a5a38")
+    mound(t, 0.46)
+
+
+@icon(yaw=0.2, tilt=0.05)
+def blossom_tree(t):
+    big_tree(t, "#ee94b6", "#6e4a3c")
+    n = 0
+    for x, y, z, k in CLUMPS:
+        many = int(62 * k)
+        for i in range(many):
+            up = 0.97 - 1.55 * (i + 0.5) / many
+            a = i * 2.39996 + n
+            o = np.array((math.cos(a) * math.sqrt(1 - up * up), up, math.sin(a) * math.sqrt(1 - up * up)))
+            at = np.array((x, y, z)) + o * np.array((k, k * 0.86, k)) * 0.60
+            if any(np.linalg.norm((at - q[:3]) / (q[3], q[3] * 0.86, q[3])) < 0.52 for q in CLUMPS):
+                continue
+            n += 1
+            b = np.cross(o, (0.3, 0.2, 1.0))
+            b /= np.linalg.norm(b)
+            c = np.cross(o, b)
+            tone = mix("#f9c3d6", "#fff1f5", shuffle(n, 3))
+            for j in range(5):
+                w = j * TAU / 5 + n
+                t.leaf(at, (b * math.cos(w) + c * math.sin(w) + o * 0.35) * 0.062, 0.060, tone, up=o, veins=0, bend=-0.1, detail=0.25, blunt=0.9, finish="petal")
+            t.ball(at + o * 0.012, 0.026, "#e8a53a", finish="petal", detail=0.4)
+    mound(t, 0.46)
+    for i in range(16):  # fallen petals
+        x, z = scatter(16, 0.42, 5)[i]
+        t.leaf((x, 0.125 - 0.45 * (x * x + z * z), z), (0.05, 0.012, 0.02 * (i % 3)), 0.045, "#f7bfd3", veins=0, detail=0.25, finish="petal")
+
+
+@icon(yaw=0.2, tilt=0.04)
+def pine_tree(t):
+    """Skirt over skirt of drooping branches, on a trunk that shows."""
+    t.tube((0, 0.16, 0), 0.150, 0.11, 0.6, "#8a5a38", finish="wood")
+    n = 0
+    skirts = 6
+    for k in range(skirts):
+        s = k / (skirts - 1)
+        top, low, r = 2.02 - 1.13 * s, 1.60 - 1.16 * s, 0.25 + 0.47 * s
+        t.lathe((0, low, 0), [(0, top - low), (r * 0.24, (top - low) * 0.66), (r * 0.66, 0.05), (r * 0.60, 0.0), (0, 0.05)], "#23502f", finish="foliage")
+        for row in range(6):
+            q = row / 5
+            many = int((15 + 24 * s) * (0.5 + 0.5 * q))
+            for i in range(many):
+                n += 1
+                a = (i + 0.5 * (row % 2) + 0.35 * shuffle(n)) * TAU / many + k
+                o = np.array((math.cos(a), 0, math.sin(a)))
+                at = o * r * (0.16 + 0.62 * q) + (0, top + 0.03 - (top - low) * (0.18 + 0.66 * q), 0)
+                go = o * (0.17 + 0.05 * s) + (0, -0.13 + 0.03 * shuffle(n, 2), 0)
+                tone = mix(mix("#2c6a3c", "#4a9246", 0.15 + 0.75 * q), "#7cbc58", 0.30 * shuffle(n, 4))
+                t.leaf(at, go, 0.062 + 0.014 * s, tone, up=o * 0.75 + (0, 1, 0), veins=0, bend=-0.22, detail=0.35, blunt=1.0)
+    for i in range(6):
+        a = i * TAU / 6
+        t.leaf((0, 1.92, 0), (math.cos(a) * 0.06, 0.20, math.sin(a) * 0.06), 0.05, "#6fb352", up=(math.cos(a), 0, math.sin(a)), veins=0, detail=0.3)
+    mound(t, 0.40)
+
+
+@icon(yaw=0.35, tilt=0.05, roll=-0.62)
+def axe(t):
+    """For cutting trees: a forged steel head on a handle of ash."""
+    line = [(0.10, -1.22, 0), (0.05, -1.08, 0), (-0.02, -0.70, 0), (0.03, -0.10, 0), (0.0, 0.50, 0), (0.0, 0.98, 0)]
+    t.path(line, [0.135, 0.115, 0.095, 0.092, 0.098, 0.090], "#c98f52", "wood", flat=((0, 0, 1), 0.78))
+    for i in range(6):
+        t.ring((0.02 - 0.012 * i, -0.86 + i * 0.062, 0), 0.098, 0.034, "#8c3b2a" if i % 2 else "#7a3022", finish="leather")
+    u, a = np.meshgrid(np.linspace(0, 1, 90), np.linspace(0, TAU, 90), indexing="ij")
+    high = np.interp(u, [0, 0.02, 0.25, 0.42, 0.70, 1.0], [0.0, 0.17, 0.185, 0.185, 0.30, 0.50])
+    deep = np.interp(u, [0, 0.02, 0.30, 0.42, 0.72, 0.90, 1.0], [0.0, 0.135, 0.150, 0.130, 0.062, 0.032, 0.004])
+    box = lambda q: np.sign(q) * np.abs(q) ** 0.45
+    y = box(np.cos(a)) * high
+    x = 0.30 - 1.12 * u - 0.14 * u ** 3 * (1 - (y / np.maximum(high, 1e-6)) ** 2)
+    p = np.stack([x, 0.70 + y - 0.10 * u ** 2, box(np.sin(a)) * deep], -1)
+    c = blend(blend("#5d6874", "#77838f", fuzz(p * 7)), "#e6edf3", step(u, 0.80, 0.83))
+    t.surface(p, c, 0.012, "metal")
+    t.box((0.0, 0.99, 0), (0.03, 0.03, 0.13), "#e8d0a0", finish="wood")
 
 
 def sapling(t, stick=True):
@@ -854,10 +960,10 @@ def ground(top):
         c.box((0, -0.24, 0), (2.0, 0.42, 2.0), "#7d5032", 0.02, soft=0.06)
         for i in range(18):
             s = i % 4
-            u = shuffle(i) * 1.7 - 0.85
+            u = ((i // 4) + 0.2 + 0.6 * shuffle(i, 8)) / 4.5 * 1.8 - 0.9
             at = [(u, 0, 1.0), (1.0, 0, u), (u, 0, -1.0), (-1.0, 0, u)][s]
             c.ball((at[0], -0.15 - 0.24 * shuffle(i, 4), at[2]), 0.12 + 0.1 * shuffle(i, 5), "#a08c78", 0.012)
-        c.tint = lambda p, k: blend(k, dark(k, 0.35), fuzz(p * 7))
+        c.tint = lambda p, k: blend(k, k * 0.65, fuzz(p * 7))
         c.skin(t, "earth")
         top(t)
     return make
@@ -865,17 +971,22 @@ def ground(top):
 
 def grass_top(t):
     c = Clay(0.022)
-    c.box((0, 0.0, 0), (2.06, 0.16, 2.06), "#74b43e", 0.02, soft=0.07)
-    for i in range(36):
-        u = i / 9 % 1 * 2 - 1
-        s = i // 9
-        at = [(u, 1.0), (1.0, u), (-u, -1.0), (-1.0, -u)][s]
-        c.ball((at[0], -0.09, at[1]), (0.22, 0.18 + 0.12 * shuffle(i), 0.22), "#74b43e", 0.05)
-    c.tint = lambda p, k: blend("#5c9f32", "#8cc84c", fuzz(p * 5))
-    c.skin(t, "foliage")
-    for i in range(150):
-        x, z = shuffle(i, 1) * 1.9 - 0.95, shuffle(i, 2) * 1.9 - 0.95
-        t.leaf((x, 0.06, z), (0.07 * (shuffle(i, 3) - 0.5), 0.13 + 0.07 * shuffle(i, 5), 0.07 * (shuffle(i, 4) - 0.5)), 0.035, mix("#5c9f32", "#a4d65a", shuffle(i, 6)), up=(0, 0, 1), veins=0, detail=0.2)
+    c.lump_size, c.lump_depth = 0.12, 0.03
+    c.box((0, -0.01, 0), (2.04, 0.13, 2.04), "#5c9434", 0.02, soft=0.05)
+    c.tint = lambda p, k: blend("#3f7024", "#6a9f3a", fuzz(p * 6))
+    c.skin(t, "leaf")
+    for i in range(1500):  # blades all over it, that hang over the edges
+        x, z = shuffle(i, 1) * 2.08 - 1.04, shuffle(i, 2) * 2.08 - 1.04
+        over = np.array((max(abs(x) - 0.93, 0) * np.sign(x), 0, max(abs(z) - 0.93, 0) * np.sign(z))) * 9
+        lean = np.array((shuffle(i, 3) - 0.5, 0, shuffle(i, 4) - 0.5)) * 0.16 + over * 0.10
+        long = 0.12 + 0.09 * shuffle(i, 5)
+        t.leaf((min(max(x, -1), 1), 0.03, min(max(z, -1), 1)), lean + (0, long - 0.16 * min(np.abs(over).max(), 1.4), 0), 0.036, mix("#4f8a2c", "#a2cf58", 0.15 + 0.8 * shuffle(i, 6)), up=(lean[0] * 0.5, 0.3, 1 + lean[2]), veins=0, detail=0.2, bend=0.3)
+    for i in range(7):  # a few daisies
+        x, z = scatter(7, 0.78, 3)[i]
+        for k in range(7):
+            a = k * TAU / 7
+            t.leaf((x, 0.17, z), (math.cos(a) * 0.055, 0.012, math.sin(a) * 0.055), 0.036, "#fff8ec", veins=0, detail=0.25, finish="petal")
+        t.ball((x, 0.18, z), (0.045, 0.03, 0.045), "#f2b93a", finish="petal", detail=0.5)
 
 
 def dirt_top(t):
@@ -889,13 +1000,16 @@ def dirt_top(t):
 
 
 def soil_top(t):
-    c = Clay(0.02)
-    c.lump_size, c.lump_depth = 0.14, 0.03
-    c.box((0, -0.03, 0), (2.02, 0.12, 2.02), "#7a4a2c", 0.02, soft=0.05)
-    for i in range(4):
-        x = -0.75 + i * 0.5
-        c.limb((x, 0.03, -0.90), (x, 0.03, 0.90), 0.17, 0.17, "#8a5534", 0.06, woolly=True)
-    c.tint = lambda p, k: blend(blend("#6a3f26", "#9a6440", step(p[:, 1], 0.0, 0.2)), "#54301c", step(fuzz(p * 9), 0.5, 0.75) * 0.5)
+    c = Clay(0.018)
+    c.lump_size, c.lump_depth = 0.085, 0.045
+    c.box((0, -0.03, 0), (2.02, 0.14, 2.02), "#6a4128", 0.02, soft=0.05)
+    for i in range(5):
+        x = -0.80 + i * 0.40
+        c.line([(x, 0.0, -0.93), (x + 0.02, 0.03, -0.4), (x - 0.02, 0.02, 0.2), (x, 0.0, 0.93)], [0.12, 0.145, 0.14, 0.12], "#7d4d30", 0.08, woolly=True)
+    for i in range(70):
+        x, z = -0.80 + 0.40 * (i % 5) + (shuffle(i, 1) - 0.5) * 0.26, shuffle(i, 2) * 1.8 - 0.9
+        c.ball((x, 0.09 + 0.05 * shuffle(i, 3), z), 0.07 + 0.09 * shuffle(i, 4), "#7d4d30", 0.03, woolly=True)
+    c.tint = lambda p, k: blend(blend("#472a1a", "#8a5a3a", step(p[:, 1], -0.02, 0.17)), "#3f2415", step(fuzz(p * 11), 0.45, 0.75) * 0.55)
     c.skin(t, "earth")
 
 

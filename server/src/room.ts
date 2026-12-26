@@ -18,9 +18,21 @@ export type RoomCatalog = {
 type Piece = { kind: string; x: number; y: number; turn: number }; // x and y: the north-west tile it covers
 type Placed = Piece & { id: number; storey: number };
 type Area = { x: number; y: number; w: number; h: number };
+/** On one side of a tile: 0 its north edge, 1 its west edge. */
+type Divider = { x: number; y: number; side: number; kind: string };
 type Stairs = { x: number; y: number; turn: number; design: string; owned: string[] };
 
 const meets = (a: Area, b: Area) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+/** True when the edge runs through the area, not along its side. */
+const cuts = ({ x, y, side }: Omit<Divider, 'kind'>, a: Area) =>
+  side ? x > a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h : y > a.y && y < a.y + a.h && x >= a.x && x < a.x + a.w;
+const around = (a: Area, b: Area): Area => {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+};
+const DIVIDERS = ['room_wall', 'room_door'];
+const MOST_EDGES = 40; // in one request
 
 export const ROOM_SCHEMA = `
 CREATE TABLE IF NOT EXISTS rooms (
@@ -45,6 +57,15 @@ CREATE TABLE IF NOT EXISTS stairs (
   design TEXT NOT NULL,
   owned TEXT NOT NULL -- designs that were bought, as a list
 ) STRICT;
+CREATE TABLE IF NOT EXISTS dividers ( -- walls and doors inside the house, on the edges of tiles
+  player_id INTEGER NOT NULL REFERENCES players(id),
+  storey INTEGER NOT NULL,
+  x INTEGER NOT NULL,
+  y INTEGER NOT NULL,
+  side INTEGER NOT NULL, -- 0 the north edge of the tile, 1 the west edge
+  kind TEXT NOT NULL,
+  PRIMARY KEY (player_id, storey, x, y, side)
+) STRICT, WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS furniture_by_player ON furniture (player_id);`;
 
 /** The inside of a player's house. */
@@ -55,6 +76,7 @@ export class Room {
     this.game = game;
     game.moreActions.place_furniture = (id, p) => this.place(id, p);
     game.moreActions.remove_furniture = (id, p) => this.remove(id, p);
+    game.moreActions.set_dividers = (id, p) => this.setDividers(id, p);
     game.moreActions.set_stairs = (id, p) => this.setStairs(id, p);
     game.moreActions.paint_room = (id, p) => this.paint(id, p);
     game.moreActions.sleep = (id) => this.sleep(id);
@@ -77,6 +99,8 @@ export class Room {
       furniture: plain(1),
       upstairs: plain(2),
       stairs: this.stairs(playerId),
+      dividers: this.dividers(playerId, 1),
+      dividersUp: this.dividers(playerId, 2),
     };
   }
 
@@ -86,6 +110,13 @@ export class Room {
       .all(playerId)
       .map((r) => ({ id: Number(r.id), kind: String(r.kind), x: Number(r.x), y: Number(r.y), turn: Number(r.turn), storey: Number(r.storey) }))
       .filter((piece) => storey === undefined || piece.storey === storey);
+  }
+
+  private dividers(playerId: number, storey: number): Divider[] {
+    return this.game.db
+      .prepare('SELECT x, y, side, kind FROM dividers WHERE player_id = ? AND storey = ? ORDER BY y, x, side')
+      .all(playerId, storey)
+      .map((r) => ({ x: Number(r.x), y: Number(r.y), side: Number(r.side), kind: String(r.kind) }));
   }
 
   private put(playerId: number, { kind, x, y, turn }: Piece, storey = 1) {
@@ -144,7 +175,64 @@ export class Room {
       const flat = Boolean(catalog.room.furniture[piece.kind]!.flat);
       return meets(steps, area) || (!flat && meets(piece.storey === 1 ? foot : landing, area));
     });
-    return taken ? 'tile_occupied' : null;
+    if (taken) return 'tile_occupied';
+    return [1, 2].some((storey) => this.dividers(playerId, storey).some((edge) => this.cutsStairs(edge, storey, { steps, foot, landing }))) ? 'wall_here' : null;
+  }
+
+  /** The way onto the stairs and off them stays open. */
+  private cutsStairs(edge: Divider, storey: number, { steps, foot, landing }: { steps: Area; foot: Area; landing: Area }) {
+    if (cuts(edge, steps)) return true;
+    return storey === 1 ? cuts(edge, around(steps, foot)) : this.between(edge, landing, steps);
+  }
+
+  private between({ x, y, side }: Divider, a: Area, b: Area) {
+    const here = { x, y, w: 1, h: 1 };
+    const next = side ? { x: x - 1, y, w: 1, h: 1 } : { x, y: y - 1, w: 1, h: 1 };
+    return (meets(here, a) && meets(next, b)) || (meets(here, b) && meets(next, a));
+  }
+
+  /** Puts up walls and doors, swaps one for the other, or takes them down when kind is empty. Uses those in the bag first and buys the rest. */
+  private setDividers(playerId: number, p: Params) {
+    const { kind, edges, storey = 1 } = p;
+    if (kind !== '' && !DIVIDERS.includes(kind as string)) throw new GameError(400, 'bad_request');
+    if (storey !== 1 && storey !== 2) throw new GameError(400, 'bad_tile');
+    if (!Array.isArray(edges) || !edges.length || edges.length > MOST_EDGES * 3 || edges.length % 3 || !edges.every(Number.isInteger)) throw new GameError(400, 'bad_tile');
+    const { w, h, door } = this.game.homes.room(playerId);
+    const stairs = this.stairs(playerId);
+    if (storey === 2 && !stairs) throw new GameError(409, 'no_upstairs');
+    const now = new Map(this.dividers(playerId, storey).map((d) => [`${d.x} ${d.y} ${d.side}`, d.kind]));
+    const solid = this.pieces(playerId, storey).filter((piece) => !catalog.room.furniture[piece.kind]!.flat).map((piece) => this.area(piece));
+    if (storey === 1) solid.push({ x: door.x, y: h - 1, w: door.w, h: 1 });
+    const way = stairs && this.stairsAreas(playerId, stairs);
+    const { db } = this.game;
+    const back: Record<string, number> = {};
+    let needed = 0;
+    for (let i = 0; i < edges.length; i += 3) {
+      const edge: Divider = { x: edges[i], y: edges[i + 1], side: edges[i + 2], kind: kind as string };
+      const { x, y, side } = edge;
+      if ((side !== 0 && side !== 1) || x < side || y < 1 - side || x >= w || y >= h) throw new GameError(400, 'bad_tile');
+      const key = `${x} ${y} ${side}`;
+      const old = now.get(key) ?? '';
+      if (old === kind) continue;
+      if (kind && (solid.some((area) => cuts(edge, area)) || (way && this.cutsStairs(edge, storey, way)))) throw new GameError(409, 'tile_occupied');
+      if (old) back[old] = (back[old] ?? 0) + 1;
+      if (kind) {
+        needed++;
+        db.prepare('INSERT OR REPLACE INTO dividers (player_id, storey, x, y, side, kind) VALUES (?, ?, ?, ?, ?, ?)').run(playerId, storey, x, y, side, edge.kind);
+      } else db.prepare('DELETE FROM dividers WHERE player_id = ? AND storey = ? AND x = ? AND y = ? AND side = ?').run(playerId, storey, x, y, side);
+      now.set(key, edge.kind);
+    }
+    if (!needed && !Object.keys(back).length) throw new GameError(409, 'nothing_here');
+    let cost = 0;
+    if (needed) {
+      const have = Number(db.prepare('SELECT qty FROM inventory WHERE player_id = ? AND item = ?').get(playerId, kind as string)?.qty ?? 0);
+      const used = Math.min(have, needed);
+      if (used) this.game.takeItem(playerId, kind as string, used);
+      cost = (needed - used) * catalog.items[kind as string]!.buyPrice!;
+      if (cost) this.game.pay(playerId, cost);
+    }
+    for (const [item, qty] of Object.entries(back)) this.game.addItem(playerId, item, qty);
+    return { kind, built: needed, coins: -cost };
   }
 
   /** Moves the stairs, changes their design, or both. */
@@ -189,6 +277,7 @@ export class Room {
       if (!flat && meets(area, storey === 1 ? foot : landing)) throw new GameError(409, 'blocks_stairs');
     }
     if (this.pieces(playerId, storey).some((other) => Boolean(furniture[other.kind]?.flat) === Boolean(flat) && meets(area, this.area(other)))) throw new GameError(409, 'tile_occupied');
+    if (!flat && this.dividers(playerId, storey).some((edge) => cuts(edge, area))) throw new GameError(409, 'wall_here');
     this.game.takeItem(playerId, kind, 1);
     this.put(playerId, piece, storey);
     return { kind };

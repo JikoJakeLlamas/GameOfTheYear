@@ -147,8 +147,19 @@
     "television": { "name": "Television", "buyPrice": 180 },
     "fireplace": { "name": "Fireplace", "buyPrice": 160 },
     "piano": { "name": "Piano", "buyPrice": 250 },
+    "toilet": { "name": "Toilet", "buyPrice": 120 },
+    "shower": { "name": "Shower", "buyPrice": 150 },
+    "bathtub": { "name": "Bathtub", "buyPrice": 200 },
+    "washbasin": { "name": "Washbasin", "buyPrice": 90 },
+    "bath_tiles": { "name": "Bathroom tiles", "buyPrice": 40 },
+    "room_wall": { "name": "Wall", "buyPrice": 20 },
+    "room_door": { "name": "Door", "buyPrice": 100 },
     "bench": { "name": "Bench" },
     "lamp": { "name": "Lamp" },
+    "shade_tree": { "name": "Shade tree" },
+    "blossom_tree": { "name": "Blossom tree" },
+    "pine_tree": { "name": "Pine tree" },
+    "palm_tree": { "name": "Palm tree" },
     "scarecrow": { "name": "Scarecrow" },
     "birdbath": { "name": "Birdbath" }
   },
@@ -192,6 +203,11 @@
     "banana": { "name": "Banana tree", "sapling": "banana_sapling", "produce": "banana", "yield": 6, "growSeconds": 43200, "regrowSeconds": 21600 },
     "coconut": { "name": "Coconut tree", "sapling": "coconut_sapling", "produce": "coconut", "yield": 4, "growSeconds": 86400, "regrowSeconds": 28800 },
     "mango": { "name": "Mango tree", "sapling": "mango_sapling", "produce": "mango", "yield": 5, "growSeconds": 129600, "regrowSeconds": 43200 }
+  },
+  "cutting": {
+    "price": 20,
+    "young": 2,
+    "wood": { "calamansi": 6, "banana": 4, "coconut": 12, "mango": 15, "shade_tree": 12, "blossom_tree": 12, "pine_tree": 14, "palm_tree": 10 }
   },
   "craft": {
     "spots": 3,
@@ -334,6 +350,10 @@
     "scarecrow": { "price": 40, "solid": true },
     "birdbath": { "price": 80, "solid": true },
     "sprinkler": { "price": 75, "solid": true },
+    "shade_tree": { "price": 150, "solid": true },
+    "blossom_tree": { "price": 200, "solid": true },
+    "pine_tree": { "price": 120, "solid": true },
+    "palm_tree": { "price": 180, "solid": true },
     "birdhouse": { "solid": true },
     "campfire": { "solid": true },
     "flower_arch": { "solid": false },
@@ -701,7 +721,12 @@
       "aquarium": { "w": 2, "h": 1 },
       "television": { "w": 2, "h": 1 },
       "fireplace": { "w": 2, "h": 1 },
-      "piano": { "w": 2, "h": 1 }
+      "piano": { "w": 2, "h": 1 },
+      "toilet": { "w": 1, "h": 1 },
+      "shower": { "w": 1, "h": 1 },
+      "bathtub": { "w": 2, "h": 1 },
+      "washbasin": { "w": 1, "h": 1 },
+      "bath_tiles": { "w": 2, "h": 2, "flat": true }
     }
   },
   "heartsPerDay": 5,

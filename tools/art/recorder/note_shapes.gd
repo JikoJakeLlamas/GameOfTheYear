@@ -10,6 +10,10 @@ func _initialize() -> void:
 		all[kind] = FurnitureModels.mesh(kind).get_meta("ops")
 	for design: String in StairModels.DESIGNS:
 		all["stairs_" + design] = StairModels.mesh(design).get_meta("ops")
+	var paper := Color("#f3e3c3")
+	all["room_wall"] = WallModels.full(["room_wall", "room_wall"], paper, 2.7).mesh.get_meta("ops")
+	all["room_door"] = WallModels.full(["room_door"], paper, 2.7).mesh.get_meta("ops")
+	all["door"] = WallModels.door().mesh.get_meta("ops")
 	var paints: Array = JSON.parse_string(FileAccess.get_file_as_string(args[0]))["vehicles"]["colors"]
 	for kind: String in VehicleModels.KINDS:
 		for i in paints.size():

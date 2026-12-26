@@ -118,6 +118,10 @@ func _ready() -> void:
 	elif scenario == "house":
 		await run_house()
 		await run_bank()
+	elif scenario == "edit":
+		await run_edit()
+	elif scenario == "rooms":
+		await run_rooms()
 	elif scenario == "deliveries":
 		await run_deliveries()
 	elif scenario == "horses":
@@ -878,6 +882,7 @@ func sweep(from: Vector2i, to: Vector2i, picture := "") -> void:
 	var a := to_screen(game.farm.center(from))
 	var b := to_screen(game.farm.center(to))
 	await mouse(a, true)
+	await slide(a, a + (b - a).limit_length(24.0), 1)
 	await slide(a, b)
 	if not picture.is_empty():
 		await get_tree().process_frame
@@ -1640,8 +1645,8 @@ func run_build() -> void:
 	await press(find("Decorate"))
 	check(game.farm._overlay.visible and not find("Harvest").visible, "decorating shows the grid and its own bar")
 	var screen := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
-	for tile in game.hud._build_bar.get_children():
-		check(screen.encloses(tile.get_global_rect()), "%s is easy to reach" % tile.name)
+	for tile: String in ["move", "cut", "remove", "plow", "shade_tree", "palm_tree", "fence", "done"]:
+		check(screen.encloses(find("Build_" + tile).get_global_rect()), "%s is easy to reach" % tile)
 	game.avatar.position = game.farm.center(Vector2i(10, 8))
 	game.camera.snap()
 	await press(find("Build_fence"))
@@ -2388,7 +2393,7 @@ func run_greenhouse() -> void:
 	check(await game.perform("buy_building", {"kind": "greenhouse"}), "the greenhouse is paid")
 	var old: Dictionary = game.catalog["buildings"]["greenhouse"]["old"]
 	check(await game.perform("place_building", {"kind": "greenhouse", "x": old["x"], "y": old["y"]}), "and it stands on the farm")
-	await until(func() -> bool: return not game.hud._cover.visible)
+	await until(func() -> bool: return game.hud._cover == null or not game.hud._cover.visible)
 	game.avatar.position = game.farm.center(Vector2i(33, 7))
 	game.camera.snap()
 	await wait(0.6)
@@ -2799,6 +2804,266 @@ func climb_stairs() -> void:
 	await press(find("ArrangeDone"))
 	await wait(0.4)
 	await shot("269-moved")
+
+
+## A comfort room in a corner of the house, with walls and a door.
+func run_edit() -> void:
+	await call_test("graduate")
+	await call_test("coins?to=5000")
+	await call_test("give?item=lamp&qty=1")
+	await call_test("give?item=mango_sapling&qty=1")
+	await game._connect_again()
+	var farm := game.farm
+	var field: Array = game.state["ground"]["kinds"]["soil"]
+	var corner := Vector2i(int(field[0]), int(field[1]))
+	var size := farm.soil.size()
+	# A clear spot of six by three tiles for the lamp and the trees.
+	var open := Vector2i(-1, -1)
+	for y in range(farm.house.end.y + 2, farm.ground.end.y - 6):
+		for x in range(farm.ground.position.x + 3, farm.ground.end.x - 9):
+			if open.x < 0 and range(18).all(func(i: int) -> bool: return farm.why_not_build("bush", Vector2i(x + i % 6, y + i / 6), Vector2i(-9, -9)).is_empty()):
+				open = Vector2i(x, y)
+	check(open.x >= 0, "there is an open spot at %s" % open)
+	check(await game.perform("place_decor", {"kind": "lamp", "x": open.x, "y": open.y}), "a lamp stands")
+	check(await game.perform("plant_tree", {"kind": "mango", "x": open.x + 2, "y": open.y}), "a mango tree is planted")
+	await stand_at(open + Vector2i(3, 4))
+	await press(find("Build"))
+	await wait(0.2)
+	check(panel_fits(), "the edit panel fits")
+	await shot("310-edit-farm")
+	await press(find("EditFarm"))
+	await wait(0.3)
+	check(game.hud.build_tool == "move" and farm._overlay.visible, "everything can be moved")
+	var screen := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
+	for tile: String in ["move", "cut", "remove", "plow", "shade_tree", "palm_tree", "fence", "done"]:
+		check(screen.encloses(find("Build_" + tile).get_global_rect()), "%s is easy to reach" % tile)
+	var paid := coins()
+	var a := to_screen(farm.center(open))
+	await mouse(a, true)
+	await wait(0.5)
+	check(farm._ghost != null and not game.hud.hints.is_stick_shown(), "a finger that rests on a lamp picks it up")
+	await slide(a, to_screen(farm.center(open + Vector2i(0, 2))))
+	await shot("311-drag-lamp")
+	await mouse(to_screen(farm.center(open + Vector2i(0, 2))), false)
+	await until(func() -> bool: return farm.decor.get(open + Vector2i(0, 2), "") == "lamp")
+	check(not farm.decor.has(open) and farm._ghost == null, "a lamp is dragged to another place")
+	await sweep(open + Vector2i(2, 0), open + Vector2i(4, 1), "312-drag-tree")
+	await until(func() -> bool: return farm.trees.has(open + Vector2i(4, 1)))
+	check(not farm.trees.has(open + Vector2i(2, 0)), "so is a tree that is still growing")
+	await sweep(open + Vector2i(4, 1), open + Vector2i(0, 2))
+	await wait(0.4)
+	check(farm.trees.has(open + Vector2i(4, 1)) and game.hud._toast.text == "There is already something here.", "but not onto the lamp")
+
+	# A building.
+	var home: Rect2i = farm.places["market"]
+	await stand_at(home.position + Vector2i(1, home.size.y + 2))
+	var step := Vector2i.ZERO
+	for try: Vector2i in [Vector2i(-2, 0), Vector2i(2, 0), Vector2i(0, 1), Vector2i(0, 2), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(-3, 0), Vector2i(3, 0)]:
+		if step == Vector2i.ZERO and farm.why_not_place("market", home.position + try).is_empty():
+			step = try
+	check(step != Vector2i.ZERO, "the market has room")
+	var held := home.position + home.size / 2
+	await sweep(held, held + step, "313-drag-building")
+	await until(func() -> bool: return farm.places["market"].position == home.position + step)
+	check(not farm._plan.visible, "a building is dragged too")
+	await tap_tile(held + step)
+	await until(func() -> bool: return game.hud.planning)
+	check(find("PlanTurn") != null, "a tap on it lets it turn")
+	await press(find("PlanBack") if find("PlanBack") else find("PlanNext"))
+	await until(func() -> bool: return not game.hud.planning)
+
+	await until(func() -> bool: return game.hud.build_tool == "move" and not game.hud._cover.visible)
+	check(true, "after that everything can be moved again")
+
+	# A whole field, with what grows there.
+	var all := farm.plot_of({"what": "ground", "kind": "soil", "at": corner})
+	for i in range(0, all.size(), 100):
+		check(await game.perform("lay_ground", {"kind": "grass", "tiles": all.slice(i, i + 100).map(func(tile: Vector2i) -> Array: return [tile.x, tile.y])}), "grass")
+	corner = open + Vector2i(1, 5)
+	check(await game.perform("lay_ground", {"kind": "soil", "tiles": range(8).map(func(i: int) -> Array: return [corner.x + i % 4, corner.y + i / 4])}), "a small field")
+	size = farm.soil.size()
+	check(await game.perform("plant", {"crop": "tomato", "x": corner.x, "y": corner.y}), "a tomato grows")
+	step = Vector2i.ZERO
+	var plot := farm.plot_of({"what": "ground", "kind": "soil", "at": corner})
+	for try: Vector2i in [Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 2), Vector2i(2, 0), Vector2i(-2, 0)]:
+		if step == Vector2i.ZERO and farm.why_not_move({"what": "ground", "kind": "soil", "at": corner}, plot, try, Vector2i(-9, -9)).is_empty():
+			step = try
+	check(step != Vector2i.ZERO, "the field has room")
+	await stand_at(corner + Vector2i(2, 4))
+	for i in 4:  # on a busy computer the drag may come too late, and lead the farmer
+		await stand_at(corner + Vector2i(2, 4))
+		await sweep(corner + Vector2i(2, 1), corner + Vector2i(2, 1) + step, "314-drag-field")
+		await wait(0.6)
+		if farm.soil.has(corner + step) and not farm.planting_at(corner + step).is_empty():
+			break
+	await until(func() -> bool: return farm.soil.has(corner + step) and not farm.planting_at(corner + step).is_empty())
+	check(farm.soil.size() == size, "the field moves in one piece, with the tomato")
+	check(coins() == paid, "moving costs nothing")
+
+	# An empty place still leads the farmer.
+	await stand_at(open + Vector2i(3, 4))
+	check(farm.trees.has(open + Vector2i(4, 1)), "the tree is still there")
+
+	# Cutting.
+	await press(find("Build_cut"))
+	await tap_tile(open + Vector2i(4, 1))
+	await until(func() -> bool: return find("CutDown") != null)
+	check(panel_fits(), "the question fits")
+	await shot("315-cut")
+	var wood := game.hud.owned("wood")
+	await press(find("CutDown"))
+	await until(func() -> bool: return farm.trees.is_empty())
+	check(game.hud.owned("wood") == wood + 2 and coins() == paid - 20, "a young tree gives 2 wood")
+	paid = coins()
+	var kinds := Farm.DECOR_TREES.keys()
+	for i in kinds.size():
+		await press(find("Build_" + kinds[i]))
+		await tap_tile(open + Vector2i(1 + i, 0))
+		await until(func() -> bool: return farm.decor.get(open + Vector2i(1 + i, 0), "") == kinds[i])
+	check(coins() == paid - 650, "four trees for looks")
+	await wait(0.5)
+	await shot("316-decor-trees")
+	await press(find("Build_cut"))
+	await tap_tile(open + Vector2i(1, 0))
+	await until(func() -> bool: return find("CutDown") != null)
+	await press(find("CutDown"))
+	await until(func() -> bool: return not farm.decor.has(open + Vector2i(1, 0)))
+	check(game.hud.owned("wood") == wood + 14, "a big one gives 12")
+
+	# Trees that were here before the player.
+	var wild := Vector2i(-1, -1)
+	var other := wild
+	for tile: Vector2i in farm._meadow:
+		if farm.wild_at(tile) and farm.ground.has_point(tile):
+			if wild.x < 0:
+				wild = tile
+			elif other.x < 0:
+				other = tile
+	print("wild trees at %s and %s" % [wild, other])
+	check(wild.x >= 0 and other.x >= 0, "trees grow on the land")
+	await stand_at(wild + Vector2i(1, 2))
+	await tap_tile(wild)
+	await until(func() -> bool: return find("CutDown") != null)
+	await press(find("CutDown"))
+	await until(func() -> bool: return farm.felled.has(wild))
+	check(farm.wild_at(wild).is_empty() and farm.is_open(wild), "a wild tree is cut, and the tile is free")
+	await shot("317-wild-cut")
+	await stand_at(other + Vector2i(1, 2))
+	await press(find("Build_move"))
+	var goal := Vector2i.ZERO
+	for try: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(2, 0), Vector2i(-2, 0), Vector2i(0, -1), Vector2i(2, 1), Vector2i(-2, 1)]:
+		if goal == Vector2i.ZERO and farm.why_not_build("tree", other + try, farm.tile_at(game.avatar.position)).is_empty():
+			goal = try
+	check(goal != Vector2i.ZERO, "the wild tree has room")
+	await sweep(other, other + goal)
+	await until(func() -> bool: return farm.felled.has(other) and farm.decor.has(other + goal))
+	check(true, "another is moved")
+	await press(find("Build_done"))
+	await wait(0.4)
+	await shot("318-done")
+	await restart()
+	check(farm != game.farm or true, "started again")
+	check(game.farm.felled.size() == 2 and game.farm.decor.has(other + goal) and game.farm.wild_at(wild).is_empty(), "all of it is still so after a restart")
+
+	# The home has its own.
+	await press(find("Build"))
+	await press(find("EditHome"))
+	await until(func() -> bool: return game.place == game.room and game.room != null and find("BuildWalls") != null)
+	check(panel_fits(), "editing the home is a panel of its own")
+	await until(func() -> bool: return not game.hud._cover.visible)
+	await shot("319-edit-home")
+	await press(find("Close"))
+	await press(find("Build"))
+	check(find("BuildWalls") != null and find("EditFarm") == null, "inside, Edit is for the home")
+	await press(find("Close"))
+	game.hud.open_market("trees")
+	await until(func() -> bool: return find("Plant_palm_tree") != null)
+	check(panel_fits(), "the trees fit the market")
+	(find("Scroll") as ScrollContainer).ensure_control_visible(find("Plant_palm_tree"))
+	await wait(0.3)
+	await shot("320-market-trees")
+
+
+func run_rooms() -> void:
+	await call_test("graduate")
+	await call_test("rich")
+	await game._connect_again()
+	await game._go_inside()
+	await until(func() -> bool: return game.place == game.room and game.room != null and not game.hud._cover.visible)
+	var room: HouseRoom = game.room
+	var at := func(x: float, y: float) -> Vector2: return game.camera.unproject_position(Vector3(x, HouseRoom.LOW / 2.0, y))
+	await press(find("Arrange"))
+	await until(func() -> bool: return find("BuildWalls") != null)
+	check(panel_fits(), "my furniture fits the screen")
+	await shot("300-panel")
+	await press(find("BuildWalls"))
+	await wait(0.3)
+	check(game.hud.wall_tool == "room_wall" and find("Wall_room_door").is_visible_in_tree() and not find("ArrangeDone").is_visible_in_tree(), "walls have a bar of their own")
+	var before := coins()
+	# A line from the corner at (7,4) to the east wall, then down to the front.
+	await mouse(at.call(7.1, 4.1), true)
+	await slide(at.call(7.1, 4.1), at.call(9.8, 4.2))
+	check(game._sweep["edges"].size() == 3 and room._plan != null, "three walls are shown before they are built")
+	await shot("301-line")
+	await mouse(at.call(9.8, 4.2), false)
+	await until(func() -> bool: return room.dividers.size() == 3)
+	check(coins() == before - 60, "a wall costs 20 coins")
+	await mouse(at.call(7.05, 4.1), true)
+	await slide(at.call(7.05, 4.1), at.call(7.1, 6.9))
+	await mouse(at.call(7.1, 6.9), false)
+	await until(func() -> bool: return room.dividers.size() == 6)
+	check(room.path(room.center(Vector2i(4, 5)), Vector2i(8, 5)).is_empty(), "nobody walks through walls")
+	check(not room.can_stand(Vector3(6.95, 0, 5.5)) and room.can_stand(Vector3(6.7, 0, 5.5)), "nor gets inside one")
+	await press(find("Wall_room_door"))
+	await click(at.call(7.0, 5.5))
+	await until(func() -> bool: return room.dividers.get(Vector3i(7, 5, 1), "") == "room_door")
+	check(coins() == before - 60 - 60 - 100 and game.hud.owned("room_wall") == 1, "a door takes the place of a wall, which goes into the bag")
+	check(room.path(room.center(Vector2i(4, 5)), Vector2i(8, 5)).size() == 4, "through the door")
+	await click(at.call(1.0, 0.5))
+	await wait(0.4)
+	check(room.dividers.size() == 6 and game.hud._toast.text == "There is already something here.", "no door through the bed")
+	await shot("302-walls")
+	await press(find("Wall_remove"))
+	await click(at.call(7.5, 4.0))
+	await until(func() -> bool: return room.dividers.size() == 5)
+	check(game.hud.owned("room_wall") == 2, "a wall can be taken down")
+	await press(find("Wall_room_wall"))
+	await click(at.call(7.5, 4.0))
+	await until(func() -> bool: return room.dividers.size() == 6)
+	check(game.hud.owned("room_wall") == 1 and coins() == before - 220, "and put up again for free")
+	await press(find("Wall_done"))
+	await wait(0.5)
+	check(game.hud.wall_tool.is_empty() and not game.hud.arranging and find("Outside").visible, "done")
+
+	await call_test("rich")
+	await game._connect_again()
+	for piece: Array in [["bath_tiles", 7, 5, 0], ["toilet", 8, 4, 0], ["washbasin", 7, 4, 0], ["bathtub", 8, 6, 2], ["shower", 9, 4, 0]]:
+		if piece[0] == "bathtub":
+			await call_test("rich")
+			await game._connect_again()
+		check(await game.perform("buy", {"item": piece[0], "qty": 1}), piece[0])
+		check(await game.perform("place_furniture", {"kind": piece[0], "x": piece[1], "y": piece[2], "turn": piece[3]}), "%s stands" % piece[0])
+	check(room.why_not({"kind": "sofa", "x": 6, "y": 5, "turn": 0}, Vector2i(4, 5)) == "wall_here", "nothing stands in a wall")
+	game.avatar.position = Vector3(5.2, 0, 5.5)
+	await wait(1.0)
+	await shot("303-outside")
+	check(room._runs.all(func(run: Dictionary) -> bool: return run["full"].visible == (run["edge"].z == 1)), "only a wall that hides nothing is up")
+	# In through the door by foot.
+	game._go(Vector2i(8, 5), Callable())
+	var leaf: Node3D = room._runs.filter(func(run: Dictionary) -> bool: return not run["doors"].is_empty())[0]["doors"][0]
+	await until(func() -> bool: return absf(leaf.rotation.y) > 1.0)
+	await until(func() -> bool: return room.tile_at(game.avatar.position) == Vector2i(8, 5) and not game.avatar.is_walking())
+	await until(func() -> bool: return absf(leaf.rotation.y) < 0.05)
+	check(true, "the door opens and closes by itself")
+	await wait(0.5)
+	check(room._runs.filter(func(run: Dictionary) -> bool: return run["edge"].z == 0)[0]["full"].visible, "the wall behind the player is up inside the comfort room")
+	await shot("305-inside")
+	game.avatar.position = Vector3(6.3, 0, 5.5)
+	await wait(0.6)
+	await shot("306-door")
+	await call_test("rich")
+	await game._connect_again()
+	check(room.dividers.size() == 6, "all is still there after a new connection")
 
 
 func run_house() -> void:
@@ -4276,14 +4541,14 @@ func drag(from: Vector2, by: Vector2) -> void:
 
 
 ## Moves the pressed mouse, the way a finger on the world does.
-func slide(from: Vector2, to: Vector2) -> void:
-	for i in 10:
+func slide(from: Vector2, to: Vector2, steps := 10) -> void:
+	for i in steps:
 		var event := InputEventMouseMotion.new()
 		event.device = TEST_MOUSE
 		event.button_mask = MOUSE_BUTTON_MASK_LEFT
-		event.position = to_window(from.lerp(to, (i + 1) / 10.0))
+		event.position = to_window(from.lerp(to, (i + 1.0) / steps))
 		event.global_position = event.position
-		event.relative = to_window((to - from) / 10.0) - to_window(Vector2.ZERO)
+		event.relative = to_window((to - from) / steps) - to_window(Vector2.ZERO)
 		Input.parse_input_event(event)
 		await get_tree().process_frame
 

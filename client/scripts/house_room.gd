@@ -3,7 +3,12 @@ extends Place
 ## The inside of a house, open at the top and the front like a doll's house. The owner can arrange the furniture.
 
 const TALL := 2.7  # the walls
-const HEIGHTS := {"bookshelf": 1.8, "wardrobe": 2.0, "fridge": 2.0, "trophy_case": 2.0, "fireplace": 2.1, "piano": 1.4, "floor_lamp": 1.7, "television": 1.5, "aquarium": 1.4, "bed": 1.0, "house_plant": 1.2, "stove": 1.2}
+const HEIGHTS := {"bookshelf": 1.8, "wardrobe": 2.0, "fridge": 2.0, "trophy_case": 2.0, "fireplace": 2.1, "piano": 1.4, "floor_lamp": 1.7, "television": 1.5, "aquarium": 1.4, "bed": 1.0, "house_plant": 1.2, "stove": 1.2, "shower": 2.2, "washbasin": 1.8}
+const DOOR := "room_door"
+const WALL := "room_wall"
+const THICK := 0.14  # walls between rooms
+const LOW := 0.36  # what is left of a wall that would hide the player
+const NO_EDGE := Vector3i(-1, -1, -1)
 
 var held := {}  # the piece being placed: kind, x, y, turn. Stairs also have a design
 var storey := 1  # 2 is upstairs. Both floors have the same tiles
@@ -21,6 +26,9 @@ var _walls: Node3D
 var _pieces: Node3D
 var _ghost: MeshInstance3D
 var _ghost_area: MeshInstance3D
+var dividers := {}  # walls and doors on the edges of tiles: (x, y, 0 for the north edge or 1 for the west edge) -> kind
+var _runs: Array[Dictionary] = []  # walls in one line are lowered together
+var _plan: Node3D  # walls the player is about to build
 
 
 ## tier: the size of the house. Each one has a wider and deeper room, with the door still in the middle.
@@ -53,6 +61,12 @@ func furnish(room: Dictionary, trophies: Array) -> void:
 	var found: Variant = room.get("stairs")
 	stairs = {} if found == null or _tier < int(_rules["stairs"]["tier"]) else {"kind": "stairs", "x": int(found["x"]), "y": int(found["y"]), "turn": int(found["turn"]), "design": found["design"]}
 	var look := "%s %s" % [room["walls"], room["floor"]]
+	var walled := {}
+	for each: Dictionary in room.get("dividers" if storey == 1 else "dividersUp", []):
+		walled[Vector3i(int(each["x"]), int(each["y"]), int(each["side"]))] = each["kind"]
+	if walled != dividers or look != _look.substr(0, look.length()):
+		dividers = walled
+		_put_up(Color(room["walls"]))
 	if storey == 2:
 		look += " %s" % area(stairs)
 		arrival = landing(stairs)
@@ -201,7 +215,7 @@ func beside(piece: Dictionary, from: Vector3) -> Vector2i:
 	for x in range(tiles.position.x - 1, tiles.end.x + 1):
 		for y in range(tiles.position.y - 1, tiles.end.y + 1):
 			var tile := Vector2i(x, y)
-			var steps := path(from, tile).size() if is_open(tile) else 0
+			var steps := path(from, tile).size() if is_open(tile) and not _walled(tile, tile.clamp(tiles.position, tiles.end - Vector2i.ONE)) else 0
 			if steps > 0 and steps < shortest:
 				shortest = steps
 				best = tile
@@ -229,17 +243,21 @@ func why_not(piece: Dictionary, player: Vector2i) -> String:
 		for other: Dictionary in _other_floor:
 			if area(other).intersects(tiles) or not _is_flat(other["kind"]) and area(other).has_point(landing(piece)):
 				return "upstairs_taken"
+		if _cut(tiles.merge(first)) if storey == 1 else _cut(tiles):
+			return "wall_here"
 		goals.append(first.position)
 	else:
 		for other: Dictionary in _furniture:
 			if _is_flat(other["kind"]) == flat and area(other).intersects(tiles):
 				return "tile_occupied"
+		if not flat and _cut(tiles):
+			return "wall_here"
 		if not stairs.is_empty():
 			if tiles.intersects(area(stairs)):
 				return "tile_occupied"
 			if not flat and (tiles.intersects(foot(stairs)) if storey == 1 else tiles.has_point(landing(stairs))):
 				return "blocks_stairs"
-			if not _grid.get_id_path(player, at_stairs()).is_empty():
+			if not _route(player, at_stairs()).is_empty():
 				goals.append(at_stairs())
 	if flat:
 		return ""
@@ -250,7 +268,7 @@ func why_not(piece: Dictionary, player: Vector2i) -> String:
 	if moves:
 		_grid.fill_solid_region(area(stairs), false)
 	_grid.fill_solid_region(tiles, true)
-	var open := goals.all(func(goal: Vector2i) -> bool: return not _grid.get_id_path(player, goal).is_empty())
+	var open := goals.all(func(goal: Vector2i) -> bool: return not _route(player, goal).is_empty())
 	_grid.fill_solid_region(tiles, false)
 	if moves:
 		_grid.fill_solid_region(area(stairs), true)
@@ -314,7 +332,228 @@ func map_patches() -> Array:
 		patches.append([Rect2(area(stairs)), Color("#e3c08a")])
 	for piece: Dictionary in _furniture:
 		patches.append([Rect2(area(piece)), Color("#b8483c") if _is_flat(piece["kind"]) else Color("#7b4b2a")])
+	for edge: Vector3i in dividers:
+		if dividers[edge] == WALL:
+			patches.append([Rect2(edge.x - 0.1, edge.y - 0.1, 0.2 if edge.z else 1.2, 1.2 if edge.z else 0.2), Color("#fbf3e2")])
 	return patches
+
+
+# --- Walls and doors between rooms ---
+
+## Whether a wall stands between two tiles next to each other. Doors open by themselves.
+func _walled(a: Vector2i, b: Vector2i) -> bool:
+	if a.x != b.x and a.y != b.y:
+		return false
+	return a != b and dividers.get(Vector3i(maxi(a.x, b.x), maxi(a.y, b.y), int(a.x != b.x)), "") == WALL
+
+
+## Whether a wall or door runs through these tiles.
+func _cut(tiles: Rect2i) -> bool:
+	return dividers.keys().any(func(edge: Vector3i) -> bool: return _runs_through(edge, tiles))
+
+
+func _runs_through(edge: Vector3i, tiles: Rect2i) -> bool:
+	return tiles.has_point(Vector2i(edge.x, edge.y)) and (edge.x > tiles.position.x if edge.z else edge.y > tiles.position.y)
+
+
+## Nobody gets so close to a wall that a part of them would be inside it.
+func can_stand(point: Vector3) -> bool:
+	if not super(point):
+		return false
+	var tile := tile_at(point)
+	var at := Vector2(point.x - tile.x, point.z - tile.y)
+	return dividers.is_empty() or not ((at.x < 0.2 and _walled(tile, tile + Vector2i.LEFT)) or (at.x > 0.8 and _walled(tile, tile + Vector2i.RIGHT))
+			or (at.y < 0.2 and _walled(tile, tile + Vector2i.UP)) or (at.y > 0.8 and _walled(tile, tile + Vector2i.DOWN)))
+
+
+func path(from: Vector3, to: Vector2i) -> PackedVector3Array:
+	if dividers.is_empty():
+		return super(from, to)
+	var points := PackedVector3Array()
+	var tiles := _route(tile_at(from), to)
+	for i in tiles.size():
+		if i > 0 or tiles.size() == 1:
+			points.append(center(tiles[i]))
+	return points
+
+
+## The shortest way around walls and through doors. Empty when there is none.
+func _route(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
+	if dividers.is_empty():
+		return _grid.get_id_path(from, to)
+	var way: Array[Vector2i] = []
+	if not is_open(to) or not _grid.region.has_point(from):
+		return way
+	var before := {from: from}
+	var cost := {from: 0.0}
+	var next: Array[Vector2i] = [from]
+	while not next.is_empty():
+		var nearest := 0
+		for i in range(1, next.size()):
+			if cost[next[i]] < cost[next[nearest]]:
+				nearest = i
+		var tile := next[nearest]
+		next.remove_at(nearest)
+		if tile == to:
+			while tile != from:
+				way.push_front(tile)
+				tile = before[tile]
+			way.push_front(from)
+			return way
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				var step := Vector2i(x, y)
+				var there := tile + step
+				if step == Vector2i.ZERO or not is_open(there):
+					continue
+				if x != 0 and y != 0:  # around a corner only where all is free
+					var one := tile + Vector2i(x, 0)
+					var other := tile + Vector2i(0, y)
+					if not is_open(one) or not is_open(other) or _touches_edge(tile, one) or _touches_edge(tile, other) or _touches_edge(one, there) or _touches_edge(other, there):
+						continue
+				elif _walled(tile, there):
+					continue
+				var steps: float = cost[tile] + step.length()
+				if steps < cost.get(there, INF):
+					if not cost.has(there):
+						next.append(there)
+					cost[there] = steps
+					before[there] = tile
+	return way
+
+
+func _touches_edge(a: Vector2i, b: Vector2i) -> bool:
+	return dividers.has(Vector3i(maxi(a.x, b.x), maxi(a.y, b.y), int(a.x != b.x)))
+
+
+## The edge a finger points at. from and direction: the ray through the screen.
+func edge_at(point: Vector3) -> Vector3i:
+	var tile := tile_at(point)
+	var at := Vector2(point.x - tile.x, point.z - tile.y)
+	var best := NO_EDGE
+	var nearest := 1.0
+	for choice: Array in [[at.x, Vector3i(tile.x, tile.y, 1)], [1.0 - at.x, Vector3i(tile.x + 1, tile.y, 1)], [at.y, Vector3i(tile.x, tile.y, 0)], [1.0 - at.y, Vector3i(tile.x, tile.y + 1, 0)]]:
+		if choice[0] < nearest and _has_edge(choice[1]):
+			nearest = choice[0]
+			best = choice[1]
+	return best
+
+
+func _has_edge(edge: Vector3i) -> bool:
+	return edge.x >= edge.z and edge.y >= 1 - edge.z and edge.x < _size.x and edge.y < _size.y
+
+
+## A straight line of edges between two points on the floor, from corner to corner.
+func edges_between(from: Vector3, to: Vector3) -> Array[Vector3i]:
+	var a := Vector2i(clampi(roundi(from.x), 0, _size.x), clampi(roundi(from.z), 0, _size.y))
+	var b := Vector2i(clampi(roundi(to.x), 0, _size.x), clampi(roundi(to.z), 0, _size.y))
+	var edges: Array[Vector3i] = []
+	if absf(to.x - from.x) >= absf(to.z - from.z):
+		for x in range(mini(a.x, b.x), maxi(a.x, b.x)):
+			edges.append(Vector3i(x, a.y, 0))
+	else:
+		for y in range(mini(a.y, b.y), maxi(a.y, b.y)):
+			edges.append(Vector3i(a.x, y, 1))
+	return edges.filter(_has_edge)
+
+
+## Whether something is in the way of a wall or door. The server has the same rule.
+func edge_blocked(edge: Vector3i) -> bool:
+	if storey == 1 and _runs_through(edge, _door):
+		return true
+	if not stairs.is_empty():
+		var steps := area(stairs)
+		if _runs_through(edge, steps) or storey == 1 and _runs_through(edge, steps.merge(foot(stairs))):
+			return true
+		var here := Vector2i(edge.x, edge.y)
+		var there := here - (Vector2i.RIGHT if edge.z else Vector2i.DOWN)
+		var out := landing(stairs)
+		if storey == 2 and (here == out and steps.has_point(there) or there == out and steps.has_point(here)):
+			return true
+	return _furniture.any(func(piece: Dictionary) -> bool: return not _is_flat(piece["kind"]) and _runs_through(edge, area(piece)))
+
+
+## Shows the walls the player is about to build. good: those that fit, bad: those that do not.
+func show_edges(good: Array[Vector3i], bad: Array[Vector3i] = [], color := Color(0.3, 1.0, 0.35, 0.75)) -> void:
+	if _plan:
+		_plan.free()
+		_plan = null
+	if good.is_empty() and bad.is_empty():
+		return
+	_plan = Node3D.new()
+	add_child(_plan)
+	for edge in good + bad:
+		var sheet := _sheet(Vector2(0.94, 0.2) if edge.z == 0 else Vector2(0.2, 0.94), color if edge in good else Color(1.0, 0.25, 0.2, 0.75))
+		sheet.reparent(_plan)
+		sheet.position = Vector3(edge.x + (0.0 if edge.z else 0.5), LOW + 0.1, edge.y + (0.5 if edge.z else 0.0))
+		sheet.visible = true
+
+
+## Whether the player can get out of the house, or back to the stairs.
+func has_way_out(player: Vector2i) -> bool:
+	return not _route(player, exit.position if storey == 1 else at_stairs()).is_empty()
+
+
+## Builds all walls and doors again.
+func _put_up(paint: Color) -> void:
+	for run in _runs:
+		(run["node"] as Node3D).free()
+	_runs.clear()
+	for edge: Vector3i in dividers:
+		var along := Vector3i(0, 1, 0) if edge.z else Vector3i(1, 0, 0)
+		if dividers.has(edge - along):
+			continue  # not the first of its line
+		var kinds: Array[String] = []
+		var next := edge
+		while dividers.has(next):
+			kinds.append(dividers[next])
+			next += along
+		var node := Node3D.new()
+		node.position = Vector3(edge.x, 0, edge.y)
+		node.rotation.y = -PI / 2.0 if edge.z else 0.0
+		add_child(node)
+		var full := WallModels.full(kinds, paint, TALL)
+		var low := WallModels.low(kinds, paint, LOW)
+		low.visible = false
+		node.add_child(full)
+		node.add_child(low)
+		var doors: Array[Node3D] = []
+		for i in kinds.size():
+			if kinds[i] == DOOR:
+				var leaf := WallModels.door()
+				leaf.position = Vector3(i + 0.1, 0, 0)
+				full.add_child(leaf)
+				doors.append(leaf)
+		_runs.append({"node": node, "full": full, "low": low, "doors": doors, "edge": edge, "long": kinds.size(), "down": 0.0})
+
+
+## A wall that faces the camera is only up while the player stands before it, so that it never hides what is behind.
+## The others go down when the player is behind them, and all of them for arranging. Doors open for whoever stands there.
+func look_around(delta: float, who: Vector3, all_low: bool) -> void:
+	for run in _runs:
+		var edge: Vector3i = run["edge"]
+		var long: int = run["long"]
+		var hides := false
+		if edge.z == 0:
+			hides = not (who.z > edge.y - 0.05 and who.z < edge.y + 4.0 and who.x > edge.x - 0.4 and who.x < edge.x + long + 0.4)
+		else:
+			var behind := (edge.x - who.x) * signf(_size.x / 2.0 - edge.x)
+			hides = behind > 0.0 and behind < 1.0 and who.z > edge.y - 0.6 and who.z < edge.y + long + 1.6
+		var down := move_toward(float(run["down"]), 1.0 if hides or all_low else 0.0, delta * 4.0)
+		if down != run["down"]:
+			run["down"] = down
+			(run["full"] as Node3D).position.y = -smoothstep(0.0, 1.0, down) * (TALL - LOW)
+			(run["full"] as Node3D).visible = down < 1.0
+			(run["low"] as Node3D).visible = down > 0.9
+		for leaf: Node3D in run["doors"]:
+			var away: Vector3 = who - (run["node"] as Node3D).transform * (leaf.position + Vector3(0.4, 0, 0))
+			# It swings away from whoever comes.
+			var side := signf(((run["node"] as Node3D).basis.inverse() * away).z)
+			var wide: float = leaf.get_meta("open", 0.0)
+			var wish := 0.0 if Vector2(away.x, away.z).length() > 1.15 else (signf(wide) if absf(wide) > 0.2 else side) * 1.75
+			wide = move_toward(wide, wish, delta * 6.0)
+			leaf.set_meta("open", wide)
+			leaf.rotation.y = wide
 
 
 func _shell(walls: Color, planks: Color) -> Node3D:

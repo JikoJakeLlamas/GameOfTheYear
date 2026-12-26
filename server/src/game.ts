@@ -76,6 +76,8 @@ export type Catalog = {
   /** For each step a player buys. w and h: all the ground inside the fence. soil and paths: how many tiles can be plowed, and made into paths. rows, like farm.size, is only for apps from before that. */
   land: { w: number; h: number; rows: number; soil: number; paths: number; price: number; trees: number }[];
   trees: Record<string, Tree>;
+  /** Cutting a tree down: what the woodcutter asks, and the wood it gives. young: from one that is still growing. */
+  cutting: { price: number; young: number; wood: Record<string, number> };
   /** The key of a recipe is also the item it makes. One batch fills one spot, and takes the same time for any amount. */
   /** spotPrices: for each extra spot. Recipes with a price are bought at the Craft Shop. */
   craft: { spots: number; spotPrices: number[]; batch: number; recipes: Record<string, { needs: Record<string, number | undefined>; seconds: number; price?: number }> };
@@ -550,7 +552,7 @@ export class Game {
   deletePlayer(id: number) {
     this.transaction(() => {
       for (const erase of this.beforeDelete) erase(id);
-      for (const table of ['pots', 'greenhouses', 'orders', 'houses', 'ranches', 'buildings', 'ground', 'album', 'deeds', 'titles', 'festival_days', 'festival_stars', 'forest_spots', 'pets', 'pet_rules', 'paid_goods', 'cash', 'workshops', 'recipes', 'vehicles', 'health', 'savings', 'rooms', 'furniture', 'stairs', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'horses', 'animals', 'inventory'])
+      for (const table of ['pots', 'greenhouses', 'orders', 'houses', 'ranches', 'buildings', 'ground', 'felled', 'album', 'deeds', 'titles', 'festival_days', 'festival_stars', 'forest_spots', 'pets', 'pet_rules', 'paid_goods', 'cash', 'workshops', 'recipes', 'vehicles', 'health', 'savings', 'rooms', 'furniture', 'stairs', 'dividers', 'trees', 'casts', 'crafts', 'decor', 'house_paint', 'quest_progress', 'sessions', 'identities', 'requests', 'plantings', 'sick_animals', 'horses', 'animals', 'inventory'])
         this.db.prepare(`DELETE FROM ${table} WHERE player_id = ?`).run(id);
       this.db.prepare('DELETE FROM hidden_players WHERE player_id = ? OR hidden_id = ?').run(id, id);
       this.db.prepare('DELETE FROM reports WHERE player_id = ? OR reporter_id = ?').run(id, id);
@@ -911,7 +913,7 @@ export class Game {
   /** What visitors may see. No coins, bag, account or quests. Null when the owner does not want this visitor. */
   publicFarm(playerId: number, toFriend: boolean) {
     const { name, plantings, trees, animals, decor, house, ranch, layout, ground, room, land, visits, trophies, horse, greenhouse } = this.state(playerId);
-    return visits === 'everyone' || (visits === 'friends' && toFriend) ? { name, plantings, trees, animals: animals.filter((a) => a.id !== horse), decor, house, ranch: { ...ranch, greenhouse: greenhouse.step }, layout, ground, room: { walls: room.walls, floor: room.floor, furniture: room.furniture, upstairs: room.upstairs, stairs: room.stairs && { ...room.stairs, owned: [] } }, pets: this.pets.atHome(playerId), land, trophies: trophies.map(({ board, place }) => ({ board, place })) } : null;
+    return visits === 'everyone' || (visits === 'friends' && toFriend) ? { name, plantings, trees, animals: animals.filter((a) => a.id !== horse), decor, house, ranch: { ...ranch, greenhouse: greenhouse.step }, layout, ground, room: { walls: room.walls, floor: room.floor, furniture: room.furniture, upstairs: room.upstairs, stairs: room.stairs && { ...room.stairs, owned: [] }, dividers: room.dividers, dividersUp: room.dividersUp }, pets: this.pets.atHome(playerId), land, trophies: trophies.map(({ board, place }) => ({ board, place })) } : null;
   }
 
   private buildActions: Record<string, (playerId: number, p: Params) => object> = {
@@ -1065,6 +1067,22 @@ export class Game {
       this.db.prepare('DELETE FROM trees WHERE player_id = ? AND x = ? AND y = ?').run(id, x, y);
       this.addItem(id, tree.sapling, 1);
       return { item: tree.sapling };
+    },
+
+    /** Fruit trees and those that only look nice. The wood can be sold or used. */
+    cut_tree: (id, p) => {
+      const { x, y } = this.tile(id, p);
+      const { price, young, wood } = catalog.cutting;
+      const tree = this.db.prepare('SELECT kind, grown_at FROM trees WHERE player_id = ? AND x = ? AND y = ?').get(id, x, y);
+      const pretty = this.db.prepare('SELECT kind FROM decor WHERE player_id = ? AND x = ? AND y = ?').get(id, x, y);
+      // One that grew in the meadow before the player came.
+      const kind = tree || pretty || p.wild === undefined ? String((tree ?? pretty)?.kind) : this.layout.fell(id, x, y, p.wild);
+      if (!Object.hasOwn(wood, kind)) throw new GameError(409, 'nothing_here');
+      const qty = tree && this.now() < Number(tree.grown_at) ? young : wood[kind]!;
+      this.pay(id, price);
+      if (tree || pretty) this.db.prepare(`DELETE FROM ${tree ? 'trees' : 'decor'} WHERE player_id = ? AND x = ? AND y = ?`).run(id, x, y);
+      this.addItem(id, 'wood', qty);
+      return { item: 'wood', qty, coins: -price };
     },
   };
 
