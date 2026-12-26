@@ -46,6 +46,8 @@ export class Accounts {
     game.db.exec(SCHEMA);
     game.db.prepare('DELETE FROM login_codes WHERE expires_at < ?').run(game.now() - 60 * 60_000);
     game.db.prepare('DELETE FROM pending_identities WHERE expires_at < ?').run(game.now());
+    game.db.prepare("DELETE FROM faces WHERE taken_at < ? AND subject NOT IN (SELECT subject FROM identities WHERE provider = 'facebook')").run(game.now() - PENDING_MS);
+    game.beforeDelete.push((id) => void game.db.prepare("DELETE FROM faces WHERE subject IN (SELECT subject FROM identities WHERE provider = 'facebook' AND player_id = ?)").run(id));
   }
 
   config() {
@@ -98,6 +100,10 @@ export class Accounts {
     this.facebookStates.delete(state);
     if (!this.facebook || !started || started.expires < this.game.now() || !facebookCode) throw new GameError(400, 'login_expired');
     const user = await this.facebook.identify(facebookCode);
+    const { db } = this.game;
+    // The newest picture, or none if they took it away.
+    if (user.picture) db.prepare('INSERT OR REPLACE INTO faces (subject, picture, taken_at) VALUES (?, ?, ?)').run(user.id, user.picture, this.game.now());
+    else db.prepare('DELETE FROM faces WHERE subject = ?').run(user.id);
     return this.makeCode(started.tokenHash, { provider: 'facebook', subject: user.id, label: user.name.slice(0, 60) }).code;
   }
 
@@ -146,6 +152,12 @@ export class Accounts {
       );
       return { status: 'linked', state: this.game.state(current) };
     });
+  }
+
+  /** The Facebook picture of this player, for their own screen only. */
+  picture(playerId: number) {
+    const row = this.game.db.prepare("SELECT picture FROM faces JOIN identities ON provider = 'facebook' AND identities.subject = faces.subject WHERE player_id = ?").get(playerId);
+    return { picture: row ? Buffer.from(row.picture as Uint8Array).toString('base64') : null };
   }
 
   signOut(token: string) {

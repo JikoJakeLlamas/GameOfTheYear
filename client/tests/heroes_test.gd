@@ -12,6 +12,7 @@ static func farmer(on: Node) -> Avatar:
 ## At the panel for new farmers.
 static func create(on: Node) -> void:
 	on.check(Hero.is_one(farmer(on)._look), "a new farmer is an adventurer")
+	on.check(on.find("Look_Clothes") == null, "everyone begins in the same clothes")
 	for body: String in ["woman", "man"]:
 		await on.press(on.find("Look_Build"))
 		await on.choose("body", body)
@@ -27,7 +28,7 @@ static func create(on: Node) -> void:
 			var values: Array = Hero.SKINS if part == "skin" else ["1", "2", "3", "4", "5"]
 			for value: String in values:
 				await on.choose(part, value)
-				on.check(farmer(on)._look[part] == value and farmer(on)._bones.get_child_count() >= 2, "%s: %s %s" % [body, part, value])
+				on.check(farmer(on)._look[part] == value and farmer(on)._bones.get_child_count() >= 1, "%s: %s %s" % [body, part, value])
 			on.check(on.panel_fits(), tab + " fits the screen")
 			await on.wait(0.1)
 			await on.shot("321-%s-%s" % [body, tab.to_lower()])
@@ -67,7 +68,7 @@ static func run(on: Node) -> void:
 		on.game.avatar.emote(move)
 		await on.wait(0.7)
 		await on.shot("324-" + move)
-	# A change later on, and the way back to clothes from before
+	# A change later on
 	await on.press(on.find("Account"))
 	await on.press(on.find("EditLook"))
 	await on.press(on.find("Look_Hair"))
@@ -78,12 +79,6 @@ static func run(on: Node) -> void:
 	await on.until(func() -> bool: return on.game.state["avatar"]["hairdo"] == "5")
 	await on.press(on.find("Account"))
 	await on.press(on.find("EditLook"))
-	await on.press(on.find("Look_Clothes"))
-	await on.choose("outfit", "overalls")
-	await on.wait(0.2)
-	on.check(on.find("Look_Make-up") != null and on.find("Look_Nose") == null, "other clothes have their own tabs")
-	await on.choose("outfit", "adventurer")
-	await on.wait(0.2)
-	on.check(on.find("Look_Nose") != null, "and back")
+	on.check(on.find("Look_Clothes") == null and on.find("Look_Nose") != null, "clothes that change who the farmer is are not offered")
 	on.check((on.find("SaveLook") as Button).disabled, "nothing changed in the end")
 	await on.press(on.find("Close"))

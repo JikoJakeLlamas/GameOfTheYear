@@ -3,14 +3,13 @@ extends Control
 ## Live round map of the current place, centred on the player.
 
 const SCALE := 3.6
-const FRAME := Color("#d9b36c")
 
 var place: Place
 var avatar: Avatar
 
 
 func _init() -> void:
-	custom_minimum_size = Vector2(150, 150)
+	custom_minimum_size = Vector2(182, 182)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	var timer := Timer.new()
 	timer.wait_time = 0.1
@@ -21,16 +20,15 @@ func _init() -> void:
 
 func _draw() -> void:
 	var middle := size / 2.0
-	var radius := size.x / 2.0 - 5.0
-	draw_circle(middle, radius, Color("#5f9c34"), true, -1.0, true)
+	var radius := size.x * 0.425
+	draw_circle(middle, radius, Color("#79c247"), true, -1.0, true)
 	if avatar:
 		for patch: Array in place.map_patches():
 			_patch(patch[0], patch[1], middle, radius)
 		var ahead := Vector2(0, 11).rotated(-avatar.rotation.y)
 		var side := ahead.orthogonal() * 0.65
 		draw_colored_polygon([middle + ahead, middle - ahead * 0.7 + side, middle - ahead * 0.3, middle - ahead * 0.7 - side], Color("#ffd23c"))
-	draw_arc(middle, radius, 0, TAU, 72, Color("#2a2018"), 8.0, true)
-	draw_arc(middle, radius, 0, TAU, 72, FRAME, 3.5, true)
+	draw_texture_rect(preload("res://art/ui/ring.png"), Rect2(Vector2.ZERO, size), false)
 
 
 func _patch(world: Rect2, color: Color, middle: Vector2, radius: float) -> void:

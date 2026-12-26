@@ -1,10 +1,15 @@
 import { catalog, hash } from './game.ts';
 
+const DAY = 86_400_000;
+
 export type WeatherCatalog = {
   slotMinutes: number; // the weather can change this often
   forecast: number; // how many slots players can see, with the current one
   dayMinutes: number; // real minutes in one day of the game
-  kinds: Record<string, { name: string; chance: number; growth: number }>;
+  week: Record<string, number>; // how many days of every week, Monday to Sunday, are rainy and so on. The others are fair
+  share: number; // how much of such a day has its weather. The rest is fair, so no day is all rain
+  fair: Record<string, number>; // what fair weather is, and how likely
+  kinds: Record<string, { name: string; growth: number }>;
 };
 
 /**
@@ -20,15 +25,38 @@ export class Weather {
     this.now = now;
   }
 
+  private weeks = new Map<number, string[]>(); // week -> what its days are like
   private slotMs = catalog.weather.slotMinutes * 60_000;
 
   kindAt(slot: number): string {
     if (this.fixed) return this.fixed;
-    const kinds = Object.entries(catalog.weather.kinds);
-    const total = kinds.reduce((sum, [, k]) => sum + k.chance, 0);
-    let pick = (parseInt(hash(`weather:${slot}`).slice(0, 8), 16) / 2 ** 32) * total;
-    for (const [kind, { chance }] of kinds) if ((pick -= chance) < 0) return kind;
+    const { share, fair } = catalog.weather;
+    const day = this.dayAt(slot * this.slotMs);
+    if (day !== 'fair' && this.chance(`today:${slot}`) < share) return day;
+    const kinds = Object.entries(fair);
+    let pick = this.chance(`weather:${slot}`) * kinds.reduce((sum, [, n]) => sum + n, 0);
+    for (const [kind, n] of kinds) if ((pick -= n) < 0) return kind;
     return kinds[0]![0];
+  }
+
+  /** From 0 to 1, and always the same for the same words. */
+  private chance(words: string) {
+    return parseInt(hash(words).slice(0, 8), 16) / 2 ** 32;
+  }
+
+  /** What kind of day this is in the Philippines: rain, storm, windy or fair. Each week has its days in another order. */
+  dayAt(at: number): string {
+    // Day 0 was a Thursday, so three days earlier was a Monday.
+    const day = Math.floor((at + catalog.quests.dayOffsetHours * 3_600_000) / DAY) + 3;
+    const week = Math.floor(day / 7);
+    let order = this.weeks.get(week);
+    if (!order) {
+      const days = Object.entries(catalog.weather.week).flatMap(([kind, n]) => Array<string>(n).fill(kind));
+      while (days.length < 7) days.push('fair');
+      order = days.map((kind, i) => ({ kind, at: this.chance(`day:${week}:${i}`) })).sort((a, b) => a.at - b.at).map((d) => d.kind);
+      this.weeks.set(week, order);
+    }
+    return order[day - week * 7]!;
   }
 
   current(): string {

@@ -15,7 +15,7 @@ function setup() {
   let n = 0;
   const act = (action: string, body: object = {}) => game.act(id, action, { ...body, requestId: `homes-test-${++n}` });
   const rich = () => {
-    game.db.exec('UPDATE players SET coins = 50000');
+    game.db.exec('UPDATE players SET coins = 500000');
     game.addItem(id, 'wood', 500);
   };
   return { clock, game, id, act, rich, house: () => game.state(id).house };
@@ -31,7 +31,7 @@ test('a house grows step by step, and takes coins, wood and time', () => {
   rich();
   for (const tier of [1, 3, '2', undefined]) assert.throws(() => act('grow_house', { tier }), code('bad_request'));
   act('grow_house', { tier: 2 });
-  assert.equal(game.state(id).coins, 50000 - tiers[1]!.price);
+  assert.equal(game.state(id).coins, 500000 - tiers[1]!.price);
   assert.equal(house().tier, 1);
   assert.throws(() => act('grow_house', { tier: 2 }), code('still_building'));
   clock.t = house().doneAt!;

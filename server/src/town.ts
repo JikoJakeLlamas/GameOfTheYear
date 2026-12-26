@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
+import { clean, Manners } from './chat.ts';
 import type { Friends } from './friends.ts';
 import type { FieldNews } from './barangay.ts';
 import { catalog, type Game, GameError } from './game.ts';
@@ -17,12 +18,15 @@ const SAY_EVERY_MS = 1200;
 const EMOTE_EVERY_MS = 400;
 const VISIT_EVERY_MS = 1000;
 const MESSAGES_PER_CHECK = 100; // the game sends about 25
+const HEARD = 30; // lines each player's copy of the chat remembers, for reports
+const REPORTED = 5;
 const MAX_WAITING_BYTES = 256 * 1024;
 /** Close codes the client knows. */
 const ELSEWHERE = 4001;
 const SIGNED_OUT = 4003;
 
-export type Spot = 'town' | 'barangay';
+/** At home a player is alone, and only hears private messages and news. */
+export type Spot = 'town' | 'barangay' | 'home';
 type Room = Set<Person>;
 type Person = {
   spot: Spot;
@@ -45,11 +49,13 @@ type Person = {
   saidAt: number;
   emotedAt: number;
   visitedAt: number;
+  heard: { player: number; text: string }[];
 };
 
 /**
  * The shared town, and the barangay farm next to it: who is there, where they stand and which ready-made greeting they say.
- * Visits and greetings count towards quests. Nothing else here touches coins or items. Free text is never passed between players.
+ * Visits and greetings count towards quests. Nothing else here touches coins or items.
+ * What players write goes through clean() and Manners, and is passed on without being kept, except for the last lines of someone who is reported.
  */
 export class Town {
   private game: Game;
@@ -57,18 +63,20 @@ export class Town {
   private sockets = new WebSocketServer({ noServer: true, maxPayload: 512, perMessageDeflate: false });
   private rooms: Room[] = [];
   private byPlayer = new Map<number, Person>();
+  private manners: Manners;
   private nextId = 1;
   private timers: NodeJS.Timeout[];
 
   constructor(game: Game, friends: Friends) {
     this.game = game;
     this.friends = friends;
+    this.manners = new Manners(game.now);
     this.timers = [setInterval(() => this.tick(), TICK_MS), setInterval(() => this.check(), CHECK_MS)];
     for (const t of this.timers) t.unref();
   }
 
   get size() {
-    return this.byPlayer.size;
+    return [...this.byPlayer.values()].filter((p) => p.spot !== 'home').length;
   }
 
   has(playerId: number) {
@@ -125,6 +133,7 @@ export class Town {
     this.sockets.handleUpgrade(req, socket, head, (ws) => {
       ws.on('error', () => ws.terminate());
       const other = this.byPlayer.get(player);
+      if (spot === 'home' && other) return ws.close(ELSEWHERE); // their other device goes on, and this one asks again later
       if (other) {
         this.remove(other);
         other.socket.close(ELSEWHERE);
@@ -132,7 +141,7 @@ export class Town {
       const { name, avatar, ride } = this.game.state(player);
       const person: Person = {
         spot, id: this.nextId++, player, token, name, title: this.game.album.worn(player), avatar, ride, pet: this.game.pets.along(player), x: WIDTH / 2, z: DEPTH - 4, stays: '',
-        socket: ws, room: new Set(), moved: false, alive: true, messages: 0, saidAt: 0, emotedAt: 0, visitedAt: 0,
+        socket: ws, room: new Set(), moved: false, alive: true, messages: 0, saidAt: 0, emotedAt: 0, visitedAt: 0, heard: [],
       };
       this.enter(person);
       if (spot === 'town') this.quest(person, 'visit');
@@ -153,7 +162,8 @@ export class Town {
 
   private enter(person: Person) {
     let room = this.rooms.find((r) => r.size < CAPACITY && [...r][0]!.spot === person.spot);
-    if (!room) this.rooms.push((room = new Set()));
+    if (person.spot === 'home') room = new Set();
+    else if (!room) this.rooms.push((room = new Set()));
     person.room = room;
     room.add(person);
     this.byPlayer.set(person.player, person);
@@ -166,7 +176,7 @@ export class Town {
     this.byPlayer.delete(person.player);
     for (const other of this.others(person)) this.send(other, { t: 'leave', id: person.id });
     person.room.delete(person);
-    if (!person.room.size) this.rooms.splice(this.rooms.indexOf(person.room), 1);
+    if (!person.room.size && this.rooms.includes(person.room)) this.rooms.splice(this.rooms.indexOf(person.room), 1);
   }
 
   private welcome(person: Person) {
@@ -192,6 +202,8 @@ export class Town {
   private receive(person: Person, message: unknown) {
     if (!message || typeof message !== 'object') return;
     const m = message as Record<string, unknown>;
+    if (m.t === 'chat') return this.chat(person, m);
+    if (person.spot === 'home') return;
     if (m.t === 'move') {
       if (!Number.isFinite(m.x) || !Number.isFinite(m.z)) return;
       const x = Math.round(Math.min(WIDTH, Math.max(0, Number(m.x))) * 100) / 100;
@@ -238,10 +250,16 @@ export class Town {
     } else if (m.t === 'hide' || m.t === 'report') {
       const target = this.others(person).find((p) => p.id === m.id);
       if (!target) return;
-      if (m.t === 'report')
+      if (m.t === 'report') {
         this.game.db
           .prepare('INSERT INTO reports (reporter_id, player_id, name, at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET name = excluded.name, at = excluded.at')
           .run(person.player, target.player, target.name, this.game.now());
+        const said = person.heard.filter((h) => h.player === target.player).slice(-REPORTED).map((h) => h.text).join('\n');
+        if (said)
+          this.game.db
+            .prepare('INSERT INTO reported_words (reporter_id, player_id, said) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET said = excluded.said')
+            .run(person.player, target.player, said);
+      }
       this.game.db.prepare('INSERT OR IGNORE INTO hidden_players (player_id, hidden_id) VALUES (?, ?)').run(person.player, target.player);
       this.friends.forget(person.player, target.player);
       this.send(target, { t: 'leave', id: person.id });
@@ -249,6 +267,35 @@ export class Town {
     } else if (m.t === 'unhide') {
       this.game.db.prepare('DELETE FROM hidden_players WHERE player_id = ?').run(person.player);
       this.reenter(person);
+    }
+  }
+
+  /** To everyone here, or with `to` (someone here) or `friend` (a friendship) to one player only. */
+  private chat(person: Person, m: Record<string, unknown>) {
+    if (typeof m.text !== 'string') return;
+    const text = clean(m.text);
+    if (!text) return;
+    const no = (why: string) => this.send(person, { t: 'chat_no', why });
+    const secret = m.to !== undefined || m.friend !== undefined;
+    if (!secret && person.spot === 'home') return no('alone');
+    let to: Person | undefined;
+    if (secret) {
+      const friend = m.friend === undefined ? undefined : this.friends.of(person.player).find((f) => f.id === m.friend);
+      to = friend ? this.byPlayer.get(friend.player) : this.others(person).find((p) => p.id === m.to);
+      if (!to) return no(m.friend === undefined ? 'gone' : friend ? 'offline' : 'not_friends');
+    }
+    const refused = this.manners.refuses(person.player, text);
+    if (refused) return no(refused);
+    this.manners.said(person.player, text);
+    for (const p of to ? [person, to] : [person, ...this.others(person)]) {
+      const mine = p === person;
+      const other = mine ? to : person;
+      if (!mine) p.heard = [...p.heard, { player: person.player, text }].slice(-HEARD);
+      this.send(p, {
+        t: 'chat', id: mine || p.room === person.room ? person.id : 0, name: person.name, text, mine, secret,
+        // Where an answer goes.
+        ...(secret ? { with: other!.name, to: p.room === other!.room ? other!.id : 0, friend: this.friends.between(p.player, other!.player) } : {}),
+      });
     }
   }
 

@@ -8,6 +8,7 @@
 // The weather stays sunny until /test/weather?kind= changes it.
 // GET /test/ready and /test/done answer once every test window has asked: windows that open or close move the focus,
 // which cancels a click in another window.
+import { readFileSync } from 'node:fs';
 import { createFacebook } from '../src/facebook.ts';
 import { catalog, Game } from '../src/game.ts';
 import { createApp } from '../src/http.ts';
@@ -210,7 +211,8 @@ for (const port of ports) {
     if (url.pathname.startsWith('/test/fb/')) {
       if (url.pathname.endsWith('/dialog/oauth'))
         return res.writeHead(302, { location: `${url.searchParams.get('redirect_uri')}?code=x&state=${url.searchParams.get('state')}` }).end();
-      return res.end(JSON.stringify({ access_token: 'T', id: '777', name: 'Tala Reyes' }));
+      if (url.pathname.endsWith('/face.png')) return res.end(readFileSync(new URL('../../client/art/dog_corgi.png', import.meta.url)));
+      return res.end(JSON.stringify({ access_token: 'T', id: '777', name: 'Tala Reyes', picture: { data: { url: `${fake}/face.png` } } }));
     }
     const ms = /^\/test\/skip\?ms=(\d+)$/.exec(req.url ?? '')?.[1];
     if (!ms) return handler(req, res);

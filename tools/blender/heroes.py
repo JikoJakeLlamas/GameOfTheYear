@@ -1,11 +1,16 @@
-"""The adventurers: takes the rigged people of the customization pack apart and makes them light enough for a phone.
+"""The adventurers: takes the rigged people of the customization pack apart without losing any of their detail.
 PACK=<folder of LlamaTown_Customization_Pack> LIMIT=600 tools/blender/run.sh heroes.py [Male|Female]
 
- 1. The hair is one piece with the head. It is cut off by the color of the picture, and a scalp closes the head under it.
- 2. The other hairstyles lose their leftovers of ears and skin, and are fitted to the same head.
- 3. Everything gets fewer triangles and a picture of its own, with the skin marked in its alpha channel.
- 4. The pack's 28 face and body shapes and its walking and running go to the skeleton of the game (Avatar).
-The results are in build/heroes. tools/art/take_heroes.gd brings them into the game.
+ 1. man and woman are the pack's own models and pictures, untouched: every triangle and every point of the picture.
+ 2. For the other hairstyles there are man_cut_head and man_body. The hair is one piece with the head; it is cut off by the
+    color of the picture, a scalp closes the head under it, and the skin that lay in its shadow is painted anew (man_cut.png).
+ 3. The hairstyles lose their leftovers of ears and skin, are fitted to the head, and take the color of the first hair.
+ 4. For other clothes than the pack's (outfit.py) there are also the head with the first hair, man_head, and the hands,
+    man_hands. They use the picture of the whole person.
+ 5. The pack's 28 face and body shapes and its walking and running go to the skeleton of the game (Avatar).
+A mask beside each picture marks the skin (red) and the hair (green), for other colors.
+The models are in build/heroes. tools/art/take_heroes.gd brings them into the game: the whole ones into client/art/heroes/full,
+for choosing a look, and light ones into client/art/heroes, for the world.
 """
 import json, math, os, sys
 import bmesh, bpy
@@ -21,9 +26,8 @@ ART = os.path.join(ROOT, "client", "art", "heroes") + "/"
 SIZE = 1.774  # from the pack's height to the game's
 HAIRS = {"Male": ["M02_Swept_Side", "M03_Textured_Crop", "M04_Medium_Layered", "M05_Messy_Waves"], "Female": ["F02_Bob", "F03_High_Bun", "F04_Twin_Braids", "F05_Long_Layers"]}
 NAMES = {"Male": "man", "Female": "woman"}
-# The shapes of the pack are so slight that nobody would see the difference on a phone.
-STRONGER = {"Nose": 2.6, "Eyes": 2.3, "Brows": 2.0, "Chin": 1.5, "Face": 1.9, "Ears": 2.4, "Build": 1.5,
-            "Nose_02_Narrow": 3.0, "Nose_03_Wide": 3.0, "Nose_04": 2.0, "Nose_05": 1.4, "Eyes_WideSet": 1.5, "Eyes_CloseSet": 1.5, "Eyes_Small": 2.0, "Brows_03": 1.5, "Ears_04": 1.6, "Build_Soft": 1.15, "Build_Stocky": 1.4}
+# The shapes of the pack are slight. A little more is easier to see, but too much of it spoils a face.
+STRONGER = {"Nose": 1.7, "Eyes": 1.5, "Brows": 1.4, "Chin": 1.3, "Face": 1.5, "Ears": 1.7, "Build": 1.3, "Nose_05": 1.2, "Ears_04": 1.3, "Brows_03": 1.2, "Brows_05": 1.1, "Build_Soft": 1.1, "Eyes_WideSet": 1.2, "Eyes_CloseSet": 1.2}
 PLACED = {"F05_Long_Layers": (.4, 0, -.012, .741)}  # has nothing in common with the first hair: size and place by eye
 # Some fringes hang over the eyes: how much of their length is left.
 FRINGE = {"F02_Bob": .5, "F04_Twin_Braids": .62}
@@ -69,13 +73,32 @@ def write_picture(a, path):
     bpy.data.images.remove(image)
 
 
-def sample(im, uv):
+def halve(a):
+    return (a[::2, ::2] + a[1::2, ::2] + a[::2, 1::2] + a[1::2, 1::2]) / 4
+
+
+def write_pictures(color, mask, on, name, small):
+    """The whole picture for choosing a look, a smaller one for the world. What no triangle uses (`on`) costs nothing."""
+    used = grow(on, 14)
+    full = np.dstack([np.where(used[..., None], color[..., :3], color[on][:, :3].mean(0)), np.ones(color.shape[:2])]).astype(np.float32)
+    mask = np.dstack([mask[..., :3], np.ones(mask.shape[:2])]).astype(np.float32)
+    if len(mask) > 1024:
+        mask = halve(mask)
+    write_picture(full, ART + "full/" + name + ".png")
+    write_picture(mask, ART + "full/" + name + "_mask.png")
+    while len(full) > small:
+        full = halve(full)
+    write_picture(full, ART + name + ".png")
+    write_picture(halve(mask), ART + name + "_mask.png")
+
+
+def sample(im, uv, bands=3):
     """The color at uv, between the four nearest points."""
     h, w = im.shape[:2]
     x, y = uv[..., 0] % 1 * w - .5, uv[..., 1] % 1 * h - .5
     x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
     fx, fy = (x - x0)[..., None], (y - y0)[..., None]
-    g = lambda i, j: im[np.clip(j, 0, h - 1), np.clip(i, 0, w - 1), :3]
+    g = lambda i, j: im[np.clip(j, 0, h - 1), np.clip(i, 0, w - 1), :bands]
     return (g(x0, y0) * (1 - fx) + g(x0 + 1, y0) * fx) * (1 - fy) + (g(x0, y0 + 1) * (1 - fx) + g(x0 + 1, y0 + 1) * fx) * fy
 
 
@@ -108,6 +131,21 @@ class Shape:
         F = self.F[faces]
         used, new = np.unique(F, return_inverse=True)
         return Shape(self.V[used], new.reshape(-1, 3), None if self.U is None else self.U[faces], None if self.W is None else self.W[used], None if self.D is None else self.D[:, used])
+
+    def patches(self, mask):
+        """Like pieces, but only what shares an edge belongs together."""
+        near, left, out = self.beside(), set(np.nonzero(mask)[0].tolist()), []
+        while left:
+            todo = [left.pop()]
+            piece = list(todo)
+            while todo:
+                for q in near[todo.pop()]:
+                    if q in left:
+                        left.remove(q)
+                        todo.append(q)
+                        piece.append(q)
+            out.append(np.array(piece))
+        return sorted(out, key=lambda g: -len(g))
 
     def pieces(self, mask):
         parent = {}
@@ -225,6 +263,10 @@ def person(who):
         D.append((a.reshape(-1, 3) - hi.V) * more)
     hi.D = np.array(D)
     im = picture_of(ob)
+    # Where the pack changes the color of the skin in its darkest picture. Right around the eyes, wrong on the shirts.
+    dark = bpy.data.images.load(PACK + "skin/" + who + "/05_Deep.png")
+    ratio = 1 - pixels(dark)[..., :3] / np.maximum(im[..., :3], .02)
+    im[..., 3] = np.clip((ratio / np.array([.484, .61, .682])).mean(-1), 0, 1) * (im[..., :3].min(-1) > .04)
     joints = {b.name.split(":")[-1]: rig.matrix_world @ b.head_local for b in rig.data.bones}
     print(who, "has", len(hi.V), "points,", len(hi.F), "triangles")
     drop(new)
@@ -339,6 +381,141 @@ def cap(who, way, r, known):
     if ((shape.V - np.array(CENTER[who])) * out).sum() < 0:
         shape.F = shape.F[:, ::-1]
     return shape
+
+
+def nape(who, kept, im):
+    """The back of the neck, which was under the hair."""
+    m = kept.mid()
+    low, high = (.69, .79) if who == "Male" else (.715, .8)
+    ring = kept.V[(abs(kept.V[:, 2] - (.735 if who == "Male" else .76)) < .012) & (np.hypot(kept.V[:, 0], kept.V[:, 1] - CENTER[who][1]) < .06)]
+    wide = np.percentile(abs(ring[:, 0]), 85)
+    front = np.percentile(ring[:, 1], 5)
+    middle = front + wide
+    print("  neck", len(ring), "points, half as wide as", wide.round(4), "from y", ring.min(0).round(3), "to", ring.max(0).round(3))
+    rows, cols = 6, 15
+    V, F = [], []
+    for i in range(rows):
+        up = i / (rows - 1)
+        for j in range(cols):
+            a = math.pi * (j / (cols - 1) * .84 + .08)
+            out = wide * .92 + .016 * up ** 2 * math.sin(a) ** 2
+            V.append((math.cos(a) * out, middle + math.sin(a) * out * 1.05, low + (high - low) * up))
+    for i in range(rows - 1):
+        for j in range(cols - 1):
+            a, b, c, d = i * cols + j, i * cols + j + 1, (i + 1) * cols + j + 1, (i + 1) * cols + j
+            F += [(a, b, c), (a, c, d)]
+    C = np.median(kept.colors(im), 1)
+    here = np.nonzero((abs(m[:, 2] - (.735 if who == "Male" else .76)) < .02) & (abs(m[:, 0]) < .05) & plain_skin(C))[0]
+    here = here if len(here) else np.nonzero(plain_skin(C))[0]
+    spot = kept.U[here[np.argsort(light(C[here]))[len(here) // 2]]].mean(0)
+    return Shape(np.array(V), np.array(F), np.tile(spot, (len(F), 3, 1)))
+
+
+def join(kept, more):
+    """More pieces of head for a person."""
+    near = KDTree(len(kept.V))
+    for i, v in enumerate(kept.V):
+        near.insert(v, i)
+    near.balance()
+    for q in more:
+        W, D = np.zeros((len(q.V), 13)), np.zeros((len(kept.D), len(q.V), 3))
+        W[:, HEAD] = smooth(.70, .75, q.V[:, 2]) * .5 + .5
+        W[:, SPINE] = 1 - W[:, HEAD]
+        for i, v in enumerate(q.V):
+            D[:, i] = kept.D[:, near.find(v)[1]]
+        kept = Shape(np.concatenate([kept.V, q.V]), np.concatenate([kept.F, q.F + len(kept.V)]), np.concatenate([kept.U, q.U]), np.concatenate([kept.W, W]), np.concatenate([kept.D, D], 1))
+    return kept
+
+
+NECK = {"Male": (.012, .0315, .755), "Female": (-.0425, .033, .778)}  # its middle, how wide it is at the collar, and where it is inside the head
+SLIM = {"Male": ((.70, .73, .76), (.033, .032, .031)), "Female": ((.70, .715, .73, .745, .76, .785), (.026, .029, .0305, .027, .0242, .0232))}  # how wide at which height
+DEEP = {"Male": .17, "Female": 0}  # how much further it reaches at the back
+CUFF = {"Male": .292, "Female": .278}  # from here on the hands of the pack wear gloves
+
+
+def neck_reach(who, a, z):
+    """How far the neck reaches in this direction."""
+    return np.interp(z, *SLIM[who]) * (1 + .04 * np.sin(a) ** 2 + DEEP[who] * np.maximum(np.sin(a), 0) ** 2)
+
+
+def alone(shape, faces):
+    out = shape.pick(faces)
+    out.N = shape.N[np.unique(shape.F[faces])]
+    return out
+
+
+def only_head(who, head, im):
+    """A head for any clothes: with a neck that goes on down into them."""
+    middle, _, top = NECK[who]
+    C, m = np.median(head.colors(im), 1), head.mid()
+    here = np.nonzero((m[:, 2] < top + .01) & (np.hypot(m[:, 0], m[:, 1] - middle) < .05) & plain_skin(C))[0]
+    best = here[np.argsort(light(C[here]))[len(here) // 2]]
+    if who == "Female":  # her neck is painted in many shades, so it takes one of the cheeks, a little darker
+        much = head.colors(im)
+        front = (abs(m[:, 0]) < .03) & (m[:, 2] > top + .02) & (m[:, 2] < top + .055) & (m[:, 1] < CENTER[who][1] - .04) & plain_skin(C)
+        best = np.argmin(np.abs(C - np.median(C[front], 0) * .93).sum(1) + much.std(1).sum(1) * 2)
+    spot = head.U[best].mean(0)
+    rows, cols = 7, 24
+    V, F = [], []
+    for i in range(rows):
+        z = top + .004 - (.085 * i / (rows - 1))
+        for j in range(cols):
+            a = 2 * math.pi * j / cols
+            out = neck_reach(who, a, z)
+            V.append((math.cos(a) * out, middle + math.sin(a) * out, z))
+    for i in range(rows - 1):
+        for j in range(cols):
+            a, b, c, d = i * cols + j, i * cols + (j + 1) % cols, (i + 1) * cols + (j + 1) % cols, (i + 1) * cols + j
+            F += [(a, c, b), (a, d, c)]
+    tube = Shape(np.array(V), np.array(F), np.tile(spot, (len(F), 3, 1)))
+    N = np.concatenate([head.N, tube.normals()])
+    D = head.D
+    head = join(head, [tube])
+    head.N = N
+    head.D[:, len(N) - len(tube.V):] *= smooth(top - .03, top, tube.V[:, 2])[None, :, None]  # a chin moves, a neck does not
+    return head
+
+
+def holes(kept):
+    """The eyes of the pack's woman have gaps, through which one looks into the head. This closes them, in the colors next to them."""
+    tree, step = kept.tree(), .0015
+    V, F, n = [], [], 0
+    for side in (-1, 1):
+        xs, zs = side * np.arange(.016, .0575, step), np.arange(.768, .845, step)
+        y, bad = np.zeros((len(zs), len(xs))), np.zeros((len(zs), len(xs)), bool)
+        for i, z in enumerate(zs):
+            for j, x in enumerate(xs):
+                hit = tree.ray_cast(Vector((x, -.2, z)), Vector((0, 1, 0)), .25)
+                bad[i, j] = not hit[0] or hit[1].y > 0
+                y[i, j] = hit[0].y if hit[0] else 0
+        for i in range(len(zs)):
+            for j in range(len(xs)):
+                around = y[max(0, i - 4):i + 5, max(0, j - 4):j + 5]
+                bad[i, j] |= y[i, j] > np.median(around) + .008
+        known, now = ~bad, y.copy()
+        for i, j in zip(*np.nonzero(bad)):  # a gap has face on all sides, the air beside the face has not
+            bad[i, j] = known[i, max(0, j - 9):j].any() and known[i, j + 1:j + 10].any() and known[max(0, i - 9):i, j].any() and known[i + 1:i + 10, j].any()
+        now[~known] = np.median(y[known])
+        for _ in range(200):
+            p = np.pad(now, 1, mode="edge")
+            now = np.where(known, y, (p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]) / 4)
+        near = np.pad(bad, 3)
+        near = grow(near, 2)[3:-3, 3:-3] & (known | bad)
+        at = np.stack([np.tile(xs, (len(zs), 1)), now + .0012, np.tile(zs[:, None], (1, len(xs)))], -1)
+        w = len(xs)
+        for i in range(len(zs) - 1):
+            for j in range(w - 1):
+                if near[i:i + 2, j:j + 2].all():
+                    a, b, c, d = n + i * w + j, n + i * w + j + 1, n + (i + 1) * w + j + 1, n + (i + 1) * w + j
+                    F += [(a, b, c), (a, c, d)] if side > 0 else [(a, c, b), (a, d, c)]
+        V.append(at.reshape(-1, 3))
+        n += len(zs) * w
+    if not F:
+        return []
+    out = fewer(Shape(np.concatenate(V), np.array(F)).pick(np.arange(len(F))), 130)
+    out.U = np.array([np.tile(kept.U[tree.find_nearest(p)[2]].mean(0), (3, 1)) for p in out.mid()])
+    print("  gaps around the eyes closed with", len(out.F), "triangles")
+    return [out]
 
 
 # ---- hairstyles
@@ -488,9 +665,9 @@ def unwrap(shape, island=None, bigger=1.0, margin=.004):
     """New places in a picture. The triangles of `island` stay together, seen from the front, and get more of it."""
     count = len(shape.F)
     if island is not None:  # the eyes are pieces of their own: threads tie them to the face, or they would be packed somewhere else
-        parts = shape.pieces(island)
+        parts = shape.patches(island)
         a, b, _ = shape.F[parts[0][0]]
-        threads = np.array([(a, b, shape.F[p[0]][0]) for p in parts[1:]], np.int32).reshape(-1, 3)
+        threads = np.array([t for p in parts[1:] for t in ((a, b, shape.F[p[0]][0]), (b, *shape.F[p[0]][:2]))], np.int32).reshape(-1, 3)
         shape = Shape(shape.V, np.concatenate([shape.F, threads]))
         island = np.concatenate([island, np.ones(len(threads), bool)])
     ob = shape.mesh("unwrap")
@@ -534,8 +711,8 @@ def raster(shape, size):
     """For every point of the picture, its triangle and the place in it."""
     tri = np.full((size, size), -1, np.int32)
     place = np.zeros((size, size, 3), np.float32)
-    order = np.argsort(-shape.mid()[:, 1])  # what is in front comes last
-    for t, u in zip(order, shape.U[order] * size - .5):
+    deep = np.full((size, size), 9., np.float32)  # pieces of the face can lie behind each other
+    for t, u in enumerate(shape.U * size - .5):
         lo, hi = np.maximum(np.floor(u.min(0)).astype(int), 0), np.minimum(np.ceil(u.max(0)).astype(int) + 1, size)
         det = (u[1, 0] - u[0, 0]) * (u[2, 1] - u[0, 1]) - (u[2, 0] - u[0, 0]) * (u[1, 1] - u[0, 1])
         if (hi <= lo).any() or abs(det) < 1e-9:
@@ -544,55 +721,12 @@ def raster(shape, size):
         b = ((x - u[0, 0]) * (u[2, 1] - u[0, 1]) - (u[2, 0] - u[0, 0]) * (y - u[0, 1])) / det
         c = ((u[1, 0] - u[0, 0]) * (y - u[0, 1]) - (x - u[0, 0]) * (u[1, 1] - u[0, 1])) / det
         a = 1 - b - c
-        inside = (a > -.02) & (b > -.02) & (c > -.02)
+        far = np.stack([a, b, c], -1) @ shape.V[shape.F[t], 1]
+        inside = (a > -.02) & (b > -.02) & (c > -.02) & (far < deep[y, x])
+        deep[y[inside], x[inside]] = far[inside]
         tri[y[inside], x[inside]] = t
         place[y[inside], x[inside]] = np.stack([a, b, c], -1)[inside]
     return tri, place
-
-
-def weights_in(P, p):
-    a, b = P[1] - P[0], P[2] - P[0]
-    q = p - P[0]
-    d00, d01, d11, d20, d21 = a @ a, a @ b, b @ b, q @ a, q @ b
-    n = d00 * d11 - d01 * d01
-    if abs(n) < 1e-18:
-        return np.array([1., 0, 0])
-    v, w = (d11 * d20 - d01 * d21) / n, (d00 * d21 - d01 * d20) / n
-    out = np.clip([1 - v - w, v, w], 0, 1)
-    return out / out.sum()
-
-
-def nearest(hi, tree, points, normals):
-    """The triangle of the full model at each point, and the place in it."""
-    which, where = np.zeros(len(points), np.int32), np.zeros((len(points), 3))
-    a, b, c = (hi.V[hi.F[:, i]] for i in range(3))
-    face_n = np.cross(b - a, c - a)
-    P = hi.V[hi.F]
-    for i, (p, n) in enumerate(zip(points, normals)):
-        at, _, t, far = tree.find_nearest(p)
-        if face_n[t] @ n < 0:  # the other side of something thin
-            best = None
-            for s in (1, -1):
-                hit = tree.ray_cast(Vector(p) + Vector(n) * .0004 * s, Vector(n) * s, .02)
-                if hit[0] and face_n[hit[2]] @ n > 0 and (best is None or hit[3] < best[3]):
-                    best = hit
-            if best:
-                at, _, t, far = best
-        which[i], where[i] = t, weights_in(P[t], np.array(at))
-    return which, where
-
-
-def bake(low, hi, im, size, more=None):
-    """The picture of the full model on the light one. `more` holds numbers of the full model's triangles to bring along."""
-    tri, place = raster(low, size)
-    on = tri >= 0
-    t, b = tri[on], place[on]
-    points = np.einsum("nc,ncd->nd", b, low.V[low.F[t]])
-    N = low.normals()
-    normals = np.einsum("nc,ncd->nd", b, N[low.F[t]])
-    which, where = nearest(hi, hi.tree(), points, normals)
-    color = sample(im, np.einsum("nc,ncd->nd", where, hi.U[which]))
-    return on, points, color, None if more is None else more[which]
 
 
 def spill(picture, on, times=10):
@@ -616,15 +750,6 @@ def grow(mask, n):
     for _ in range(n):
         mask = mask | np.roll(mask, 1, 0) | np.roll(mask, -1, 0) | np.roll(mask, 1, 1) | np.roll(mask, -1, 1)
     return mask
-
-
-def transfer(low, hi):
-    """Bones and shapes of the full model for the points of the light one."""
-    which, where = nearest(hi, hi.tree(), low.V, low.normals())
-    corners = hi.F[which]
-    low.W = np.einsum("nc,ncb->nb", where, hi.W[corners])
-    low.D = np.einsum("nc,kncd->knd", where, hi.D[:, corners])
-    low.N = np.einsum("nc,ncd->nd", where, hi.normals()[corners])
 
 
 # ---- files for Godot
@@ -664,7 +789,7 @@ def save(name, low, shapes, extra=None):
     json.dump(head, open(OUT + name + ".json", "w"))
     print("  saved", name, len(of), "points,", len(low.F), "triangles")
     ob = low.mesh(name)
-    ob.data.materials.append(show(name))
+    ob.data.materials.append(show((extra or {}).get("picture", name)))
     return ob
 
 
@@ -673,7 +798,7 @@ def show(name):
     m.use_nodes = True
     tree = m.node_tree
     im = tree.nodes.new("ShaderNodeTexImage")
-    im.image = bpy.data.images.load(ART + name + ".png")
+    im.image = bpy.data.images.load(ART + "full/" + name + ".png")
     im.image.alpha_mode = "CHANNEL_PACKED"
     shader = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
     tree.links.new(im.outputs[0], shader.inputs[0])
@@ -751,7 +876,20 @@ def steps(who, kind, turn, rest):
 
 # ---- all of it
 
-def body_picture(who, low, hi, im, size=1024):
+def first_points(shape, faces):
+    """The points that belong to these triangles only."""
+    return np.setdiff1d(np.unique(shape.F[faces]), np.unique(shape.F[~faces]))
+
+
+def under_hat(center, V, way, r):
+    """Under a hat nothing may be further out than the hat is."""
+    d, l, s = clear_of(center, V, way, r, 0, 0)
+    most = s + .004
+    return np.where(l > most, most - l, 0)[:, None] * d * smooth(.832, .862, V[:, 2])[:, None]
+
+
+def regions(who, hi, im):
+    """For each triangle: 1 on the head, 2 on arms and legs, 3 on the skirt, else 0."""
     C = np.median(hi.colors(im), 1)
     x, y, z = hi.mid().T
     red, green, blue = C.T
@@ -766,97 +904,115 @@ def body_picture(who, low, hi, im, size=1024):
         head = ((z > .76) | (z > .715) & skinny & (abs(x) < .04)) & ~(green < .3 * red)
         arms = (abs(x) > .15) & (z > .6) & skinny
         legs = (z < .46) & (z > .15) & skinny
+    if who == "Male":
+        head |= skinny & (z > .7) & (abs(x) < .06)
     region = np.where(head, 1, np.where(arms | legs, 2, 0))
+    skirt = np.zeros(len(x), bool)
     if who == "Female":
-        region[(z > .437) & (z < .456) & (np.hypot(x / .107, (y + .032) / .075) > .72)] = 3
-        region[(z > .455) & (z < .57) & (region != 1) & (abs(x) < .12)] = 3  # the skirt
-    ruined = region == 3
+        skirt = (z > .437) & (z < .456) & (np.hypot(x / .107, (y + .032) / .075) > .72)
+        skirt |= (z > .455) & (z < .57) & (region != 1) & (abs(x) < .12)
     region = np.where(hi.settle(region == 2, None, 3) & (region != 1), 2, np.where(region == 2, 0, region))
-    region[ruined] = 3
-    on, P, color, zone = bake(low, hi, im, size, region)
-    X, Y, Z = P.T
-    bright = light(color)
+    region[skirt] = 3
+    return region
+
+
+def plain_skin(color):
     r, g, b = color.T
     dull = (color.max(1) - color.min(1)) / np.maximum(color.max(1), .01)
-    clean = np.median(color[(zone == 1) & (abs(X) < .03) & (abs(Z - (.772 if who == "Male" else .785)) < .012) & (Y < -.03)], 0)
-    print("  skin", clean.round(3))
-    # The forehead was painted dark, as the first hair throws a shadow on it. Other hair shows more of it.
-    a, b_ = (.838, .85) if who == "Male" else (.866, .88)
-    lift = smooth(a, b_, Z) * (zone == 1)
-    pale = clean * (1 - .1 * smooth(a, a + .05, Z))[:, None]
-    color = color * (1 - lift[:, None]) + pale * lift[:, None]
-    # also between the brows
-    w = (smooth(*((.824, .83) if who == "Male" else (.849, .855)), Z) * smooth(.3, .45, light(color)) * (zone == 1) * (dull < .75))[:, None]
-    color = color * (1 - w) + clean * w
-    # roots of locks that were cut off
-    root = (zone == 1) & (abs(X) > (.053 if who == "Male" else .06)) & (Z > .765) & (light(color) < .5) & (Y < (-.01 if who == "Male" else -.056))
-    if who == "Female":
-        root |= (zone == 1) & (abs(X) > .042) & (Z > .76) & (Z < .813) & (light(color) < .52)
-    fleck = np.zeros((size, size), bool)
-    fleck[on] = root
-    color[grow(fleck, 2)[on] & (zone == 1)] = clean * .97
-    if who == "Male":  # the temples were painted lighter than the cheeks
-        beside = (zone == 1) & (abs(X) > .05) & (abs(X) < .068) & (Z > .765) & (Z < .87) & (Y < -.004)
-        w = (beside * smooth(.05, .057, abs(X)) * smooth(-.004, -.012, Y) * .85)[:, None]
-        color = color * (1 - w) + np.median(color[beside], 0) * w
+    return (b / np.maximum(r, .01) > .38) & (dull > .24) & (dull < .66) & (light(color) > .4) & (g / np.maximum(r, .01) < .84)
+
+
+def body_picture(who, name, shape, of, im, region, hair, cut, size=2048):
+    """`of`: where the triangles of shape are in the picture im. `hair`: which of them are hair. `cut`: the skin is painted anew where the hair was."""
+    tri, place = raster(shape, size)
+    on = tri >= 0
+    t, b = tri[on], place[on]
+    P = np.einsum("nc,ncd->nd", b, shape.V[shape.F[t]])
+    color = sample(im, np.einsum("nc,ncd->nd", b, of[t]), 4)
+    color, tinted = color[:, :3], color[:, 3]
+    zone, X, Y, Z = np.where(hair[t], 0, region[t]), *P.T
+    male = who == "Male"
+    def spread(mask, times):
+        a = np.zeros((size, size), bool)
+        a[on] = mask
+        return grow(a, times)[on]
+    def shut(mask, times):  # closes gaps
+        a = np.zeros((size, size), bool)
+        a[on] = mask
+        return ~grow(~grow(a, times), times)[on]
+    dull = (color.max(1) - color.min(1)) / np.maximum(color.max(1), .01)
+    clean = np.median(color[(zone == 1) & (abs(X) < .016) & (Z > (.79 if male else .8)) & (Z < (.826 if male else .855)) & (Y < -.03) & plain_skin(color)], 0)
+    if cut:
+        # The forehead was painted dark, as the first hair throws a shadow on it. Other hair shows more of it.
+        a, b_ = (.838, .85) if male else (.866, .88)
+        lift = smooth(a, b_, Z) * (zone == 1)
+        pale = clean * (1 - .1 * smooth(a, a + .05, Z))[:, None]
+        color = color * (1 - lift[:, None]) + pale * lift[:, None]
+        # also between the brows
+        w = smooth(*((.824, .83) if male else (.832, .862)), Z) * smooth(.3, .45, light(color)) * (zone == 1) * (dull < .75) * smooth(.15, .25, dull)
+        if male:
+            w = np.maximum(w, smooth(.812, .82, Z) * smooth(.014, .009, abs(X)) * smooth(.3, .45, light(color)) * (zone == 1))
+        w = w[:, None]
+        color = color * (1 - w) + clean * w
+        # roots of locks that were cut off
+        root = (zone == 1) & (abs(X) > (.053 if male else .06)) & (Z > .765) & (light(color) < .5) & (Y < (-.01 if male else -.056))
+        if not male:
+            root |= (zone == 1) & (abs(X) > .042) & (Z > .76) & (Z < .813) & (light(color) < .52)
+        color[spread(root, 4) & (zone == 1)] = clean * .97
+        if male:  # the temples were painted lighter than the cheeks
+            beside = (zone == 1) & (abs(X) > .046) & (abs(X) < .069) & (Z > .765) & (Z < .87) & (Y < .014)
+            w = (beside * smooth(.046, .055, abs(X)) * smooth(.014, .008, Y) * .95)[:, None]
+            color = color * (1 - w) + np.median(color[beside & plain_skin(color)], 0) * w
     # eyes: everything in this box that is not plain skin
-    box = (zone == 1) & (abs(X) < (.05 if who == "Male" else .062)) & (Z > (.795 if who == "Male" else .797)) & (Z < (.837 if who == "Male" else .862)) & (Y < -.02)
+    box = (zone == 1) & (abs(X) < (.05 if male else .062)) & (Z > (.795 if male else .797)) & (Z < (.837 if male else .862)) & (Y < -.02)
+    eye = shut(box & ~plain_skin(color), 5) & box
+    skin = np.isin(zone, (1, 2)).astype(np.float32)
+    dull = (color.max(1) - color.min(1)) / np.maximum(color.max(1), .01)
+    skin[zone == 2] *= smooth(.2, .3, dull[zone == 2])
+    brow = (zone == 1) & (Z > .82) & (Y < -.03) & (light(color) < .36)
+    around = eye | brow
+    skin[around] = smooth(.45, .85, tinted[around])
+    neck = (zone == 1) & (Z < (.735 if male else .765))
+    skin[neck] *= smooth(.26, .34, dull[neck])
     r, g, b = color.T
-    plain = (b / np.maximum(r, .01) > .38) & (dull > .24) & (dull < .66) & (light(color) > .4) & (g / np.maximum(r, .01) < .84)
-    eye = np.zeros((size, size), bool)
-    eye[on] = box & ~plain
-    eye = ~grow(~grow(eye, 3), 3) & on  # closes the gaps
-    skin = np.zeros((size, size), np.float32)
-    s = np.isin(zone, (1, 2)).astype(np.float32)
-    s[zone == 2] *= smooth(.2, .3, dull[zone == 2])
-    skin[on] = s
-    skin[eye] = 0
-    if who == "Female":  # holes in the skirt show skin
-        bad = np.zeros((size, size), bool)
-        bad[on] = (zone == 3) & (Y > -.01) & (r > b * 1.15) & (light(color) > .36) & (dull < .7) & (Z > .46)
-        bad[on] |= (zone == 3) & (Y > -.01) & (r > b * .8) & (Z > .478) & (Z < .54)
-        bad = grow(bad, 4)[on] & (zone == 3) & (Z > .46) & (Z < .555)
-        cloth = color[(zone == 3) & (Y > -.02) & (b > r * 1.4) & ~bad]
-        blue_cloth = np.median(cloth[light(cloth) > np.percentile(light(cloth), 55)], 0)
-        print("  skirt repaired:", int(bad.sum()), "points with", blue_cloth.round(3))
-        color[bad] = blue_cloth
-        burnt = (zone == 3) & (Y > -.02) & (Z > .478) & (Z < .54) & (light(color) < .45 * light(blue_cloth))
-        color[burnt] = blue_cloth * .85
-        torn = (zone == 3) & (Z < .479) & (light(color) > .33)
-        color[torn] = (.2, .11, .07)
-    picture = np.zeros((size, size, 4), np.float32)
-    picture[on, :3] = color
-    picture[..., 3] = skin
-    soft = (skin * 4 + sum(np.where(np.roll(on, s_, a_), np.roll(skin, s_, a_), skin) for s_, a_ in ((1, 0), (-1, 0), (1, 1), (-1, 1)))) / 8
-    picture[..., 3] = np.where(on, soft, 0)
-    write_picture(spill(picture, on), ART + NAMES[who] + ".png")
-    eyes = P[box & ~plain]
-    print("  eyes", eyes.min(0).round(3), eyes.max(0).round(3))
+    lock = hair[t] & ~((g < .35 * r) & (r > .3)) & ~((g > .55 * r) & (b > .4 * r) & (light(color) > .45))
+    mask = np.zeros((size, size, 3), np.float32)
+    mask[on, 0], mask[on, 1] = skin, lock
+    mask = spill(mask, on, 6)
+    picture = im
+    if cut:
+        picture = np.zeros((size, size, 3), np.float32)
+        picture[on] = color
+        picture = spill(picture, on, 12)
+    write_pictures(picture, mask, on, name, 2048)
+    print("  ", name, "skin", clean.round(3), "picture", picture.shape[:2])
+    return clean, np.median(color[lock], 0) if lock.any() else None, float(light(color[lock]).mean()) if lock.any() else 0
 
 
-def hair_picture(name, low, hi, im, tie, under, like, size=512):
-    on, P, color, zone = bake(low, hi, im, size, tie.astype(np.int32))
-    # every hairstyle of a person has the same color
-    if like is not None:
-        was = np.median(color[zone == 0], 0)
-        new = (light(color) / light(was))[:, None] * like * .8 + color * light(like) / light(was) * .2
-        color = np.where((zone == 1)[:, None], color, new)
-    r, g, b = color.T
-    band = (g < .28 * r) & (r > .3) | (zone == 1)
-    if name == "woman_hair_3":  # the rest of the band around the bun
-        pale = (g > .55 * r) & (b > .38 * r) & (light(color) > .42)
-        zone = np.where(pale, 1, zone)
-        band |= pale
-    if band.any():
-        color[zone == 1] = np.array([.62, .06, .05]) * (light(color[zone == 1]) / .62)[:, None].clip(.5, 1.25)
-    picture = np.zeros((size, size, 4), np.float32)
-    picture[on, :3] = color
-    picture[..., 3] = 1
-    picture[on, 3] = 1 - band
-    picture = spill(picture, on)
-    picture[:10, :10] = [*under, 1]  # the scalp takes its color here
-    write_picture(picture, ART + name + ".png")
-    return np.median(color[~band], 0), light(color[~band]).mean()
+def hair_picture(name, shape, im, like):
+    """The picture of a hairstyle, in the color of the first hair."""
+    im = im[..., :3]
+    size = len(im)
+    tri, _ = raster(shape, size)
+    on = tri >= 0
+    tie = np.zeros((size, size), bool)
+    tie[on] = shape.tie[tri[on]]
+    r, g, b = im[..., 0], im[..., 1], im[..., 2]
+    if tie.any():  # the rest of the band around the bun
+        middle = shape.mid()
+        spot = np.median(middle[shape.tie], 0)
+        by = np.zeros((size, size), bool)
+        by[on] = (np.linalg.norm(middle - spot, axis=1) < .05)[tri[on]]
+        tie |= by & (g > .55 * r) & (b > .38 * r) & (light(im) > .42)
+    band = grow(tie, 2) | (g < .28 * r) & (r > .3)
+    was = np.median(im[on & ~band], 0)
+    color = (light(im) / light(was))[..., None] * like * .8 + im * light(like) / light(was) * .2
+    color = np.where(band[..., None], im, color)
+    tie = grow(tie, 2)
+    color[tie] = np.array([.62, .06, .05]) * (light(im)[tie] / .62)[:, None].clip(.5, 1.25)
+    write_pictures(color, np.dstack([np.zeros((size, size)), ~band, np.zeros((size, size))]), on, name, 1024)
+    print("    picture", size)
+    return np.median(color[on & ~band], 0), float(light(color[on & ~band]).mean())
 
 
 def hair_shapes(low, kd, D, shapes, own=None):
@@ -877,6 +1033,7 @@ def make(who):
     only = [int(i) for i in os.environ.get("HAIR", "").split(",") if i]  # to try something out
     mask = find_hair(who, hi, im)
     kept, first = hi.pick(np.nonzero(~mask)[0]), hi.pick(np.nonzero(mask)[0])
+    region = regions(who, hi, im)
     # crumbs that hang in the air
     mids = kept.mid()
     tone = kept.colors(im)
@@ -885,144 +1042,184 @@ def make(who):
     for piece in kept.pieces(np.ones(len(kept.F), bool)):
         if len(piece) < 30 and mids[piece][:, 2].mean() > .7:
             crumbs[piece] = True
+    if who == "Female":
+        P = kept.V[kept.F]
+        out = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+        out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12)
+        d, _ = radii(np.array(CENTER[who]), mids)
+        shade = light(np.median(tone, 1))
+        # shreds of the inner side of locks at her temples
+        x = abs(mids[:, 0])
+        crumbs |= ((out * d).sum(1) < -.15) & (mids[:, 2] > .77) & (mids[:, 2] < .93) & (mids[:, 1] < -.045) & ((x > .012) & (mids[:, 2] > .845) | (x > .046) | (x > .035) & (shade > .3) & (shade < .72))
+        far = np.linalg.norm(mids - np.array(CENTER[who]), axis=1)
+        crumbs |= (x > .0465) & (mids[:, 2] > .775) & (mids[:, 2] < .8135) & (mids[:, 1] < -.06) & (far > .0725)
+        # a straight hairline
+        crumbs |= (d[:, 2] > math.sin(math.radians(44.6))) & (mids[:, 1] < -.05)
     kept = kept.pick(np.nonzero(~crumbs)[0])
+    if who == "Female":
+        m = kept.mid()
+        far = np.linalg.norm(m - np.array(CENTER[who]), axis=1)
+        loose = np.zeros(len(kept.F), bool)
+        for piece in kept.patches(m[:, 2] > .74):
+            if len(piece) < 60 and abs(m[piece][:, 0]).mean() > .038 and .79 < m[piece][:, 2].mean() < .83 and far[piece].mean() > .0725:
+                loose[piece] = True
+        print("  loose", int(loose.sum()))
+        kept = kept.pick(np.nonzero(~loose)[0])
     print("  hair", len(first.F), "head and body", len(kept.F), "crumbs", int(crumbs.sum()))
     way, r, known = skull(who, kept, first)
     scalp = cap(who, way, r, known)
     # Before the ears it is a cheek, not hair.
     m = scalp.mid()
     cheek = (m[:, 1] < (.002 if who == "Male" else -.052)) & (m[:, 2] < (.85 if who == "Male" else .872))
+    if who == "Male":  # behind and under the ears
+        cheek |= (m[:, 1] < .03) & (m[:, 2] < .83)
     plain = np.abs(kept.colors(im) - CLEAN[who]).max((1, 2))
     spot = kept.U[plain.argmin()].mean(0)
+    gaps = []
     if cheek.any():
         add = scalp.pick(np.nonzero(cheek)[0])
-        n = len(kept.V)
-        W, D = np.zeros((len(add.V), 13)), np.zeros((len(kept.D), len(add.V), 3))
-        W[:, HEAD] = 1
+        add.U = np.tile(spot, (len(add.F), 3, 1))
         add.V += radii(np.array(CENTER[who]), add.V)[0] * .0017  # level with the skin around it
-        near = KDTree(n)
-        for i, v in enumerate(kept.V):
-            near.insert(v, i)
-        near.balance()
-        for i, v in enumerate(add.V):
-            D[:, i] = kept.D[:, near.find(v)[1]]
-        kept = Shape(np.concatenate([kept.V, add.V]), np.concatenate([kept.F, add.F + n]), np.concatenate([kept.U, np.tile(spot, (len(add.F), 3, 1))]), np.concatenate([kept.W, W]), np.concatenate([kept.D, D], 1))
+        more = []
+        if who == "Female":  # the forehead goes on under the hair, for the hair with a parting
+            way1, r1, known1 = skull(who, kept, first, False)
+            known1[:8] = False
+            whole = cap(who, way1, r1, known1)
+            way2, _ = radii(np.array(CENTER[who]), whole.mid())
+            bald = (way2[:, 2] > .2) & (way2[:, 2] < math.sin(math.radians(51))) & (abs(np.arctan2(way2[:, 0], -way2[:, 1])) < .95)
+            brow = whole.pick(np.nonzero(bald)[0])
+            brow.V -= radii(np.array(CENTER[who]), brow.V)[0] * .0008
+            brow.U = np.tile(spot, (len(brow.F), 3, 1))
+            gaps = holes(kept)
+            more = gaps + [brow]
+        kept = join(kept, [add, nape(who, kept, im)] + more)
         print("  cheeks closed with", len(add.F), "triangles")
     scalp = fewer(scalp.pick(np.nonzero(~cheek)[0]), 300)
     bare = None
     if who == "Female":  # without fringe the hair itself ends at the forehead
-        bare = cap(who, *skull(who, kept, first, False))
-        bare = fewer(bare.pick(np.nonzero(bare.mid()[:, 1] > -.085)[0]), 300)
+        bare = whole.pick(np.nonzero(~(bald & (way2[:, 2] < math.sin(math.radians(44.6)))))[0])
+        edge, _ = radii(np.array(CENTER[who]), bare.V)
+        bare = fewer(bare, 340, np.where((edge[:, 2] < .78) & (edge[:, 1] < -.2), 1, .3))
     pose, rest, turn = skeleton(who, joints)
     side = kept.mid()
     ear = side[(abs(side[:, 0]) > (.066 if who == "Male" else .062)) & (side[:, 2] > .77) & (side[:, 2] < .87)]
     ear_spot = np.array([abs(ear[:, 0]).mean(), ear[:, 1].mean(), ear[:, 2].mean()])
     print("  ears at", ear_spot.round(3), "scalp", len(scalp.F), "triangles")
 
-    # the body
-    z = kept.V[:, 2]
-    face = (z > .74) & (kept.V[:, 1] < .0)
-    matters = np.where(face, 1, np.where(z > .72, .75, np.where((abs(kept.V[:, 0]) > .32) & (z > .6), .35, .42)))
-    low = fewer(kept, 5600, matters)
+    # the model as it is, and the one without hair
+    def rounder(shape, much):
+        """A face is lit like something rounder than it is, which keeps hard shadows off it."""
+        d, _ = radii(np.array(CENTER[who]) + np.array([0, .01, -.02]), shape.V)
+        soft = (smooth(.74, .765, shape.V[:, 2]) * smooth(.01, -.03, shape.V[:, 1]))[:, None] * much
+        return shape.normals() * (1 - soft) + d * soft
+    center = np.array(CENTER[who])
+    info = {"rest": [p.tolist() for p in rest], "pose": [p.tolist() for p in pose], "turn": [[q.w, q.x, q.y, q.z] for q in turn],
+            "steps": {k: steps(who, k, turn, rest) for k in ("walking", "running")}, "skull": (game(center) * SIZE).tolist()}
+    skin, own, bright = body_picture(who, name, hi, hi.U, im, region, mask, False)
+    count = len(hi.F)
+    hi = join(hi, gaps)
+    mask = np.concatenate([mask, np.zeros(len(hi.F) - count, bool)])
+    hairy = np.zeros(len(hi.V), bool)
+    hairy[first_points(hi, mask)] = True
+    N = hi.normals()
+    hi.N = np.where(hairy[:, None], N, rounder(hi, .5))
+    hi.D = np.concatenate([hi.D, (under_hat(center, hi.V, way, r) * hairy[:, None])[None]])
+    obs = [save(name, hi, shapes + ["Hat"], info | {"skin": [float(c) for c in skin], "color": [float(c) for c in own], "bright": bright})]
+    m = hi.mid()
+    high = .745 if who == "Male" else .775  # all of this is head
+    up = (np.concatenate([region == 1, np.ones(len(hi.F) - count, bool)]) & (m[:, 2] > NECK[who][2] - .035)) | (m[:, 2] > high) | mask
+    own_head = only_head(who, alone(hi, np.nonzero(up)[0]), im)
+    obs.append(save(name + "_body", alone(hi, np.nonzero(~up)[0]), shapes + ["Hat"], {"picture": name}))
+    obs.append(save(name + "_head", own_head, shapes + ["Hat"], {"skin": [float(c) for c in skin], "picture": name}))
+    hands = alone(hi, np.nonzero((abs(m[:, 0]) > CUFF[who]) & (m[:, 2] > .55) & ~mask)[0])
+    obs.append(save(name + "_hands", hands, shapes + ["Hat"], {"picture": name}))
+    hi.D = hi.D[:-1]
+
+    of = kept.U
+    low = Shape(kept.V, kept.F, None, kept.W, kept.D)
     n = low.normals()
     m = low.mid()
     front = (m[:, 2] > .745) & (m[:, 1] < .012) & (n[low.F].mean(1)[:, 1] < -.18) & (abs(m[:, 0]) < .066)
     front = low.settle(front, None, 2)
-    big = low.pieces(front)
+    big = low.patches(front)
     front[:] = False
     for piece in big:
         if len(piece) > 4 and (piece is big[0] or abs(m[piece][:, 0]).mean() < .055 and .78 < m[piece][:, 2].mean() < .88):
             front[piece] = True
-    print("  the face is", len(big[0]), "triangles and", int(front.sum()) - len(big[0]), "of eyes and brows")
-    low.U = unwrap(low, front, 1.9)
-    # From a place on the face to its place in the picture, so that the eyes can blink.
-    spots = low.V[low.F[front]].reshape(-1, 3)
-    known_at = np.stack([spots[:, 0] * SIZE, spots[:, 2] * SIZE, np.ones(len(spots))], 1)
-    places = low.U[front].reshape(-1, 2) * [1, -1] + [0, 1]
-    face_map = np.linalg.lstsq(known_at, places, rcond=None)[0]
-    print("  places on the face are off by", abs(known_at @ face_map - places).max().round(4))
-    transfer(low, kept)
-    # A face is lit like something rounder than it is, which keeps hard shadows off it.
-    d, _ = radii(np.array(CENTER[who]) + np.array([0, .01, -.02]), low.V)
-    soft = (smooth(.74, .765, low.V[:, 2]) * smooth(.01, -.03, low.V[:, 1]))[:, None] * .75
-    low.N = low.N * (1 - soft) + d * soft
-    body_picture(who, low, kept, im)
+    low.N = rounder(low, .5)
+    if who == "Male":  # the temples are patched, and light would show it
+        across = abs(low.V[:, 0])
+        d, _ = radii(center + np.array([0, .01, -.02]), low.V)
+        soft = (smooth(.042, .052, across) * (across < .068) * smooth(.762, .772, low.V[:, 2]) * smooth(.018, .01, low.V[:, 1]))[:, None] * .92
+        low.N = low.N * (1 - soft) + d * soft
+    bald_region = regions(who, kept, im)
+    bald_region[m[:, 2] > high] = 1
+    up = np.nonzero((bald_region == 1) & (m[:, 2] > NECK[who][2] - .035))[0]
+    low = alone(low, up)
+    low.U = unwrap(low, front[up], 1.4, .002)
+    skin, _, _ = body_picture(who, name + "_cut", low, of[up], im, bald_region[up], np.zeros(len(low.F), bool), True, 1024)
     # Ears under long hair lie close to the head.
     tuck = np.zeros_like(low.V)
     e = (abs(low.V[:, 0]) > .05) & (low.V[:, 2] > .765) & (low.V[:, 2] < .88) & (low.V[:, 1] > -.045)
     goal = np.minimum(abs(low.V[:, 0]), .05 + (abs(low.V[:, 0]) - .05) * .3)
     tuck[e, 0] = (goal - abs(low.V[:, 0]))[e] * np.sign(low.V[e, 0])
     low.D = np.concatenate([low.D, tuck[None]])
-    info = {"rest": [p.tolist() for p in rest], "pose": [p.tolist() for p in pose], "turn": [[q.w, q.x, q.y, q.z] for q in turn],
-            "steps": {k: steps(who, k, turn, rest) for k in ("walking", "running")}, "face": face_map.T.tolist(), "skull": (game(np.array(CENTER[who])) * SIZE).tolist()}
-    obs = [save(name, low, shapes + ["Tuck"], info)]
+    painted = pixels(bpy.data.images.load(ART + f"full/{name}_cut.png"))
+    obs.append(save(name + "_cut_head", only_head(who, low, painted), shapes + ["Tuck"], {"skin": [float(c) for c in skin], "picture": name + "_cut"}))
 
     # hair
     kd = KDTree(len(hi.V))
     for i, v in enumerate(hi.V):
         kd.insert(v, i)
     kd.balance()
-    center = np.array(CENTER[who])
-    under = np.median(first.colors(im).reshape(-1, 3), 0) * .8
-    styles = [("01", first, im)] + [(s, None, None) for s in HAIRS[who]]
-    like = None
-    for number, (style, shape, picture) in enumerate(styles, 1):
-        if only and number != 1 and number not in only:
+    like = own
+    for number, style in enumerate(HAIRS[who], 2):
+        if only and number not in only:
             continue
-        if shape is None:
-            shape, picture, ears = other_hair(who, style)
-            shape.V = fit(who, style, shape, ears, first, ear_spot)
-            tie = shape.tie
-            if style in FRINGE:
-                x, y, z = shape.V.T
-                w = smooth(.07, .045, abs(x)) * smooth(-.055, -.075, y) * ((z > .79) & (z < .885))
-                shape.V[:, 2] += (.885 - z) * (1 - FRINGE[style]) * w
-            # The lining of the wig is not needed where it lies on the head.
-            d, l, s = clear_of(center, shape.V, way, r, 0, 0)
-            nn = shape.normals()
-            inward = (nn * d).sum(1) < -.25
-            lining = (inward & (shape.V[:, 2] > .77) & (l < s + .03))[shape.F].all(1)
-            keep = np.nonzero(~lining)[0]
-            shape = shape.pick(keep)
-            tie = tie[keep]
-            d, l, s = clear_of(center, shape.V, way, r, 0, 0)
-            inside = (shape.V[:, 2] > .8) & (l < s + .002)
-            shape.V[inside] = center + d[inside] * (s[inside] + .002)[:, None]
-            print("    lining", int(lining.sum()), "pushed out", int(inside.sum()))
-        else:
-            tie = np.zeros(len(shape.F), bool)
-            if who == "Female":  # a knot in the ribbon that was painted like skin
-                C = np.median(shape.colors(im), 1)
-                tie = (C[:, 1] > .5 * C[:, 0]) & (C[:, 0] > .55) & (shape.mid()[:, 2] > .9) & (shape.mid()[:, 1] > -.03)
-        small = fewer(shape, 2100 if who == "Male" else 2300)
-        unwrap(small, margin=.006)
-        small.U = small.U * .975 + .025
+        shape, picture, ears = other_hair(who, style)
+        shape.V = fit(who, style, shape, ears, first, ear_spot)
+        tie = shape.tie & (shape.mid()[:, 1] > 0)  # in front it is only a shine
+        if style in FRINGE:
+            x, y, z = shape.V.T
+            w = smooth(.07, .045, abs(x)) * smooth(-.055, -.075, y) * ((z > .79) & (z < .885))
+            shape.V[:, 2] += (.885 - z) * (1 - FRINGE[style]) * w
+        # The lining of the wig is not needed where it lies on the head.
+        d, l, s = clear_of(center, shape.V, way, r, 0, 0)
+        nn = shape.normals()
+        inward = (nn * d).sum(1) < -.25
+        lining = (inward & (shape.V[:, 2] > .77) & (l < s + .03))[shape.F].all(1)
+        keep = np.nonzero(~lining)[0]
+        shape = shape.pick(keep)
+        tie = tie[keep]
+        d, l, s = clear_of(center, shape.V, way, r, 0, 0)
+        inside = (shape.V[:, 2] > .8) & (l < s + .002)
+        shape.V[inside] = center + d[inside] * (s[inside] + .002)[:, None]
+        print("    lining", int(lining.sum()), "pushed out", int(inside.sum()))
+        small = shape
+        small.tie = tie
         small.N = small.normals()
-        own, bright = hair_picture(f"{name}_hair_{number}", small, shape, picture, tie, under, like)
-        like = own if like is None else like
+        own, bright = hair_picture(f"{name}_hair_{number}", small, picture, like)
+        C = small.colors(picture)
+        shade = light(np.median(C, 1))
+        under = small.U[np.argmin(abs(shade - np.percentile(shade, 30)) + C.std(1).sum(1) + small.tie)].mean(0)  # the color of the scalp
         # with the scalp
         n1, over = len(small.V), scalp
         if style == "F05_Long_Layers":
             over = bare
-        all_ = Shape(np.concatenate([small.V, over.V]), np.concatenate([small.F, over.F + n1]), np.concatenate([small.U, np.full((len(over.F), 3, 2), .008)]))
+        all_ = Shape(np.concatenate([small.V, over.V]), np.concatenate([small.F, over.F + n1]), np.concatenate([small.U, np.tile(under, (len(over.F), 3, 1))]))
         all_.N = np.concatenate([small.N, over.normals()])
         all_.W = np.zeros((len(all_.V), 13))
         hang = smooth(.745, .62, all_.V[:, 2]) * .8
         all_.W[:, SPINE], all_.W[:, HEAD] = hang, 1 - hang
         all_.D = hair_shapes(all_, kd, hi.D, shapes)
-        # under a hat: nothing further out than the hat is
-        d, l, s = clear_of(center, all_.V, way, r, 0, 0)
-        up = smooth(.832, .862, all_.V[:, 2])
-        most = s + .004
-        flat = np.where(l > most, most - l, 0)[:, None] * d * up[:, None]
-        all_.D = np.concatenate([all_.D, flat[None]])
+        all_.D = np.concatenate([all_.D, under_hat(center, all_.V, way, r)[None]])
         obs.append(save(f"{name}_hair_{number}", all_, shapes + ["Hat"], {"color": [float(c) for c in own], "bright": float(bright)}))
     return obs
 
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 os.makedirs(OUT, exist_ok=True)
-os.makedirs(ART, exist_ok=True)
+os.makedirs(ART + "full", exist_ok=True)
 if __name__ == "__main__":
     for who in sys.argv[1:] or ["Male", "Female"]:
         obs = make(who)

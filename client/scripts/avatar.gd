@@ -45,6 +45,12 @@ var _face: ShaderMaterial
 var _materials: Array[ShaderMaterial] = []  # all that bend the light copies, with the one of the face
 var _look := {}
 var _hero := false  # one of the adventurers of hero.gd
+var whole := false:  # with every detail, for choosing a look. The world has the light ones.
+	set(on):
+		if on != whole:
+			whole = on
+			Hero.want_whole(on)
+var _size := Hero.LIGHT
 var _hips := Vector3.ZERO  # where they are in someone who stands
 var _blink := randf_range(1.0, 4.0)  # seconds until the eyes close
 var _act := ""  # one of ACTS, or empty
@@ -68,6 +74,11 @@ var _crates: Node3D
 var heard := false  # the hoofs of the player's own horse make a sound
 
 signal arrived
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		whole = false
 
 
 func dress(look: Dictionary) -> void:
@@ -108,9 +119,13 @@ func dress(look: Dictionary) -> void:
 			_skin.add_bind(bone, _unbend[bone])
 	_materials.clear()
 	var material := _material(look)
+	_size = Hero.LIGHT
 	if _hero:
-		_face = Hero.body_material(look)
-		_materials.assign([_face, Hero.hair_material(look)])
+		if whole and Hero.whole_ready(look):
+			_size = Hero.WHOLE
+		for part in Hero.parts_of(look):
+			_materials.append(Hero.material(part, look, _size))
+		_face = _materials[0]
 	else:
 		_face = material
 	for part in _parts(look):
@@ -123,7 +138,7 @@ func dress(look: Dictionary) -> void:
 	for part in _parts(look):
 		var model := MeshInstance3D.new()
 		model.set_meta("part", part)
-		model.material_override = material if not _hero or part.begins_with("wear_") else _materials[1 if "_hair_" in part else 0]
+		model.material_override = material if not _hero or part.begins_with("wear_") else _materials[Hero.parts_of(look).find(part)]
 		if part in ["wear_straw", "wear_cap"]:
 			model.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # or the face is always dark
 		_bones.add_child(model)
@@ -143,7 +158,7 @@ func _stand_tall() -> void:
 ## The files this look is made of.
 static func _parts(look: Dictionary) -> PackedStringArray:
 	if Hero.is_one(look):
-		var own := PackedStringArray([look["body"], Hero.hair_of(look)])
+		var own := Hero.parts_of(look)
 		for item: String in [look["hat"], look["extra"]]:
 			if item != "none" and item != "scarf":  # they wear a scarf or a bow already, which gets the color
 				own.append("wear_" + item)
@@ -325,8 +340,13 @@ func _pose_every() -> float:
 ## Takes the light copies of all parts when the camera is far, and the full ones when it is near.
 func _fit_distance() -> void:
 	var camera := get_viewport().get_camera_3d()
-	var far := camera != null and camera.global_position.distance_to(global_position) > CLOSE
-	if far == _far:
+	var far := not whole and camera != null and camera.global_position.distance_to(global_position) > CLOSE
+	if whole and _hero and _size != Hero.WHOLE and Hero.whole_ready(_look):
+		_size = Hero.WHOLE
+		var parts := Hero.parts_of(_look)
+		for i in parts.size():
+			Hero.give_pictures(_materials[i], parts[i], _size)
+	elif far == _far:
 		return
 	_far = far
 	_since_pose = INF
@@ -344,7 +364,7 @@ func _give_shape(model: MeshInstance3D) -> void:
 	elif part.begins_with("wear_"):
 		model.mesh = Hero.worn(part.trim_prefix("wear_"), _look, _far)
 	else:
-		model.mesh = Hero.mesh(part, Hero.shapes_of(_look, "_hair_" in part), _far)
+		model.mesh = Hero.mesh(part, Hero.shapes_of(_look, "_hair_" in part), Hero.FAR if _far else _size)
 	model.skin = null if _far else _skin
 	model.skeleton = NodePath() if _far else NodePath("..")
 	model.extra_cull_margin = 1.0 if _far else 0.0  # the engine does not know how far the arms reach
@@ -609,6 +629,11 @@ func tag(text: String, title := "") -> void:
 func show_tag(on: bool) -> void:
 	if _name_tag:
 		_name_tag.visible = on
+
+
+## How high a bubble with words is.
+func over_head() -> float:
+	return (2.85 if _name_tag == null or not _name_tag.visible else _name_tag.position.y + 0.35) + (0.0 if _name_tag else _raised())
 
 
 ## Shows a line over the head for a few seconds.

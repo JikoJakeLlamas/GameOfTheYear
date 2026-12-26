@@ -16,7 +16,7 @@ function setup() {
   let n = 0;
   const act = (action: string, body: object = {}) => game.act(id, action, { ...body, requestId: `stable-test-${++n}` });
   const horses = () => game.state(id).animals.filter((a) => a.kind === 'horse');
-  game.db.exec('UPDATE players SET coins = 5000');
+  game.db.exec('UPDATE players SET coins = 50000');
   return { clock, game, id, act, horses, state: () => game.state(id) };
 }
 

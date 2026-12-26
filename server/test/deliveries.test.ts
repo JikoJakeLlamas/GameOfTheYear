@@ -14,7 +14,7 @@ function setup() {
   const id = game.authenticate(token);
   let n = 0;
   const act = (action: string, body: object = {}) => game.act(id, action, { ...body, requestId: `deliver-test-${++n}` });
-  game.db.exec('UPDATE players SET coins = 5000');
+  game.db.exec('UPDATE players SET coins = 500000');
   return { clock, game, id, act, state: () => game.state(id) };
 }
 

@@ -12,7 +12,6 @@ var bed_crops: Array = []  # what each bed grows this week
 var total := 0
 var _goals: Array
 var _crops := CropField.new()
-var _soil: MultiMesh
 var _scenery := BarangayScenery.new()
 
 
@@ -32,13 +31,10 @@ func build(catalog: Dictionary) -> void:
 	for crop: String in catalog["crops"]:
 		_goods[crop] = catalog["crops"][crop]["produce"]
 	add_child(_crops)
-	var soil := MultiMeshInstance3D.new()
-	soil.multimesh = MultiMesh.new()
-	soil.multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	soil.multimesh.mesh = CropModels.soil()
-	soil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(soil)
-	_soil = soil.multimesh
+	var tiles: Array[Vector2i] = []
+	for bed in beds:
+		tiles.append_array(Farm.tiles_in(bed))
+	_crops.show_ground(tiles)
 	var captain := Avatar.new()
 	captain.name = "KapAndoy"
 	captain.position = center(CAPTAIN)
@@ -108,16 +104,6 @@ func _set_total(vegetables: int) -> void:
 
 func refresh(now_ms: float) -> void:
 	_crops.show_crops(plots.values(), now_ms)
-	var empty: Array[Vector2i] = []
-	for bed in beds:
-		for i in bed.get_area():
-			var tile := bed.position + Vector2i(i % bed.size.x, i / bed.size.x)
-			if not plots.has(tile):
-				empty.append(tile)
-	if empty.size() != _soil.instance_count or not empty.is_empty():
-		_soil.instance_count = empty.size()
-		for i in empty.size():
-			_soil.set_instance_transform(i, Transform3D(Basis.IDENTITY, center(empty[i])))
 
 
 func is_bed(tile: Vector2i) -> bool:

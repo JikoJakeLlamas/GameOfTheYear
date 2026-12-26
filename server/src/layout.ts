@@ -202,7 +202,7 @@ export class Layout {
       const used = new Set(['decor', 'trees'].flatMap((table) => db.prepare(`SELECT x, y FROM ${table} WHERE player_id = ?`).all(playerId).map((t) => `${t.x} ${t.y}`)));
       const away = (t: Spot) => Math.max(Math.abs(t.x - middle.x), Math.abs(t.y - middle.y));
       const near = field.filter((t) => !used.has(`${t.x} ${t.y}`)).sort((a, b) => away(a) - away(b));
-      soil = [...crops, ...near.slice(0, Math.max(0, most - crops.length))];
+      soil = [...crops, ...near.slice(0, Math.max(0, most / 2 - crops.length))]; // the rest is theirs to plow
     }
     this.plow(playerId, soil);
     db.prepare('UPDATE players SET soil_more = ? WHERE id = ?').run(Math.max(0, field.length - most), playerId);

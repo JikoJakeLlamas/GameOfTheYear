@@ -16,7 +16,7 @@ const batches = [
   { trees: 8807, ranks: 8809, pets: 8811, premium: 8833 },
   { pasture: 8808, house: 8810, forest: 8812 },
   { festival: 8813, helping: 8814, bazaar: 8815 },
-  { photo: 8816, barangay: 8817, horses: 8818 },
+  { photo: 8816, barangay: 8817, horses: 8818, chat: 8834 },
   { deliveries: 8819, homes: 8820, show: 8824 },
   { album: 8821, ranch: 8822, babies: 8823 },
   { greenhouse: 8825, guide: 8827, lessons: 8828 },
@@ -27,13 +27,19 @@ const batches = [
   { camera: 8800, town: 8803 },
 ]
   .map((batch) => Object.fromEntries(Object.entries(batch).filter(([scenario]) => !only || only.includes(scenario))))
-  .filter((batch) => Object.keys(batch).length > 0);
+  .filter((batch) => Object.keys(batch).length > 0)
+  // On a PC with little memory left: E2E_WINDOWS=1 or 2.
+  .flatMap((batch) => {
+    const all = Object.entries(batch);
+    const most = Number(process.env.E2E_WINDOWS ?? 3);
+    return Array.from({ length: Math.ceil(all.length / most) }, (_, i) => Object.fromEntries(all.slice(i * most, i * most + most)));
+  });
 spawnSync(godot, ['--headless', '--path', client, '--import'], { stdio: 'ignore', timeout: 60_000 });
 const play = ([scenario, port]) =>
   new Promise((done) => {
     const args = ['--audio-driver', 'Dummy', '--path', client, 'res://tests/e2e.tscn', '--', `--server=http://127.0.0.1:${port}`, `--session=e2e-${scenario}`, `--scenario=${scenario}`];
     if (shots) args.push(`--shots=${shots}`);
-    const run = spawn(godot, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: 125_000 });
+    const run = spawn(godot, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: 185_000 });
     let output = '';
     run.stdout.on('data', (chunk) => {
       output += chunk;

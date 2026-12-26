@@ -21,6 +21,9 @@ const WEATHER := {
 }
 signal thunder
 
+const RISES := 6.0  # the sun, and at SETS the moon
+const SETS := 18.0
+const INDOORS := Vector2(-55, -35)  # light that reaches every corner of a room
 const DROPS := 420
 const CHANGE_SECONDS := 4.0
 
@@ -29,6 +32,7 @@ static var fixed_hour := -1.0  # tests stop the clock with this
 var follow: Node3D
 var weather := "sunny"
 var hour := 10.0
+var inside := false  # in a house the light stays where it is
 var _sun := DirectionalLight3D.new()
 var _env := Environment.new()
 var _rain := MultiMeshInstance3D.new()
@@ -60,7 +64,6 @@ static func is_night(at: float) -> bool:
 
 
 func _ready() -> void:
-	_sun.rotation_degrees = Vector3(-55, -35, 0)
 	_sun.shadow_enabled = true
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	_sun.directional_shadow_max_distance = 62.0
@@ -146,15 +149,23 @@ func _blow_leaves() -> void:
 	add_child(_leaves)
 
 
+## Where the light comes from: steep and sideways, in degrees. In the morning the sun is low in the east and shadows are long.
+## It is high at noon and low in the west in the evening. The moon takes the same way back, so shadows never jump.
+static func light_from(at: float) -> Vector2:
+	var day := at >= RISES and at < SETS
+	var part := (at - RISES) / (SETS - RISES) if day else fposmod(at - SETS, 24.0) / (24.0 - SETS + RISES)
+	return Vector2(-lerpf(27.0, 60.0 if day else 50.0, sin(PI * part)), lerpf(68.0, -68.0, part if day else 1.0 - part))
+
+
 ## The renderer adds a sun with shadows after it has made the colors ready for the screen, which is brighter.
 ## A sun without shadows gets the light that makes the ground look the same.
 func _match_shadowed_light() -> void:
-	const SLANT := 0.82  # how directly the sun hits the ground
-	var sun := _sun.light_color.srgb_to_linear() * _sun.light_energy * SLANT
+	var slant := sin(-_sun.rotation.x)  # how directly the sun hits the ground
+	var sun := _sun.light_color.srgb_to_linear() * _sun.light_energy * slant
 	var around := _env.ambient_light_color.srgb_to_linear() * _env.ambient_light_energy
 	var wanted := Color.BLACK
 	for i in 3:
-		wanted[i] = (pow(pow(sun[i], 1.0 / 2.2) + pow(around[i], 1.0 / 2.2), 2.2) - around[i]) / SLANT
+		wanted[i] = (pow(pow(sun[i], 1.0 / 2.2) + pow(around[i], 1.0 / 2.2), 2.2) - around[i]) / slant
 	var most := maxf(maxf(wanted.r, wanted.g), maxf(wanted.b, 0.001))
 	_sun.light_energy = most * 0.92  # measured
 	_sun.light_color = Color(wanted.r / most, wanted.g / most, wanted.b / most).linear_to_srgb()
@@ -172,7 +183,10 @@ func _draw_light() -> void:
 	var ambient: Color = from[2].lerp(to[2], part)
 	var sky: Color = from[4].lerp(to[4], part)
 	_sun.light_color = from[0].lerp(to[0], part)
-	_sun.light_energy = lerpf(from[1], to[1], part) * _now[0]
+	var way := INDOORS if inside else light_from(hour)
+	_sun.rotation_degrees = Vector3(way.x, way.y, 0)
+	# Low light only brushes the ground. A little more of it keeps the farm as bright as the hour should be.
+	_sun.light_energy = lerpf(from[1], to[1], part) * _now[0] * clampf(0.82 / sin(deg_to_rad(-way.x)), 0.95, 1.6)
 	_env.ambient_light_color = ambient.lerp(Color("#b9c4d2") * ambient.get_luminance(), gray * 0.5)
 	_env.ambient_light_energy = lerpf(from[3], to[3], part) * _now[1] + _flash * 0.35
 	if not _sun.shadow_enabled:

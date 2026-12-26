@@ -41,6 +41,12 @@ CREATE TABLE IF NOT EXISTS friend_codes (
     return this.pair(a, b)?.status === 'friends';
   }
 
+  /** The friendship of these two, or 0. */
+  between(a: number, b: number) {
+    const row = this.pair(a, b);
+    return row?.status === 'friends' ? Number(row.id) : 0;
+  }
+
   /** This player's friends. `id` is the friendship, `player` must never reach a client. */
   of(playerId: number) {
     return this.game.db

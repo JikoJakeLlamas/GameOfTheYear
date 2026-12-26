@@ -89,6 +89,9 @@ func _in_panel(step: String) -> void:
 		wanted = ["buy_5_tomato_seed", "buy_1_tomato_seed"]
 	if step == "feed" and game.hud.owned("feed") == 0:
 		wanted = ["buy_1_feed", "Tab_animals"]
+	var price: int = {"chicken": int(game.catalog["animals"]["chicken"]["buyPrice"]), "tree": int(game.catalog["items"]["calamansi_sapling"]["buyPrice"])}.get(step, 0)
+	if price > int(game.state["coins"]):  # sell first, and when nothing is left go and grow more
+		wanted = ["sell_all_", "Tab_crops"] if _has_goods() else ["buy_5_tomato_seed", "buy_1_tomato_seed", "Tab_crops"] if _seeds().is_empty() and game.farm.plantings.is_empty() else []
 	if step == "fish" and game.hud.owned("bait") == 0:
 		wanted = ["buy_5_bait", "buy_1_bait"]
 	if step == "name":
@@ -240,6 +243,7 @@ func _plant() -> void:
 		_on("Shop")
 	elif not game.hud.seed_crop in seeds:
 		_on("Seed_" + seeds[0])
+		_on("SeedsOpen")  # when they are folded away
 	else:
 		_on_tile(_free_tile())
 
@@ -258,10 +262,16 @@ func _harvest(more: int) -> void:
 		_wait("The first crops are ready in %s", next)
 
 
+func _has_goods() -> bool:
+	return game.catalog["crops"].values().any(func(crop: Dictionary) -> bool: return game.hud.owned(crop["produce"]) > 0)
+
+
 ## To the market when there is enough money or something to sell.
 func _earn(price: int) -> void:
-	var goods: bool = game.catalog["crops"].values().any(func(crop: Dictionary) -> bool: return game.hud.owned(crop["produce"]) > 0)
-	if goods or (price > 0 and int(game.state["coins"]) >= price):
+	var enough := price > 0 and int(game.state["coins"]) >= price
+	if not enough and game.farm.nearest_ripe(game.avatar.position, game.now_ms()) != Place.NONE:
+		_on("Harvest")  # all of it first, so that one way to the market is enough
+	elif enough or _has_goods():
 		_on("Shop")
 	else:
 		_harvest(10)

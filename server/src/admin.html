@@ -111,7 +111,7 @@ function showPlayer(p) {
     catch { problem.textContent = 'That did not work. Try again.'; change.disabled = false; }
   };
   const act = (label, action) => { const b = make('button', label); b.onclick = async () => { b.disabled = true; try { showPlayer(await api(`players/${p.id}/${action}`, {})); refresh(); } catch { problem.textContent = 'That did not work. Try again.'; b.disabled = false; } }; return b; };
-  const reports = make('div', undefined, 'bar'); reports.append(act('Replace this name', 'rename'), act('Name is fine', 'dismiss'));
+  const reports = make('div', undefined, 'bar'); reports.append(act('Replace this name', 'rename'), act('Nothing wrong', 'dismiss'));
   const pass = make('form', undefined, 'bar'), give = make('button', 'Do it'), paid = make('input'), what = make('select');
   for (const [id, label] of [['license', 'Pet travel license'], ['dog', 'Puppy'], ['cat', 'Kitten']]) {
     if (id !== 'license' || !p.paid.license) { const o = make('option', 'Give: ' + label); o.value = id + ' on'; what.append(o); }
@@ -140,7 +140,7 @@ function showPlayer(p) {
     ...list('Animals', p.animals.map((a) => `${a.name} (${a.kind}, ${a.grown ? 'adult' : 'growing'}), ${Math.floor((Date.now() - a.bornAt) / 86400000)} days old`)),
     ...list('Inventory', p.items.map((i) => `${i.name}: ${i.qty}`)),
     ...list('Signed-in devices', p.devices.map((s) => `Since ${date(s.since)}, last seen ${ago(s.seenAt)}`)),
-    ...(p.reports.length ? [...list('Reported by other players', p.reports.map((r) => `${date(r.at)}: name “${r.name}”`)), reports] : []),
+    ...(p.reports.length ? [...list('Reported by other players', p.reports.map((r) => `${date(r.at)}: name “${r.name}”${r.said ? `, wrote “${r.said.split('\n').join('” “')}”` : ''}`)), reports] : []),
     ...list('Top-ups', p.topups.map((t) => `${date(t.openedAt)}: PHP ${t.pesos}, ${t.paidAt ? `paid, ${t.payment}` : 'not paid'}, reference ${t.reference}`)),
     make('h3', 'Add or take LlamaCash'), money,
     make('h3', 'Give a pet or the license'), pass,

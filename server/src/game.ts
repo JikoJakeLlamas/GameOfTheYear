@@ -241,6 +241,11 @@ CREATE TABLE IF NOT EXISTS identities (
   PRIMARY KEY (provider, subject),
   UNIQUE (player_id, provider)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS faces ( -- profile pictures from Facebook, shown only to the player themself
+  subject TEXT PRIMARY KEY, -- the Facebook user id
+  picture BLOB NOT NULL,
+  taken_at INTEGER NOT NULL
+) STRICT;
 CREATE TABLE IF NOT EXISTS pending_identities (
   token_hash TEXT PRIMARY KEY,
   provider TEXT NOT NULL,
@@ -305,6 +310,13 @@ CREATE TABLE IF NOT EXISTS reports (
   PRIMARY KEY (reporter_id, player_id)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS reports_by_player ON reports (player_id);
+CREATE TABLE IF NOT EXISTS reported_words (
+  reporter_id INTEGER NOT NULL,
+  player_id INTEGER NOT NULL,
+  said TEXT NOT NULL, -- the last things the reporter read from them, one on each line. No other chat is ever kept.
+  PRIMARY KEY (reporter_id, player_id),
+  FOREIGN KEY (reporter_id, player_id) REFERENCES reports (reporter_id, player_id) ON DELETE CASCADE
+) STRICT;
 CREATE TABLE IF NOT EXISTS friends (
   id INTEGER PRIMARY KEY,
   asker INTEGER NOT NULL REFERENCES players(id),
@@ -584,11 +596,13 @@ export class Game {
     const account: Record<string, string> = {};
     for (const r of this.db.prepare('SELECT provider, label FROM identities WHERE player_id = ?').all(playerId))
       account[String(r.provider)] = String(r.label);
+    const face = this.db.prepare("SELECT taken_at FROM faces JOIN identities ON provider = 'facebook' AND identities.subject = faces.subject WHERE player_id = ?").get(playerId);
     return {
       serverTime: this.now(),
       weather: this.weather.forecast(),
       rev: Number(p.rev),
       name: String(p.name),
+      face: face ? Number(face.taken_at) : null, // when their Facebook picture was taken over
       avatar: { ...plainAvatar, ...(JSON.parse(String(p.avatar)) as Record<string, string>) },
       wardrobe: JSON.parse(String(p.wardrobe)) as string[],
       coins: Number(p.coins),

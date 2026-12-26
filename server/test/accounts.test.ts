@@ -108,16 +108,19 @@ test('codes: right device only, five tries, ten minutes, resend limits', async (
 
 test('facebook: full login through a fake Facebook, retrieval, and forged returns', async () => {
   const asked: string[] = [];
+  const FACE = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
+  let shown: object = {};
   const fake = await listen(
     createServer((req, res) => {
       const url = new URL(req.url!, 'http://x');
+      if (url.pathname === '/face.jpg') return void res.writeHead(200).end(FACE);
       asked.push(url.pathname);
       if (url.pathname.endsWith('/access_token')) {
         const ok = url.searchParams.get('client_secret') === 'secret' && url.searchParams.get('code') === 'fb-code';
         return void res.writeHead(ok ? 200 : 400).end(JSON.stringify({ access_token: 'T' }));
       }
       const ok = req.headers.authorization === 'Bearer T';
-      res.writeHead(ok ? 200 : 401).end(JSON.stringify({ id: '12345', name: 'Tala <b>Reyes</b>' }));
+      res.writeHead(ok ? 200 : 401).end(JSON.stringify({ id: '12345', name: 'Tala <b>Reyes</b>', picture: { data: shown } }));
     }),
   );
   const facebook = createFacebook({ appId: 'app', appSecret: 'secret', publicUrl: 'https://game.example', dialogBase: fake, graphBase: fake });
@@ -134,10 +137,19 @@ test('facebook: full login through a fake Facebook, retrieval, and forged return
     assert.equal((await fetch(back)).status, 400, 'a return address works once');
     return post(token, '/v1/auth/verify', { code: /<b>(\d{6})<\/b>/.exec(page)![1] });
   };
+  const picture = async (token: string) => (await (await fetch(base + '/v1/picture', { headers: { authorization: `Bearer ${token}` } })).json()) as any;
   await post(PHONE, '/v1/register', PROFILE);
-  assert.equal((await login(PHONE)).status, 'linked');
+  shown = { url: 'https://evil.example/face.jpg' };
+  const linked = await login(PHONE);
+  assert.equal(linked.status, 'linked');
+  assert.equal(linked.state.face, null, 'a picture from anywhere else is not fetched');
+  assert.equal((await picture(PHONE)).picture, null);
+  shown = { url: `${fake}/face.jpg` };
   const again = await login(NEW_PHONE);
   assert.equal(again.status, 'signed_in');
+  assert.ok(again.state.face > 0);
+  assert.equal((await picture(PHONE)).picture, FACE.toString('base64'), 'the player sees their Facebook picture');
+  assert.equal((await picture('f'.repeat(64))).error, 'unauthorized', 'and nobody else');
   assert.equal(again.state.account.facebook, 'Tala <b>Reyes</b>');
   assert.equal((await fetch(`${base}/auth/facebook/callback?code=fb-code&state=forged`)).status, 400);
   assert.ok(asked.every((p) => p.startsWith('/v27.0/')));

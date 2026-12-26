@@ -156,7 +156,7 @@ test('farms from before keep everything where it was, and their llama', () => {
   for (const kind of ['cow', 'greenhouse', 'field']) assert.ok(!(kind in places), kind);
   assert.deepEqual([game.state(id).ranch, game.state(id).level.level], [{ barn: 1, fence: 1 }, 5]);
   assert.equal(game.db.prepare("SELECT done FROM quest_progress WHERE quest = 'coop'").get()!.done, 1);
-  assert.equal(game.state(id).ground.kinds.soil!.length, 2 * catalog.land[0]!.soil, 'the usual field, plowed for them');
+  assert.equal(game.state(id).ground.kinds.soil!.length, 2 * (catalog.land[0]!.soil / 2), 'the usual field, plowed for them');
   assert.ok(game.state(id).ground.most.soil > 300, 'and they may plow as much as they had');
   act('lay_ground', { kind: 'soil', tiles: [[19, 0]] });
   act('plant', { x: 19, y: 0, crop: 'tomato' });
@@ -170,7 +170,7 @@ test('the player plows and paves tile by tile, up to what the land allows', () =
   const count = (kind: string) => (game.state(id).ground.kinds[kind]?.length ?? 0) / 2;
   const { soil, paths } = catalog.land[0]!;
   assert.deepEqual(game.state(id).ground.most, { soil, paths });
-  assert.deepEqual([lay('soil', row(12, -6)).laid, count('soil')], [soil - 96, soil], 'only what is allowed');
+  assert.deepEqual([lay('soil', [-6, -5, -4, -3].flatMap((y) => row(30, y))).laid, count('soil')], [soil - 96, soil], 'only what is allowed');
   assert.throws(() => lay('soil', [[20, 0]]), code('soil_full'));
   // Give some back, and it can be plowed elsewhere.
   assert.equal(lay('grass', row(2, -6)).laid, 2);

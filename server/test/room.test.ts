@@ -91,7 +91,7 @@ test('a cottage has an upper floor with stairs that can be moved and changed', (
   assert.throws(() => act('set_stairs', { x: 0, y: 4, turn: 0, design: 'wood' }), code('no_upstairs'));
   act('buy', { item: 'house_plant', qty: 1 });
   assert.throws(() => act('place_furniture', { kind: 'house_plant', x: 5, y: 5, turn: 0, storey: 2 }), code('no_upstairs'));
-  coins(5000);
+  coins(50000);
   game.addItem(id, 'wood', 100);
   act('grow_house', { tier: 2 });
   assert.equal(now().stairs, null);

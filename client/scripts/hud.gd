@@ -25,6 +25,7 @@ signal hide_chosen(id: int, report: bool)
 signal unhide_chosen
 signal visit_chosen(id: int)
 signal friend_chosen(id: int)
+signal chat_written(text: String, to: Dictionary)
 signal social_pressed
 signal outside_pressed
 signal gather_pressed
@@ -57,17 +58,17 @@ signal seed_changed
 signal deliver_pressed(order: Dictionary)
 signal carry_on_pressed  # to where the delivery goes
 
-const GOLD := Color("#d9b36c")
-const DARK := Color(0.12, 0.095, 0.07, 0.86)
-const PANEL := Color(0.15, 0.115, 0.08, 0.97)
-const TEXT := Color("#fff4dc")
-const GREEN := Color("#4f9a3c")
-const BLUE := Color("#3778b5")
-const BROWN := Color("#7a5a3c")
-const RED := Color("#a03a2e")
+const GREEN := Ui.GREEN
+const BLUE := Ui.BLUE
+const BROWN := Ui.PLAIN
+const RED := Ui.RED
 const ALBUM_ICONS := {"crops": "tomato", "wild": "mango", "animals": "egg", "fish": "tilapia", "kitchen": "paella", "handmade": "wooden_llama", "greenhouse": "rose", "goals": "quests", "titles": "star"}
-const MARKET_ROOM := 376.0  # how tall a list in the market can be
-const HOTBAR_ROOM := 830.0  # clear of the round buttons
+const MARKET_ROOM := 440.0  # how tall a list in the market can be
+static var shelf_file := "user://shelf.cfg"  # tests replace it
+const HOTBAR_ROOM := 826.0  # clear of the round buttons. The seeds and the chat share it
+const CHAT_BESIDE := 312.0  # how wide the chat is beside the seeds
+const FOLDED := 76.0  # a folded one is only a button
+const PORTRAIT := 138.0  # how wide the picture of the farmer is, with its frame
 
 var clock := Callable()  # returns server time in ms
 var build_tool := ""  # what a tap builds, "remove", or empty when not building
@@ -85,6 +86,8 @@ var bugs := 0:  # on the own field right now
 var fertilizing := false  # the fertilizer is selected in the hotbar
 var sapling := ""  # the kind of tree selected in the hotbar, or empty
 var _scrolled_to := {}  # panel title -> how far down it is
+var chat := ChatBox.new()
+var bubbles := ChatBubbles.new()
 var planning := false  # the player looks for a place for the house and the field
 var _plan_layer: Control
 var coach := Coach.new()
@@ -96,6 +99,7 @@ var guide_note := "":  # how long the next step still takes, instead of its tip
 var minimap := Minimap.new()
 var _root: Control
 var _play: Control
+var _backdrop: TextureRect  # a farm, until there is a world
 var _name: Label
 var _coins: Label
 var _cash: Button
@@ -103,23 +107,30 @@ var _pet_page := "llama"  # of the pets to adopt
 var paying := false  # the panel about a payment is open
 var _level: Label
 var _level_ring: Control
-var _clock: Label
 var hints := TouchHints.new()  # around the finger
 var _festival: Button  # only there while one is held
 var _place: Label
 var _weather: Button
+var _plow_button: Button
 var _fish_label: Label
 var _badges := {}  # sidebar button -> number on its corner
 var _tracker: Button
 var _build_bar: HBoxContainer
 var _tracker_text: Label
 var _tracker_tip: Label
+var _tracker_bar: ProgressBar
 var _where := "farm"  # farm, town or visit
 var _shown_in := {}  # button -> the places where it is useful
 var _cover: ColorRect
 var _cover_text: Label
 var _portrait: SubViewport
+var _face: TextureRect  # the farmer, or their picture from Facebook
 var _hotbar: HBoxContainer
+var _bottom := HBoxContainer.new()  # the seeds and the chat, side by side
+var _seeds_wide := HOTBAR_ROOM
+var _folded := {"seeds": false, "chat": false}
+var _seeds_button: Button  # what is left of them when folded
+var _chat_button: Button
 var _modal: Control
 var auth_config := {"email": "test", "facebook": false}
 var _guest_note: Label
@@ -133,7 +144,7 @@ var _pair: Array[int] = []  # the animals picked to have a baby
 var _found: PanelContainer  # says what is new in the album
 var _update_modal := Callable()  # runs every second while a panel shows a countdown
 var _state: Dictionary
-var _waiting := {"requests": 0, "gifts": 0}  # what the Social button counts
+var _waiting := {"requests": 0, "gifts": 0}  # what the Friends button counts
 var _bazaar_page := ""  # of the Players' Market, or empty while it is closed
 var _bazaar_item := ""  # the kind of goods shown there, or empty for everything
 var photographing := false  # the buttons make way for the picture
@@ -158,17 +169,25 @@ var _catalog: Dictionary
 
 func _ready() -> void:
 	_root = _layer()
-	_root.theme = _make_theme()
+	_root.theme = Ui.theme()
+	_root.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # the pictures are bigger than they are shown
 	add_child(_root)
+	_backdrop = _farm_picture()
+	_root.add_child(_backdrop)
 	_play = _layer()
 	_play.visible = false
 	_root.add_child(_play)
+	_play.add_child(bubbles)
 	_root.add_child(hints)
 	_build_profile()
 	_build_top_right()
 	_build_sidebar()
 	_build_controls()
 	_build_tracker()
+	chat.keyboard = _keyboard_part if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else Callable()
+	chat.written.connect(chat_written.emit)
+	chat.friends_wanted.connect(func() -> void: social_pressed.emit())
+	_play.add_child(chat)
 
 	if OS.is_debug_build() and OS.has_feature("mobile"):
 		_fps = _label("", 15)
@@ -181,11 +200,21 @@ func _ready() -> void:
 	_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_toast.offset_top = 96
 	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_toast.add_theme_stylebox_override("normal", _box(PANEL, 16, 12, GOLD, 2))
+	_toast.add_theme_stylebox_override("normal", Ui.plate(26.0, 11.0))
 	_toast.visible = false
 	_toast.z_index = 10
 	_root.add_child(_toast)
 	_root.add_child(coach)
+
+
+func _farm_picture() -> TextureRect:
+	var farm := TextureRect.new()
+	farm.texture = load("res://art/ui/farm.jpg")
+	farm.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	farm.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	farm.set_anchors_preset(Control.PRESET_FULL_RECT)
+	farm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return farm
 
 
 ## Hides the world while the player changes places. Finished when nothing shows through.
@@ -193,14 +222,24 @@ func cover(text: String) -> void:
 	_toast.hide()
 	if _cover == null:
 		_cover = ColorRect.new()
-		_cover.color = Color("#2a2018")
+		_cover.color = Color("#7a4a22")
 		_cover.set_anchors_preset(Control.PRESET_FULL_RECT)
 		_cover.z_index = 20
+		var farm := _farm_picture()
+		farm.modulate = Color(0.62, 0.55, 0.48)
+		_cover.add_child(farm)
 		_cover_text = _label("", 30)
 		_cover_text.set_anchors_preset(Control.PRESET_FULL_RECT)
 		_cover_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_cover_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_cover_text.offset_top = 260
 		_cover.add_child(_cover_text)
+		var emblem := _picture("app_icon", 210)
+		emblem.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
+		emblem.offset_top -= 40
+		emblem.offset_bottom -= 40
+		Ui.round_picture(emblem, Vector2(210, 210), 44.0)
+		_cover.add_child(emblem)
 		_root.add_child(_cover)
 	_cover_text.text = text
 	_cover.modulate.a = 0.0
@@ -230,6 +269,11 @@ func show_place(title: String, where: String) -> void:
 func _show_buttons() -> void:
 	for control: Control in _shown_in:
 		control.visible = _where in _shown_in[control] and not is_building() and not arranging
+	_arrange_shelf()
+	chat.settle(_where in ["town", "barangay"])
+	if _plow_button:
+		_plow_button.visible = _where == "farm" and not arranging
+		Ui.disc(_plow_button, "green" if is_laying() else "")
 	if _help_button and not _may_help:
 		_help_button.visible = false
 	if _ride_button and (_state.is_empty() or _rides().is_empty()):
@@ -277,12 +321,13 @@ func show_state(state: Dictionary, catalog: Dictionary) -> void:
 	_state = state
 	_catalog = catalog
 	_play.visible = not photographing
+	_backdrop.hide()
 	_name.text = state["name"]
-	_level.text = "Lv %d" % int(state["level"]["level"])
+	_level.text = "%d" % int(state["level"]["level"])
 	_level_ring.queue_redraw()
 	_guest_note.visible = state["account"].is_empty()
 	_coins.text = _number(int(state["coins"]))
-	_cash.text = "%s  +" % _number(int(state["cash"]))
+	_cash.text = _number(int(state["cash"]))
 	if new_look:
 		_draw_portrait(state["avatar"])
 	_draw_hotbar()
@@ -304,8 +349,10 @@ func owned(item: String) -> int:
 
 func toast(text: String, seconds := 2.2) -> void:
 	_toast.text = text
-	_toast.offset_top = 14 if is_modal_open() else 180 if _tracker.visible else 96
 	_toast.reset_size()
+	# Over the lower edge of a panel, or under the reminder.
+	_toast.offset_top = get_viewport().get_visible_rect().size.y - _toast.get_minimum_size().y - 6.0 if is_modal_open() else 200.0 if _tracker.visible else 128.0
+	_toast.offset_bottom = _toast.offset_top
 	_toast.visible = true
 	_toast.modulate.a = 1.0
 	if _toast_tween:
@@ -354,6 +401,7 @@ func show_offline(server_url: String) -> void:
 
 
 func show_title() -> void:
+	_backdrop.show()
 	var box := _logo_row(_open_panel(""))
 	box.add_theme_constant_override("separation", 14)
 	box.add_child(_label("Welcome!", 32))
@@ -370,7 +418,7 @@ func _sign_in_buttons(box: VBoxContainer, account: Dictionary, back: Callable) -
 		box.add_child(email)
 	if not account.has("facebook"):
 		var on: bool = auth_config["facebook"]
-		var facebook := _button("Facebook", "Continue with Facebook" if on else "Facebook (not ready yet)", func() -> void: facebook_chosen.emit(), Color("#1866d6"))
+		var facebook := _button("Facebook", "Continue with Facebook" if on else "Facebook (not ready yet)", func() -> void: facebook_chosen.emit(), BLUE)
 		facebook.disabled = not on
 		box.add_child(facebook)
 	if account.size() < 2:
@@ -389,7 +437,7 @@ func show_email(back: Callable) -> void:
 	edit.custom_minimum_size = Vector2(480, 58)
 	box.add_child(edit)
 	box.add_child(_button("SendCode", "Send code", func() -> void: email_entered.emit(edit.text.strip_edges()), GREEN))
-	box.add_child(_button("Back", "Back", func() -> void: back.call_deferred(), BROWN))
+	_go_back(box, func() -> void: back.call_deferred())
 
 
 func show_code(hint: String, back: Callable) -> void:
@@ -406,7 +454,7 @@ func show_code(hint: String, back: Callable) -> void:
 	edit.custom_minimum_size = Vector2(480, 58)
 	box.add_child(edit)
 	box.add_child(_button("Confirm", "Confirm", func() -> void: code_entered.emit(edit.text, false), GREEN))
-	box.add_child(_button("Back", "Back", func() -> void: back.call_deferred(), BROWN))
+	_go_back(box, func() -> void: back.call_deferred())
 
 
 ## The account already has a farm, and this device has a different one open.
@@ -441,10 +489,10 @@ func open_account() -> void:
 		box.add_child(_button("SignOut", "Sign out", func() -> void: sign_out_pressed.emit(), BLUE))
 	var last := HBoxContainer.new()
 	last.add_theme_constant_override("separation", 12)
-	for button: Button in [_button("DeleteAccount", "Delete account", func() -> void: ask_delete(open_account), RED), _button("Close", "Close", close_modal, BROWN)]:
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		last.add_child(button)
+	last.alignment = BoxContainer.ALIGNMENT_CENTER
+	last.add_child(_button("DeleteAccount", "Delete account", func() -> void: ask_delete(open_account), RED))
 	box.add_child(last)
+	_closable(box)
 
 
 ## For this phone, so it is not kept with the account.
@@ -485,7 +533,7 @@ func open_settings() -> void:
 		box.add_child(_button("Install", "Install the game on this device", func() -> void:
 			JavaScriptBridge.get_interface("window").installGame()
 			open_account.call_deferred(), BLUE))
-	box.add_child(_button("Back", "Back", func() -> void: open_account.call_deferred(), BROWN))
+	_go_back(box, func() -> void: open_account.call_deferred())
 
 
 ## The first thing a new farmer sees.
@@ -548,9 +596,11 @@ func show_creator(catalog: Dictionary) -> void:
 		var prices: Dictionary = catalog["wardrobePrices"].get(part, {})
 		free[part] = catalog["avatar"][part].filter(func(choice: String) -> bool: return not prices.has(choice))
 		look[part] = free[part][0]
+	free["outfit"] = [look["outfit"]]  # everyone begins in the same clothes, and others are sold in the game
 	var start := _button("Start", "Start farming", func() -> void:
 		create_requested.emit({"name": name_edit.text.strip_edges(), "avatar": look}), GREEN)
-	_look_editor(box, look, free, [_button("Back", "Back", func() -> void: back_to_start.emit(), BROWN), start], Callable(), name_edit)
+	_go_back(box, func() -> void: back_to_start.emit())
+	_look_editor(box, look, free, [start], Callable(), name_edit)
 
 
 ## Coins still to pay for one choice of a look. In the Clothing Shop some cost less today.
@@ -581,13 +631,25 @@ func open_look(shop := false) -> void:
 		save.disabled = look == _state["avatar"] or price > int(_state["coins"])
 		save.text = "Save" if price == 0 else "Buy for %d coins" % price
 	refresh.call()
-	_look_editor(box, look, _catalog["avatar"], [_button("Close", "Close", close_modal, BROWN), save], refresh)
+	_closable(box)
+	_look_editor(box, look, _wearable(look), [save], refresh)
+
+
+## All choices, but for an adventurer only clothes made for them. Those of before belong to other people: wearing them would change who the farmer is.
+func _wearable(look: Dictionary) -> Dictionary:
+	var options: Dictionary = _catalog["avatar"].duplicate()
+	if Hero.is_one(look):
+		options["outfit"] = options["outfit"].filter(func(outfit: String) -> bool: return outfit == look["outfit"] or "outfit:" + outfit in _state["wardrobe"])
+	return options
 
 
 ## What the shop sells cheaper today. A tap tries it on.
 func _deal_rows(page: VBoxContainer, look: Dictionary, on_change: Callable) -> void:
-	page.add_child(_label("Today's deals. Tap to try them on.", 19))
-	for deal: String in _state["deals"]:
+	var deals: Array = _state["deals"].keys()
+	if Hero.is_one(look):
+		deals = deals.filter(func(deal: String) -> bool: return deal.get_slice(":", 0) in HERO_TABS["Extras"])
+	page.add_child(_label("Today's deals. Tap to try them on." if deals else "No deals for you today. Look at the other pages,\nor come back tomorrow!", 19))
+	for deal: String in deals:
 		var part := deal.get_slice(":", 0)
 		var choice := deal.get_slice(":", 1)
 		var row := HBoxContainer.new()
@@ -596,8 +658,6 @@ func _deal_rows(page: VBoxContainer, look: Dictionary, on_change: Callable) -> v
 			if part == "style" and not choice in _catalog["hairstyles"][look["body"]]:
 				look["body"] = _state["avatar"]["body"]
 			look[part] = choice if look[part] != choice else (_state["avatar"][part] if _state["avatar"][part] != choice else _catalog["avatar"][part][0])
-			if Hero.is_one(look) and part in ["style", "print", "shoes"]:
-				look["outfit"] = "overalls"  # an adventurer has clothes and hair of their own
 			on_change.call())
 		button.custom_minimum_size = Vector2(190, 56)
 		button.set_pressed_no_signal(look[part] == choice)
@@ -635,7 +695,7 @@ func _hair_choices(page: VBoxContainer, look: Dictionary, options: Array, on_cha
 		var worn: String = look["style"]
 		title.text = ("Premium" if premium else "Free") + (": " + HAIR_NAMES.get(worn, worn.capitalize()) if worn in list else "")
 		if premium:
-			title.add_theme_color_override("font_color", Color("#ffd873"))
+			title.add_theme_color_override("font_color", Ui.ACCENT)
 		page.add_child(title)
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 5)
@@ -681,7 +741,10 @@ func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, but
 	scene.size = Vector2i(300, 480)
 	scene.own_world_3d = true
 	scene.msaa_3d = Viewport.MSAA_4X
-	_light_up(scene, Color("#8fc4dd"))
+	if Hero.is_one(look):
+		Hero.light_up(scene)
+	else:
+		_light_up(scene)
 	var lens := Camera3D.new()
 	lens.fov = 28.0
 	scene.add_child(lens)
@@ -689,12 +752,14 @@ func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, but
 	var farmer := Avatar.new()
 	farmer.name = "Farmer"
 	farmer.chin_up = 0.0
+	farmer.whole = true  # with every detail
 	farmer.dress(look)
 	farmer.rotation.y = 0.3
 	scene.add_child(farmer)
 	var picture := TextureRect.new()
 	picture.name = "Preview"
 	picture.texture = scene.get_texture()
+	Ui.round_picture(picture, scene.size, 26.0, Color("#6cc7f5"), Color("#d8f3ff"))
 	picture.mouse_filter = Control.MOUSE_FILTER_STOP
 	picture.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	picture.gui_input.connect(func(event: InputEvent) -> void:
@@ -826,7 +891,7 @@ func _look_editor(box: VBoxContainer, look: Dictionary, options: Dictionary, but
 	var last := HBoxContainer.new()
 	last.add_theme_constant_override("separation", 12)
 	column.add_child(last)
-	buttons.insert(1, _button("Surprise", "Surprise me", func() -> void:
+	buttons.push_front(_button("Surprise", "Surprise me", func() -> void:
 		for part: String in options:
 			look[part] = options[part].filter(func(choice: String) -> bool: return _look_price(part, choice) == 0).pick_random()
 		look["style"] = _catalog["hairstyles"][look["body"]].filter(func(style: String) -> bool: return style in options["style"] and style != "none" and _look_price("style", style) == 0).pick_random()
@@ -849,7 +914,7 @@ func open_market(tab := "crops") -> void:
 	tabs.add_theme_constant_override("separation", 12)
 	for id: String in ["crops", "animals", "trees", "crafts"]:
 		var button := _button("Tab_" + id, id.capitalize(), func() -> void: open_market.call_deferred(id), GREEN if id == tab else BROWN)
-		button.custom_minimum_size = Vector2(170, 46)
+		button.custom_minimum_size = Vector2(196, 56)
 		tabs.add_child(button)
 	box.add_child(tabs)
 	if tab == "crops":
@@ -859,30 +924,28 @@ func open_market(tab := "crops") -> void:
 	elif tab == "trees":
 		_tree_rows(box)
 	else:
-		var grid := GridContainer.new()
-		grid.columns = 2
-		grid.add_theme_constant_override("h_separation", 24)
-		grid.add_theme_constant_override("v_separation", 10)
+		var grid := _shop_grid()
 		if int(_state["greenhouse"]["step"]) > 0:
 			for plant: Dictionary in _catalog["greenhouse"]["plants"].values():
-				_sell_row(grid, plant["produce"], _catalog["items"][plant["produce"]]["name"])
+				_sell_part(_shop_card(grid, plant["produce"], _catalog["items"][plant["produce"]]["name"]), plant["produce"])
 		for kind: String in _catalog["forest"]["kinds"]:
 			var found: String = _catalog["forest"]["kinds"][kind]["item"]
-			_sell_row(grid, found, _catalog["items"][found]["name"])
+			_sell_part(_shop_card(grid, found, _catalog["items"][found]["name"]), found)
 		for item: String in _catalog["craft"]["recipes"]:
-			_sell_row(grid, item, _catalog["items"][item]["name"])
+			_sell_part(_shop_card(grid, item, _catalog["items"][item]["name"]), item)
 		_scrolled(box, grid, "Market_crafts", MARKET_ROOM)
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 func _tree_rows(box: VBoxContainer) -> void:
+	var grid := _shop_grid()
 	for kind: String in _catalog["trees"]:
 		var tree: Dictionary = _catalog["trees"][kind]
-		var price := int(_catalog["items"][tree["sapling"]]["buyPrice"])
-		var row := _row(box, kind + "_tree", "%s\nGrows in %d hours" % [tree["name"], int(tree["growSeconds"]) / 3600], 170)
-		_trade_buttons(row, "Sapling: %d coins\nYou have %d" % [price, owned(tree["sapling"])], "buy", tree["sapling"], [["1", 1]], int(_state["coins"]) / price)
-		_sell_buttons(row, tree["produce"])
-	box.add_child(_label("Trees stay and give fruit again every few hours. You have %d of %d trees." % [_state["trees"].size(), int(_catalog["land"][int(_state["land"]) - 1]["trees"])], 18))
+		var card := _shop_card(grid, kind + "_tree", tree["name"], "%d hours • You have %d" % [int(tree["growSeconds"]) / 3600, owned(tree["sapling"])])
+		_buy_part(card, tree["sapling"], [1])
+		_sell_part(card, tree["produce"])
+	_scrolled(box, grid, "Market_trees", MARKET_ROOM)
+	box.add_child(_centered_line("Trees stay and give fruit again every few hours. You have %d of %d trees." % [_state["trees"].size(), int(_catalog["land"][int(_state["land"]) - 1]["trees"])]))
 
 
 func ask_dig_up(tile: Vector2i, kind: String) -> void:
@@ -894,40 +957,111 @@ func ask_dig_up(tile: Vector2i, kind: String) -> void:
 	box.add_child(_button("Back", "Leave it", close_modal, GREEN))
 
 
-func _animal_rows(panel: VBoxContainer) -> void:
-	var box := _list()
-	var coins := int(_state["coins"])
-	var price := int(_catalog["items"]["feed"]["buyPrice"])
-	var feed := _row(box, "feed", "Animal feed\nFor all animals")
-	_trade_buttons(feed, "Feed: %d coins\nYou have %d" % [price, owned("feed")], "buy", "feed", [["1", 1], ["10", 10]], coins / price)
+func _animal_rows(box: VBoxContainer) -> void:
+	var grid := _shop_grid()
+	_buy_part(_shop_card(grid, "feed", "Animal feed", "For all • You have %d" % owned("feed")), "feed", [1, 10])
 	for kind: String in _catalog["animals"]:
 		var animal: Dictionary = _catalog["animals"][kind]
-		var homeless := not has_pen(kind)
-		var row := _row(box, kind, "%s\n%s" % [animal["name"], "Needs a home" if homeless else "%d of %d" % [_animals(kind).size(), places(kind)]])
-		if animal.has("buyPrice"):
-			var info := _label("%s:\n%s" % [_catalog["buildings"][kind]["name"], "find a place" if is_waiting(kind) else "%d coins" % int(_catalog["buildings"][kind]["price"])] if homeless else "Baby:\n%d coins" % animal["buyPrice"], 18)
-			info.custom_minimum_size.x = 160
-			row.add_child(info)
-			row.add_child(_buy_animal_button(kind, 196))
+		var gift := not animal.has("buyPrice")
+		var note := "%d of %d" % [_animals(kind).size(), places(kind)]
+		if gift:
+			note = "Our gift to you" if not _animals(kind).is_empty() else "A gift at level %d" % int(animal["level"])
+		elif is_waiting(kind):
+			note = "Find a place for it"
+		elif not has_pen(kind):
+			note = "Needs a home: %d" % int(_catalog["buildings"][kind]["price"])
+		var card := _shop_card(grid, kind, animal["name"], note)
+		if gift:
+			card.add_child(_centered_line("Tap your llama to see it." if not _animals(kind).is_empty() else "It moves in with you."))
 		else:
-			var gift := _label("Our gift to you.\nTap your llama to see it." if not _animals(kind).is_empty() else "Our gift to you.\nIt moves in at level %d." % int(animal["level"]), 18)
-			gift.custom_minimum_size.x = 368
-			row.add_child(gift)
-		var produce: String = animal["produce"]
-		_sell_buttons(row, produce)
-	_scrolled(panel, box, "Market_animals", MARKET_ROOM)
+			card.add_child(_small(_buy_animal_button(kind, 0)))
+		_sell_part(card, animal["produce"])
+	_scrolled(box, grid, "Market_animals", MARKET_ROOM)
+
+
+# Cards with something to buy or sell on them.
+
+func _shop_grid() -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	return grid
+
+
+## Name, picture and a line about it. What it costs is put into the returned column.
+func _shop_card(grid: Container, icon: String, title: String, note := "") -> VBoxContainer:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", Ui.card(5))
+	var stack := VBoxContainer.new()
+	stack.custom_minimum_size.x = 172
+	stack.add_theme_constant_override("separation", 3)
+	card.add_child(stack)
+	var name := _centered_line(title)
+	name.add_theme_font_override("font", Ui.font(700))
+	name.add_theme_font_size_override("font_size", 20)
+	stack.add_child(name)
+	var picture := _picture(icon, 78)
+	picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	stack.add_child(picture)
+	if not note.is_empty():
+		var line := _centered_line(note)
+		line.add_theme_font_size_override("font_size", 16)
+		line.add_theme_color_override("font_color", Ui.QUIET)
+		stack.add_child(line)
+	grid.add_child(card)
+	return stack
+
+
+func _small(button: Button) -> Button:
+	button.custom_minimum_size = Vector2(0, 44)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.add_theme_font_size_override("font_size", 19)
+	for state: String in ["normal", "hover", "pressed", "disabled", "hover_pressed"]:
+		var box: StyleBox = button.get_theme_stylebox(state).duplicate()
+		box.content_margin_left = 8
+		box.content_margin_right = 8
+		button.add_theme_stylebox_override(state, box)
+	if button.has_meta("picture"):
+		button.set_meta("room", 0.0)
+		Ui.icon(button, button.get_meta("picture"), 26.0)
+	return button
+
+
+func _shop_buttons(card: VBoxContainer, action: String, item: String, choices: Array, limit: int) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	var price := int(_catalog["items"][item]["buyPrice" if action == "buy" else "sellPrice"])
+	for choice: Array in choices:
+		var qty: int = choice[1]
+		var button := _button("%s_%s_%s" % [action, choice[0], item], choice[2], func() -> void: action_requested.emit(action, {"item": item, "qty": qty}), Ui.ORANGE if action == "buy" else GREEN)
+		if qty == 1:
+			Ui.icon(button, load("res://art/coin.png"))
+			button.text = ("+" if action == "sell" else "") + str(price)
+		button.disabled = qty > limit
+		row.add_child(_small(button))
+	card.add_child(row)
+
+
+## The price of one is on the button. Others say how many.
+func _buy_part(card: VBoxContainer, item: String, counts: Array) -> void:
+	_shop_buttons(card, "buy", item, counts.map(func(count: int) -> Array: return [str(count), count, "Buy %d" % count]), int(_state["coins"]) / int(_catalog["items"][item]["buyPrice"]))
+
+
+func _sell_part(card: VBoxContainer, produce: String) -> void:
+	var stock := owned(produce)
+	var line := _centered_line("%s: %d" % [_catalog["items"][produce]["name"], stock] if stock > 0 else "Sells for %d" % int(_catalog["items"][produce]["sellPrice"]))
+	line.add_theme_font_size_override("font_size", 16)
+	line.add_theme_color_override("font_color", Ui.GOOD if stock > 0 else Ui.QUIET)
+	card.add_child(line)
+	if stock > 0:
+		_shop_buttons(card, "sell", produce, [["1", 1, ""], ["all", clampi(stock, 1, 999), "Sell all"]], stock)
 
 
 func _list() -> VBoxContainer:
 	var list := VBoxContainer.new()
-	list.add_theme_constant_override("separation", 14)
+	list.add_theme_constant_override("separation", 7)
 	return list
-
-
-func _sell_buttons(row: HBoxContainer, produce: String) -> void:
-	var stock := owned(produce)
-	var item: Dictionary = _catalog["items"][produce]
-	_trade_buttons(row, "%s: %d coins\nYou have %d" % [item["name"], item["sellPrice"], stock], "sell", produce, [["1", 1], ["all", clampi(stock, 1, 999)]], stock, 186)
 
 
 func has_pen(kind: String) -> bool:
@@ -961,20 +1095,21 @@ func _buy_animal_button(kind: String, width: int) -> Button:
 		build.custom_minimum_size.x = width
 		return build
 	var full := _animals(kind).size() >= places(kind)
-	var button := _button("buy_" + kind, "Pen is full" if full else "Buy baby", func() -> void: action_requested.emit("buy_animal", {"kind": kind}), BLUE)
+	var button := _button("buy_" + kind, "Pen is full" if full else "Baby: %s" % _number(int(animal["buyPrice"])), func() -> void: action_requested.emit("buy_animal", {"kind": kind}), Ui.ORANGE)
+	if not full:
+		Ui.icon(button, load("res://art/coin.png"))
 	button.custom_minimum_size.x = width
 	button.disabled = full or int(_state["coins"]) < int(animal["buyPrice"])
 	return button
 
 
 func _row(box: Container, icon: String, text: String, width := 150) -> HBoxContainer:
-	var row := HBoxContainer.new()
+	var row := _card(box, 4)
 	row.add_theme_constant_override("separation", 12)
-	row.add_child(_picture(icon, 60))
+	row.add_child(_picture(icon, 58))
 	var title := _label(text, 18)
 	title.custom_minimum_size.x = width
 	row.add_child(title)
-	box.add_child(row)
 	return row
 
 
@@ -1032,7 +1167,7 @@ func open_animals(kind: String) -> void:
 		box.add_child(_button("Family", "Babies and colors", func() -> void:
 			_pair.clear()
 			open_family.call_deferred(kind), BLUE))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 	_update_modal = func() -> void:
 		var count := _count(kind)
 		var medicine := owned(_catalog["vet"]["medicine"])
@@ -1045,7 +1180,7 @@ func open_animals(kind: String) -> void:
 			var days := int((clock.call() - pet["bornAt"]) / 86400000.0)
 			lines.append("%s, %s" % [_stage(pet), "born today" if days == 0 else "%d day%s old" % [days, "" if days == 1 else "s"]])
 		elif _animals(kind).is_empty():
-			lines.append("No %s yet. Buy a baby for %d coins." % [animal["plural"].to_lower(), animal["buyPrice"]])
+			lines.append("No %s yet. Buy a baby for %s coins." % [animal["plural"].to_lower(), _number(int(animal["buyPrice"]))])
 		if count["growing"] > 0:
 			lines.append("%sGrown up in %s" % ["%d growing. " % count["growing"] if pet.is_empty() else "", duration(count["next_grown"])])
 		if count["sick"] > 0:
@@ -1103,6 +1238,7 @@ func open_family(kind: String) -> void:
 		var picture := TextureRect.new()
 		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		picture.texture = _portrait_of(a, card, portraits)
+		Ui.round_picture(picture, Vector2(122, 96), 14.0, Color("#a9e2fb"), Color("#a6da62"))
 		stack.add_child(picture)
 		var lines := [a["name"], fur_name(a), ""]
 		for i in 3:
@@ -1140,10 +1276,10 @@ func open_family(kind: String) -> void:
 		close_modal()
 		action_requested.emit("breed", pair), GREEN)
 	box.add_child(breed)
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 	refresh.append(func() -> void:
 		for id: int in cards:
-			var style := _box(Color(0.3, 0.36, 0.17) if id in _pair else Color(0.24, 0.18, 0.12), 14, 4, GREEN if id in _pair else GOLD.darkened(0.3), 3 if id in _pair else 2)
+			var style := Ui.card(4, Ui.PICKED if id in _pair else Ui.CARD, GREEN if id in _pair else Ui.CARD_EDGE)
 			for state: String in ["normal", "hover", "pressed"]:
 				cards[id].add_theme_stylebox_override(state, style)
 		var one: Array = all.filter(func(a: Dictionary) -> bool: return _pair.size() == 1 and int(a["id"]) == _pair[0])
@@ -1200,7 +1336,7 @@ func _portrait_of(a: Dictionary, holder: Node, made: Dictionary) -> Texture2D:
 		var scene := SubViewport.new()
 		scene.size = Vector2i(122, 96)
 		scene.own_world_3d = true
-		_light_up(scene, Color("#86bb45"))
+		_light_up(scene)
 		var model := Critter.new()
 		model.kind = a["kind"]
 		model.info = a
@@ -1225,7 +1361,7 @@ func _ask_rehome(kind: String, id: int) -> void:
 	var animal: Dictionary = _catalog["animals"][kind]
 	var one: Dictionary = _animals(kind).filter(func(a: Dictionary) -> bool: return int(a["id"]) == id)[0]
 	var box := _open_panel("Say goodbye to %s?" % one["name"])
-	box.add_child(_centered_line("A kind family in town will take care of it and gives you %d coins.\nIt cannot come back." % floori(int(animal["buyPrice"]) * float(_catalog["nursery"]["rehome"]))))
+	box.add_child(_centered_line("A kind family in town will take care of it and gives you %s coins.\nIt cannot come back." % _number(floori(int(animal["buyPrice"]) * float(_catalog["nursery"]["rehome"])))))
 	box.add_child(_button("KeepIt", "Keep it", func() -> void: open_family.call_deferred(kind), GREEN))
 	box.add_child(_button("GiveIt", "Let it go", func() -> void:
 		close_modal()
@@ -1270,17 +1406,16 @@ func duration(ms: float) -> String:
 	return "%d:%02d" % [seconds / 60, seconds % 60]
 
 
-func _crop_rows(panel: VBoxContainer) -> void:
-	var box := _list()
+func _crop_rows(box: VBoxContainer) -> void:
+	var grid := _shop_grid()
 	for crop: String in _catalog["crops"]:
-		var seed_item: String = _catalog["crops"][crop]["seed"]
-		var produce: String = _catalog["crops"][crop]["produce"]
-		var minutes := int(_catalog["crops"][crop]["growSeconds"]) / 60
-		var row := _row(box, crop, "%s\nGrows in %s" % [_catalog["crops"][crop]["name"], "%d min" % minutes if minutes < 60 else "%s h" % String.num(minutes / 60.0, 1).trim_suffix(".0")])
-		var price := int(_catalog["items"][seed_item]["buyPrice"])
-		_trade_buttons(row, "Seed: %d coins\nYou have %d" % [price, owned(seed_item)], "buy", seed_item, [["1", 1], ["5", 5]], int(_state["coins"]) / price)
-		_sell_buttons(row, produce)
-	_scrolled(panel, box, "Market_crops", MARKET_ROOM)
+		var about: Dictionary = _catalog["crops"][crop]
+		var minutes := int(about["growSeconds"]) / 60
+		var time := "%d min" % minutes if minutes < 60 else "%s h" % String.num(minutes / 60.0, 1).trim_suffix(".0")
+		var card := _shop_card(grid, crop, about["name"], "%s • Seeds: %d" % [time, owned(about["seed"])])
+		_buy_part(card, about["seed"], [1, 5])
+		_sell_part(card, about["produce"])
+	_scrolled(box, grid, "Market_crops", MARKET_ROOM)
 
 
 func is_building() -> bool:
@@ -1311,39 +1446,37 @@ func open_build() -> void:
 	stop_building()
 	var box := _open_panel("Build")
 	var grid := GridContainer.new()
-	grid.columns = 2
+	grid.columns = 5
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 12)
 	box.add_child(grid)
 	for kind: String in _state["layout"]["places"]:
 		if is_waiting(kind):
-			grid.add_child(_button("Place_" + kind, "Place your %s" % _catalog["buildings"][kind]["name"].to_lower(), func() -> void:
+			grid.add_child(_picture_button("Place_" + kind, kind if ResourceLoader.exists("res://art/%s.png" % kind) else "build", "Place your %s" % _catalog["buildings"][kind]["name"].to_lower(), func() -> void:
 				close_modal()
-				plan_pressed.emit(kind), GREEN))
-	grid.add_child(_button("Plow", "Plow and make paths", func() -> void:
+				plan_pressed.emit(kind), Ui.GOLD))
+	grid.add_child(_picture_button("Plow", "ground_soil", "Plow and make paths, free", func() -> void:
 		close_modal()
-		_start_building("soil"), GREEN))
-	grid.add_child(_button("Decorate", "Decorate the farm", func() -> void:
+		_start_building("soil")))
+	grid.add_child(_picture_button("Decorate", "decorate", "Decorate the farm", func() -> void:
 		close_modal()
-		_start_building(), GREEN))
-	grid.add_child(_button("MoveThings", "Move or turn buildings", open_moving, GREEN))
-	grid.add_child(_button("Builder", "Buy buildings in town", func() -> void:
+		_start_building()))
+	grid.add_child(_picture_button("MoveThings", "move", "Move or turn buildings", open_moving))
+	grid.add_child(_picture_button("Builder", "build", "Buy buildings in town", func() -> void:
 		close_modal()
-		plan_pressed.emit("builder"), GREEN))
-	grid.add_child(_button("GoInside", "Go inside the house", func() -> void:
+		plan_pressed.emit("builder")))
+	grid.add_child(_picture_button("GoInside", "outside", "Go inside the house", func() -> void:
 		close_modal()
-		inside_pressed.emit(), GREEN))
-	grid.add_child(_button("GrowHouse", "Make the house bigger", open_house, BLUE))
-	grid.add_child(_button("PaintHouse", "Paint the house", open_paint, BLUE))
+		inside_pressed.emit()))
+	grid.add_child(_picture_button("GrowHouse", "town", "Make the house bigger", open_house))
+	grid.add_child(_picture_button("PaintHouse", "paint", "Paint the house", open_paint))
 	var places: Dictionary = _state["layout"]["places"]
 	if places.has("barn") or _catalog["animals"].keys().any(func(kind: String) -> bool: return places.has(kind)):
-		grid.add_child(_button("Ranch", "Barn and fences", open_ranch, BLUE))
+		grid.add_child(_picture_button("Ranch", "farm", "Barn and fences", open_ranch))
 	if places.get("greenhouse") != null:
-		grid.add_child(_button("Greenhouse", "Greenhouse", open_greenhouse, BLUE))
-	grid.add_child(_button("MoreLand", "Get more land", open_land, BLUE))
-	for button: Button in grid.get_children():
-		button.custom_minimum_size.x = 380
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+		grid.add_child(_picture_button("Greenhouse", "rose", "Greenhouse", open_greenhouse))
+	grid.add_child(_picture_button("MoreLand", "land", "Get more land", open_land))
+	_closable(box)
 
 
 ## Everything on the farm that can get another place.
@@ -1363,7 +1496,7 @@ func open_moving() -> void:
 			grid.add_child(button)
 	_scrolled(box, grid, "Moving", 400)
 	box.add_child(_centered_line("Moving is free. For decorations and trees, press Decorate the farm."))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 const LAID := {"soil": "Plow", "dirt": "Dirt path", "stones": "Stone path", "bricks": "Brick path", "grass": "Grass"}  # what the ground can become
@@ -1394,7 +1527,7 @@ func open_builder() -> void:
 	for kind: String in BUILDING_GROUPS[group]:
 		var about: Dictionary = _catalog["buildings"][kind]
 		var mine: bool = _state["layout"]["places"].has(kind)
-		var button := _button("Pick_" + kind, "%s   %s" % [about["name"], "needs a place" if is_waiting(kind) else "yours" if mine else "%d coins" % int(about["price"])], func() -> void:
+		var button := _button("Pick_" + kind, "%s   %s" % [about["name"], "needs a place" if is_waiting(kind) else "yours" if mine else "%s coins" % _number(int(about["price"]))], func() -> void:
 			_picked_building = kind
 			open_builder.call_deferred(), GREEN if kind == _picked_building else BROWN)
 		button.custom_minimum_size = Vector2(330, 46)
@@ -1421,12 +1554,12 @@ func open_builder() -> void:
 		right.add_child(_centered_line("It stands on your farm."))
 	else:
 		var missing := _missing(price, wood)
-		var buy := _button("BuyBuilding", "Buy: %d coins%s" % [price, ", %d wood" % wood if wood > 0 else ""], func() -> void: action_requested.emit("buy_building", {"kind": kind}), GREEN)
+		var buy := _button("BuyBuilding", "Buy: %s coins%s" % [_number(price), ", %d wood" % wood if wood > 0 else ""], func() -> void: action_requested.emit("buy_building", {"kind": kind}), GREEN)
 		buy.disabled = not missing.is_empty()
 		right.add_child(buy)
 		if buy.disabled:
 			right.add_child(_centered_line("You need %s." % missing))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 ## A big moment: the llama is here.
@@ -1460,7 +1593,7 @@ func show_planning(kind: String, first: bool, fresh: bool) -> void:
 	_root.add_child(_plan_layer)
 	_root.move_child(_plan_layer, _play.get_index() + 1)
 	var sheet := PanelContainer.new()
-	sheet.add_theme_stylebox_override("panel", _box(DARK, 18, 14, GOLD.darkened(0.2), 2))
+	sheet.add_theme_stylebox_override("panel", Ui.plate(34.0, 14.0))
 	sheet.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 16)
 	sheet.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1503,7 +1636,7 @@ func open_land() -> void:
 		var step := ColorRect.new()
 		step.custom_minimum_size = Vector2(26 + i * 6, 14 + i * 8)
 		step.size_flags_vertical = Control.SIZE_SHRINK_END
-		step.color = GREEN if i < land else Color("#5a4636")
+		step.color = GREEN if i < land else Color("#e3c998")
 		steps.add_child(step)
 	box.add_child(steps)
 	box.add_child(_label("Land %d of %d: %d x %d tiles, up to %d plowed and %d fruit trees." % [land, tiers.size(), int(now["w"]), int(now["h"]), int(_state["ground"]["most"]["soil"]), int(now["trees"])], 20))
@@ -1511,16 +1644,16 @@ func open_land() -> void:
 		var next: Dictionary = tiers[land]
 		var price := int(next["price"])
 		box.add_child(_label("Next: %d x %d tiles, up to %d plowed and %d fruit trees.\nEverything on your farm stays where it is." % [int(next["w"]), int(next["h"]), int(next["soil"]), int(next["trees"])], 20))
-		var buy := _button("BuyLand", "Buy for %d coins" % price, func() -> void:
+		var buy := _button("BuyLand", "Buy for %s coins" % _number(price), func() -> void:
 			close_modal()
 			action_requested.emit("expand_land", {"land": land + 1}), GREEN)
 		buy.disabled = int(_state["coins"]) < price
 		if buy.disabled:
-			buy.text = "%d coins. You need %d more." % [price, price - int(_state["coins"])]
+			buy.text = "%s coins. You need %s more." % [_number(price), _number(price - int(_state["coins"]))]
 		box.add_child(buy)
 	else:
 		box.add_child(_label("All the land here is yours. Well done!", 20))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 func _start_building(tool := "") -> void:
@@ -1529,7 +1662,7 @@ func _start_building(tool := "") -> void:
 	sapling = ""
 	fertilizing = false
 	_show_building(true)
-	toast("Pick something below, then tap your land." if tool.is_empty() else "Drag over the ground to plow it. Hold still for a moment to walk.", 3.5)
+	toast("Pick something below, then tap your land." if tool.is_empty() else "Plowing is free: drag over the ground. You can plow %d more tiles." % ground_left("soil") if ground_left("soil") > 0 else "You plowed all you can on this land. Get more land to plow more.", 3.5)
 
 
 func stop_building() -> void:
@@ -1539,7 +1672,7 @@ func stop_building() -> void:
 
 
 func _show_building(on: bool) -> void:
-	(_build_bar.get_parent() as Control).visible = on
+	_tray(_build_bar).visible = on
 	_show_buttons()
 	_draw_hotbar()
 	_draw_build_bar()
@@ -1600,7 +1733,7 @@ func _model_picture(box: Container, pixels: Vector2i, from: Vector3) -> Callable
 	var scene := SubViewport.new()
 	scene.size = pixels
 	scene.own_world_3d = true
-	_light_up(scene, Color("#86bb45"))
+	_light_up(scene)
 	var lens := Camera3D.new()
 	lens.fov = 30.0
 	lens.position = from
@@ -1610,6 +1743,7 @@ func _model_picture(box: Container, pixels: Vector2i, from: Vector3) -> Callable
 	box.add_child(scene)
 	var picture := TextureRect.new()
 	picture.texture = scene.get_texture()
+	Ui.round_picture(picture, pixels, 22.0, Color("#a9e2fb"), Color("#9fd65a"))
 	box.add_child(picture)
 	var model := [null]
 	return func(fresh: Node3D) -> void:
@@ -1655,14 +1789,14 @@ func open_ranch() -> void:
 			continue
 		var next: Dictionary = steps[now]
 		var missing := _missing(int(next["price"]), int(next["wood"]))
-		var buy := _button("Improve_" + what, "%s: %d coins, %d wood" % [next["name"], int(next["price"]), int(next["wood"])], func() -> void:
+		var buy := _button("Improve_" + what, "%s: %s coins, %d wood" % [next["name"], _number(int(next["price"])), int(next["wood"])], func() -> void:
 			close_modal()
 			action_requested.emit("improve", {"what": what, "step": now + 1}), GREEN)
 		buy.disabled = not missing.is_empty()
 		column.add_child(buy)
 		if buy.disabled:
 			column.add_child(_centered_line("You need %s." % missing))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 ## The greenhouse with its next step.
@@ -1686,14 +1820,14 @@ func open_greenhouse() -> void:
 		var next: Dictionary = steps[now]
 		box.add_child(_centered_line("Now: %d pots. Next: %d pots." % [int(steps[now - 1]["pots"]), int(next["pots"])]))
 		var missing := _missing(int(next["price"]), int(next["wood"]))
-		var buy := _button("GrowGreenhouse", "%s: %d coins, %d wood" % [next["name"], int(next["price"]), int(next["wood"])], func() -> void:
+		var buy := _button("GrowGreenhouse", "%s: %s coins, %d wood" % [next["name"], _number(int(next["price"])), int(next["wood"])], func() -> void:
 			close_modal()
 			action_requested.emit("grow_greenhouse", {"step": now + 1}), GREEN)
 		buy.disabled = not missing.is_empty()
 		box.add_child(buy)
 		if buy.disabled:
 			box.add_child(_centered_line("You need %s." % missing))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 ## What to plant in an empty pot. empty: all pots without a plant.
@@ -1723,14 +1857,14 @@ func open_pot(pot: int, empty: Array) -> void:
 				action_requested.emit("fill_pots", {"plant": id, "pots": [pot] + others.slice(0, many - 1)}), BLUE))
 	if int(_state["greenhouse"]["step"]) < _catalog["greenhouse"]["steps"].size():
 		box.add_child(_button("MorePots", "Get more pots", open_greenhouse, BLUE))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 ## What the player still lacks to pay this, in words.
 func _missing(price: int, wood: int) -> String:
 	var parts := PackedStringArray()
 	if int(_state["coins"]) < price:
-		parts.append("%d more coins" % (price - int(_state["coins"])))
+		parts.append("%s more coins" % _number(price - int(_state["coins"])))
 	if owned("wood") < wood:
 		parts.append("%d more wood" % (wood - owned("wood")))
 	return " and ".join(parts)
@@ -1767,15 +1901,15 @@ func open_house() -> void:
 				int(room["sleep"]["energy"]) + int(next["moreSleep"]), _minutes(int(next["minutes"]))], 20))
 		var price := int(next["price"])
 		var wood := int(next["wood"])
-		var build := _button("BuildHouse", "Build for %d coins and %d wood" % [price, wood], func() -> void:
+		var build := _button("BuildHouse", "Build for %s coins and %d wood" % [_number(price), wood], func() -> void:
 			close_modal()
 			action_requested.emit("grow_house", {"tier": tier + 1}), GREEN)
 		var missing := _missing(price, wood)
 		if not missing.is_empty():
 			build.disabled = true
-			build.text = "%d coins and %d wood. You need %s." % [price, wood, missing]
+			build.text = "%s coins and %d wood. You need %s." % [_number(price), wood, missing]
 		box.add_child(build)
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 func _minutes(count: int) -> String:
@@ -1814,7 +1948,7 @@ func open_paint() -> void:
 		box.add_child(row)
 	refresh.call()
 	box.add_child(paint)
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 func reward_text(reward: Dictionary) -> String:
@@ -1865,7 +1999,7 @@ func open_quests() -> void:
 	var next: Variant = _state["festival"]["next"]
 	if _state["festival"]["now"] == null and next != null:
 		box.add_child(_centered_line("Next festival in town: %s, in %s." % [festival(next["id"])["name"], duration(next["startsAt"] - clock.call())]))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 ## Everything the player ever grew, caught, found or made. The last two tabs are goals and titles.
@@ -1904,7 +2038,7 @@ func open_collection(tab := "crops") -> void:
 		var page: Dictionary = about["pages"].filter(func(p: Dictionary) -> bool: return p["id"] == tab)[0]
 		var have: int = page["items"].filter(func(item: String) -> bool: return album["items"].has(item)).size()
 		var heading := _centered_line("%s: %d of %d" % [page["name"], have, page["items"].size()])
-		heading.add_theme_color_override("font_color", Color("#ffd873"))
+		heading.add_theme_color_override("font_color", Ui.ACCENT)
 		box.add_child(heading)
 		var grid := GridContainer.new()
 		grid.columns = 7
@@ -1914,19 +2048,19 @@ func open_collection(tab := "crops") -> void:
 			_album_tile(grid, item, int(album["items"].get(item, 0)))
 		_scrolled(box, grid, "Album_" + tab, 300.0).custom_minimum_size.x = 850
 		box.add_child(_centered_line("This page is full. Well done, %s!" % page["title"] if have == page["items"].size() else "Fill the page for %d coins and the title %s." % [int(page["coins"]), page["title"]]))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 ## What is still missing is shown in the dark.
 func _album_tile(grid: GridContainer, item: String, count: int) -> void:
 	var cell := PanelContainer.new()
-	cell.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12) if count > 0 else Color(0.15, 0.115, 0.08), 12, 6, GOLD.darkened(0.3) if count > 0 else Color(0.3, 0.24, 0.17), 2))
+	cell.add_theme_stylebox_override("panel", Ui.card(6) if count > 0 else Ui.card(6, Ui.EMPTY))
 	var stack := VBoxContainer.new()
 	stack.custom_minimum_size.x = 100
 	stack.add_theme_constant_override("separation", 0)
 	var picture := _picture(item, 66)
 	picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	picture.modulate = Color.WHITE if count > 0 else Color(0.3, 0.27, 0.24, 0.75)
+	picture.modulate = Color.WHITE if count > 0 else Color(0.36, 0.24, 0.13, 0.4)
 	stack.add_child(picture)
 	var hint: String = _catalog["fishing"]["fish"].get(item, {}).get("hint", "")
 	for line: String in [_catalog["items"][item]["name"], "x%s" % _number(count) if count > 0 else hint if hint else "Not yet"]:
@@ -1936,7 +2070,7 @@ func _album_tile(grid: GridContainer, item: String, count: int) -> void:
 		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		text.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		if count == 0:
-			text.modulate = Color(1, 1, 1, 0.6)
+			text.modulate = Color(1, 1, 1, 0.75)
 		stack.add_child(text)
 	cell.add_child(stack)
 	grid.add_child(cell)
@@ -1980,7 +2114,7 @@ func show_found(items: Array) -> void:
 		_found.free()
 	_found = PanelContainer.new()
 	_found.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_found.add_theme_stylebox_override("panel", _box(DARK, 16, 10, GOLD, 2))
+	_found.add_theme_stylebox_override("panel", Ui.plate(24.0, 10.0))
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 12)
@@ -2005,7 +2139,7 @@ func show_found(items: Array) -> void:
 
 func _quest_row(box: VBoxContainer, quest: Dictionary, amount: int, done: bool) -> void:
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 14, 10, GREEN if done else GOLD.darkened(0.3), 2))
+	card.add_theme_stylebox_override("panel", Ui.card(10, Ui.PICKED if done else Ui.CARD, GREEN if done else Ui.CARD_EDGE))
 	var column := VBoxContainer.new()
 	column.custom_minimum_size.x = 560
 	card.add_child(column)
@@ -2014,7 +2148,7 @@ func _quest_row(box: VBoxContainer, quest: Dictionary, amount: int, done: bool) 
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(title)
 	var reward := _label("Done!" if done else reward_text(quest["reward"]), 18)
-	reward.add_theme_color_override("font_color", Color("#8fd06b") if done else Color("#ffd873"))
+	reward.add_theme_color_override("font_color", Ui.GOOD if done else Ui.ACCENT)
 	top.add_child(reward)
 	column.add_child(top)
 	if quest.has("tip"):
@@ -2024,8 +2158,6 @@ func _quest_row(box: VBoxContainer, quest: Dictionary, amount: int, done: bool) 
 	bar.value = amount
 	bar.show_percentage = false
 	bar.custom_minimum_size.y = 24
-	bar.add_theme_stylebox_override("background", _box(Color(0.12, 0.09, 0.06), 10, 0))
-	bar.add_theme_stylebox_override("fill", _box(GREEN, 10, 0))
 	var count := _label("%d / %d" % [amount, quest["qty"]], 16)
 	count.set_anchors_preset(Control.PRESET_FULL_RECT)
 	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2127,7 +2259,7 @@ func open_festival() -> void:
 		side.add_child(get_it)
 		card.add_child(side)
 	box.add_child(_centered_line("These decorations are for your farm. Stars are kept for the next festival."))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 ## The goal of the barangay farm: how far everyone is, who works the most, and the rewards.
@@ -2182,7 +2314,7 @@ func open_goal(field: Dictionary) -> void:
 		who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var did := _label("%d" % worker["jobs"], 19)
 		for text: Label in [who, did]:
-			text.add_theme_color_override("font_color", Color("#ffd873") if worker["me"] else Color("#fff6e4"))
+			text.add_theme_color_override("font_color", Ui.ACCENT if worker["me"] else Ui.INK)
 		row.add_child(who)
 		row.add_child(did)
 		list.add_child(row)
@@ -2194,7 +2326,7 @@ func open_goal(field: Dictionary) -> void:
 	if int(mine["waiting"]) > 0:
 		right.add_child(_button("TakeReward", "Take your reward", func() -> void: action_requested.emit("barangay_reward", {}), GREEN))
 	box.add_child(_centered_line("The seeds are free, and the harvest is for everyone. Plant, water or harvest: each one counts."))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 ## Small reminder of the next step for new players. Gone once the guide is finished.
@@ -2202,15 +2334,26 @@ func _build_tracker() -> void:
 	_tracker = Button.new()
 	_tracker.name = "QuestTracker"
 	_tracker.focus_mode = Control.FOCUS_NONE
-	_tracker.position = Vector2(142, 110)
+	_tracker.position = Vector2(164, 124)
 	_tracker.visible = false
 	for style: String in ["normal", "hover", "pressed"]:
-		_tracker.add_theme_stylebox_override(style, _box(DARK, 12, 0, GOLD.darkened(0.25), 2))
+		_tracker.add_theme_stylebox_override(style, Ui.piece("card", 30.0))
+	Ui.springy(_tracker)
 	_tracker_text = _label("", 18)
-	_tracker_text.position = Vector2(14, 6)
-	_tracker_text.add_theme_color_override("font_color", Color("#ffd873"))
-	_tracker_tip = _label("", 14)
-	_tracker_tip.position = Vector2(14, 32)
+	_tracker_text.position = Vector2(16, 5)
+	_tracker_text.add_theme_color_override("font_color", Ui.INK)
+	_tracker_tip = _label("", 15)
+	_tracker_tip.position = Vector2(16, 26)
+	_tracker_tip.add_theme_color_override("font_color", Ui.QUIET)
+	for line: Label in [_tracker_text, _tracker_tip]:
+		line.add_theme_constant_override("outline_size", 0)
+	_tracker_bar = ProgressBar.new()
+	_tracker_bar.show_percentage = false
+	_tracker_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tracker_bar.position = Vector2(16, 47)
+	_tracker_bar.add_theme_stylebox_override("fill", Ui.juice(Ui.ORANGE))
+	_tracker_bar.add_theme_stylebox_override("background", Ui.trough())
+	_tracker.add_child(_tracker_bar)
 	_tracker.add_child(_tracker_text)
 	_tracker.add_child(_tracker_tip)
 	_tracker.pressed.connect(func() -> void:
@@ -2224,6 +2367,7 @@ func _build_tracker() -> void:
 func _draw_tracker() -> void:
 	var guide: Variant = _state["quests"]["guide"]
 	_tracker.visible = guide != null or not carrying.is_empty()
+	_tracker_bar.visible = carrying.is_empty()
 	if not carrying.is_empty():
 		_tracker_text.text = "%d %s for the %s" % [carrying["qty"], _catalog["items"][carrying["item"]]["name"], place_name(carrying["place"])]
 		_tracker_tip.text = "Tap here to go there."
@@ -2231,7 +2375,10 @@ func _draw_tracker() -> void:
 		var quest := _quest("guide", guide["id"])
 		_tracker_text.text = "%s  %d/%d" % [quest["text"], guide["amount"], quest["qty"]]
 		_tracker_tip.text = guide_note if not guide_note.is_empty() else quest["tip"]
-	_tracker.size = Vector2(maxf(_tracker_text.get_minimum_size().x, _tracker_tip.get_minimum_size().x) + 28, 60)
+		_tracker_bar.max_value = quest["qty"]
+		_tracker_bar.value = guide["amount"]
+	_tracker.size = Vector2(maxf(maxf(_tracker_text.get_minimum_size().x, _tracker_tip.get_minimum_size().x) + 32.0, 250.0), 66 if _tracker_bar.visible else 54)
+	_tracker_bar.size = Vector2(_tracker.size.x - 32.0, 11)
 
 
 func place_name(id: String) -> String:
@@ -2264,7 +2411,7 @@ func open_orders() -> void:
 	for order: Dictionary in _state["orders"]:
 		var job := int(order["job"])
 		var frame := PanelContainer.new()
-		frame.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 14, 12, GOLD.darkened(0.3), 2))
+		frame.add_theme_stylebox_override("panel", Ui.card(12))
 		row.add_child(frame)
 		var card := VBoxContainer.new()
 		card.custom_minimum_size = Vector2(300, 372)
@@ -2285,14 +2432,14 @@ func open_orders() -> void:
 		var have := owned(order["item"])
 		var title := _centered_line(place_name(order["place"]))
 		title.add_theme_font_size_override("font_size", 23)
-		title.add_theme_color_override("font_color", Color("#ffd873"))
+		title.add_theme_color_override("font_color", Ui.ACCENT)
 		card.add_child(title)
 		var goods := _picture(order["item"], 104)
 		goods.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		card.add_child(goods)
 		card.add_child(_centered_line("%d %s" % [qty, _catalog["items"][order["item"]]["name"]]))
 		var bag := _centered_line("You have %d" % have)
-		bag.add_theme_color_override("font_color", Color("#8fd06b") if have >= qty else Color("#f0a08a"))
+		bag.add_theme_color_override("font_color", Ui.GOOD if have >= qty else Ui.BAD)
 		card.add_child(bag)
 		var how := "You can carry this"
 		if qty > cargo():
@@ -2321,7 +2468,7 @@ func open_orders() -> void:
 		names.append("%s %d" % [kind["name"].to_lower(), int(kind["cargo"])])
 	names.append("horse %d" % int(_catalog["horses"]["cargo"]))
 	box.add_child(_centered_line("The town pays more than the Market. How much fits:\n" + ", ".join(names) + "."))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 ## Ready-made lines only, so strangers cannot send each other free text.
@@ -2354,23 +2501,24 @@ func open_greetings(greetings: Dictionary, hidden: int) -> void:
 		box.add_child(_button("Unhide", "Show hidden players again (%d)" % hidden, func() -> void:
 			close_modal()
 			unhide_chosen.emit(), BLUE))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 ## A picture of the farmer doing it, with its name.
 func _move_button(id: String, on_press: Callable) -> Button:
 	var button := _button("Move_" + id, "", on_press, BROWN)
-	button.custom_minimum_size = Vector2(86, 88)
-	for style: String in ["normal", "hover", "pressed"]:
-		button.add_theme_stylebox_override(style, _box(Color(0.4, 0.29, 0.14, 0.95) if style == "pressed" else DARK, 14, 0, GOLD.darkened(0.2), 2))
-	var picture := _picture("move_" + id, 60)
-	picture.position = Vector2(13, 5)
+	button.custom_minimum_size = Vector2(88, 92)
+	Ui.paint(button, Ui.CREAM, 18, 0)
+	var picture := _picture("move_" + id, 58)
+	picture.position = Vector2(15, 8)
 	button.add_child(picture)
 	var text := _label(_catalog["moves"][id]["name"], 16)
 	text.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	text.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	text.offset_bottom = -3
+	text.offset_bottom = -10
 	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	text.add_theme_color_override("font_color", Ui.INK)
+	text.add_theme_constant_override("outline_size", 0)
 	button.add_child(text)
 	return button
 
@@ -2400,7 +2548,7 @@ func show_photo_tools(on: bool) -> void:
 	top.add_child(_button("Album", "My photos", open_album, BLUE))
 	_photo_tools.add_child(top)
 	var hint := _label("Drag to turn, pinch to zoom, tap to walk", 18)
-	hint.add_theme_stylebox_override("normal", _box(DARK, 14, 8))
+	hint.add_theme_stylebox_override("normal", Ui.plate(24.0, 9.0))
 	hint.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
 	hint.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_photo_tools.add_child(hint)
@@ -2413,9 +2561,8 @@ func show_photo_tools(on: bool) -> void:
 	for id: String in _catalog["moves"]:
 		bar.add_child(_move_button(id, func() -> void: move_chosen.emit(id)))
 	_photo_tools.add_child(bar)
-	var shutter := _icon_button("camera", "", func() -> void: shutter_pressed.emit(), 72, true)
+	var shutter := _icon_button("camera", "", func() -> void: shutter_pressed.emit(), 116, "red")
 	shutter.name = "Shutter"
-	(shutter.get_child(0) as Control).position = Vector2(13, 13)
 	shutter.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 22)
 	shutter.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	shutter.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -2423,7 +2570,7 @@ func show_photo_tools(on: bool) -> void:
 	_caption = _label("", 19)
 	_caption.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 18)
 	_caption.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_caption.add_theme_stylebox_override("normal", _box(DARK, 14, 8, GOLD.darkened(0.2), 2))
+	_caption.add_theme_stylebox_override("normal", Ui.plate(24.0, 9.0))
 	_caption.visible = false
 	_photo_layer.add_child(_caption)
 
@@ -2495,7 +2642,7 @@ func open_album() -> void:
 		grid.add_theme_constant_override("h_separation", 12)
 		grid.add_theme_constant_override("v_separation", 12)
 		for id in ids:
-			var button := _button("Photo_" + id, "", func() -> void: open_photo.call_deferred(id), BROWN)
+			var button := _button("Photo_" + id, "", func() -> void: open_photo.call_deferred(id), Ui.CREAM)
 			button.custom_minimum_size = Vector2(236, 138)
 			var picture := TextureRect.new()
 			picture.texture = Photos.picture(id, true)
@@ -2507,7 +2654,7 @@ func open_album() -> void:
 			button.add_child(picture)
 			grid.add_child(button)
 		_scrolled(box, grid, "Album", 440).custom_minimum_size.x = 990
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 func open_player(id: int, player_name: String, title := "") -> void:
@@ -2520,6 +2667,10 @@ func open_player(id: int, player_name: String, title := "") -> void:
 	box.add_child(_button("SayHello", "Say hello", func() -> void:
 		close_modal()
 		greeting_chosen.emit("hello"), GREEN))
+	box.add_child(_button("WriteTo", "Private message", func() -> void:
+		close_modal()
+		_fold("chat", false)
+		chat.write_to({"name": player_name, "to": id, "friend": 0}), Ui.PURPLE))
 	box.add_child(_button("Visit", "Visit their farm", func() -> void:
 		close_modal()
 		visit_chosen.emit(id), GREEN))
@@ -2527,8 +2678,8 @@ func open_player(id: int, player_name: String, title := "") -> void:
 		close_modal()
 		friend_chosen.emit(id), GREEN))
 	box.add_child(_button("HidePlayer", "Hide this player", choose.bind(false), BLUE))
-	box.add_child(_button("ReportPlayer", "Bad name: report and hide", choose.bind(true), RED))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	box.add_child(_button("ReportPlayer", "Report and hide", choose.bind(true), RED))
+	_closable(box)
 
 
 func show_requests(count: int) -> void:
@@ -2569,27 +2720,32 @@ func open_friends(list: Dictionary) -> void:
 	rows.add_theme_constant_override("separation", 10)
 	for request: Dictionary in list["requests"]:
 		var id := int(request["id"])
-		_friend_row(rows, request["name"], "wants to be friends", Color("#ffd873"), [
+		_friend_row(rows, request["name"], "wants to be friends", Ui.ACCENT, [
 			_button("Accept_%d" % id, "Accept", func() -> void: friend_action.emit("/accept", {"id": id}), GREEN),
 			_button("Decline_%d" % id, "No", func() -> void: friend_action.emit("/remove", {"id": id}), BROWN)])
 	for friend: Dictionary in list["friends"]:
 		var id := int(friend["id"])
-		var status: Array = {"town": ["In town", Color("#8fd06b")], "online": ["Playing now", Color("#8fd06b")], "offline": ["Not playing", Color("#b8a88e")]}[friend["status"]]
+		var status: Array = {"town": ["In town", Ui.GOOD], "online": ["Playing now", Ui.GOOD], "offline": ["Not playing", Ui.QUIET]}[friend["status"]]
 		_friend_row(rows, friend["name"], status[0], status[1], [
+			_button("WriteFriend_%d" % id, "Chat", func() -> void:
+				close_modal()
+				_fold("chat", false)
+				chat.write_to({"name": friend["name"], "to": 0, "friend": id}), Ui.PURPLE),
 			_button("VisitFriend_%d" % id, "Visit", func() -> void: friend_action.emit("/farm", {"id": id}), BLUE),
 			_button("Helper_%d" % id, "May help" if friend["helps"] else "No help", func() -> void: action_requested.emit("set_helper", {"friend": id, "ok": not friend["helps"]}), GREEN if friend["helps"] else BROWN),
 			_button("Unfriend_%d" % id, "Remove", func() -> void: _ask_unfriend(id, friend["name"], list), BROWN)])
 	if rows.get_child_count() == 0:
 		rows.add_child(_label("No friends yet. Trade codes with someone you know,\nor tap a player in town and press Add friend.", 18))
-	_scrolled(box, rows, "Friends", 280).custom_minimum_size = Vector2(700, 280)
+	_scrolled(box, rows, "Friends", 280).custom_minimum_size = Vector2(800, 280)
 	var gifts := int(_waiting["gifts"])
 	var open: bool = _state["helpers"]["open"]
 	box.add_child(_button("SetHelp", "Friends may water and harvest for me: %s" % ("yes" if open else "no"), func() -> void: action_requested.emit("set_help", {"open": not open}), GREEN if open else BROWN))
 	var last := HBoxContainer.new()
 	last.add_theme_constant_override("separation", 12)
-	for button: Button in [_button("Mailbox", "Mailbox (%d)" % gifts if gifts > 0 else "Mailbox", func() -> void: post_pressed.emit("mail"), GREEN if gifts > 0 else BLUE), _button("Close", "Close", close_modal, BROWN)]:
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		last.add_child(button)
+	var mailbox := _button("Mailbox", "Mailbox (%d)" % gifts if gifts > 0 else "Mailbox", func() -> void: post_pressed.emit("mail"), GREEN if gifts > 0 else BLUE)
+	mailbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	last.add_child(mailbox)
+	_closable(box)
 	box.add_child(last)
 
 
@@ -2615,7 +2771,7 @@ func open_furniture() -> void:
 			continue
 		var button := _button("Hold_" + kind, "", func() -> void:
 			close_modal()
-			furniture_picked.emit(kind), BROWN)
+			furniture_picked.emit(kind), Ui.CREAM)
 		button.custom_minimum_size = Vector2(130, 124)
 		var picture := _picture(kind, 74)
 		picture.position = Vector2(28, 6)
@@ -2643,7 +2799,7 @@ func open_furniture() -> void:
 	if int(_state["house"]["tier"]) >= int(_catalog["room"]["stairs"]["tier"]):
 		row.add_child(_button("Stairs", "Stairs", open_stairs, BLUE))
 	row.add_child(_button("RoomLook", "Walls and floor", func() -> void: open_room_look(), BLUE))
-	row.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 	box.add_child(row)
 
 
@@ -2674,7 +2830,7 @@ func open_stairs() -> void:
 		row.add_child(card)
 	box.add_child(row)
 	box.add_child(_centered_line("Move lets you put the stairs somewhere else and turn them.\nEach design is paid once and stays yours."))
-	box.add_child(_button("Back", "Back", open_furniture, BROWN))
+	_go_back(box, open_furniture)
 
 
 func open_home_shop() -> void:
@@ -2706,7 +2862,7 @@ func open_home_shop() -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 10)
 	row.add_child(_button("RoomLook", "Walls and floor", func() -> void: open_room_look(), BLUE))
-	row.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 	box.add_child(row)
 
 
@@ -2750,7 +2906,7 @@ func open_room_look() -> void:
 		box.add_child(row)
 	refresh.call()
 	box.add_child(paint)
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 ## The button fades once this farm has a heart from the player.
@@ -2830,7 +2986,7 @@ func open_ranks(view: Dictionary) -> void:
 	last.alignment = BoxContainer.ALIGNMENT_CENTER
 	last.add_theme_constant_override("separation", 12)
 	last.add_child(_button("MyTrophies", "My trophies (%d)" % _state["trophies"].size(), open_trophies, BLUE))
-	last.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 	box.add_child(last)
 
 
@@ -2842,7 +2998,7 @@ func _centered_line(text: String) -> Label:
 
 func _rank_row(rows: VBoxContainer, entry: Dictionary, board: String, words: Dictionary) -> void:
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _box(Color(0.3, 0.36, 0.16) if entry["me"] else Color(0.24, 0.18, 0.12), 12, 4, Color("#ffd873") if entry["me"] else GOLD.darkened(0.3), 2))
+	card.add_theme_stylebox_override("panel", Ui.card(4, Ui.PICKED if entry["me"] else Ui.CARD, GREEN if entry["me"] else Ui.CARD_EDGE))
 	var row := HBoxContainer.new()
 	row.custom_minimum_size.y = 50
 	row.add_theme_constant_override("separation", 12)
@@ -2860,7 +3016,7 @@ func _rank_row(rows: VBoxContainer, entry: Dictionary, board: String, words: Dic
 	row.add_child(title)
 	var points := int(entry["points"])
 	var score := _label("%s %s" % [_number(points), words["one" if points == 1 else "many"]], 19)
-	score.add_theme_color_override("font_color", Color("#ffd873"))
+	score.add_theme_color_override("font_color", Ui.ACCENT)
 	row.add_child(score)
 	if entry["key"] != null:
 		var visit := _button("VisitRank_%d" % place, "Visit", func() -> void: ranked_visit.emit(entry["key"]), BLUE)
@@ -2893,7 +3049,7 @@ func open_trophies() -> void:
 		grid.columns = mini(3, grid.get_child_count())
 		box.add_child(grid)
 		box.add_child(_centered_line("Your best cups stand next to your house, where visitors can see them."))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 ## Shown once, when a week ended well.
@@ -2915,7 +3071,7 @@ func open_won() -> void:
 
 func _trophy_card(parent: Container, board: String, place: int, note: String) -> void:
 	var cell := PanelContainer.new()
-	cell.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 14, 10, GOLD.darkened(0.3), 2))
+	cell.add_theme_stylebox_override("panel", Ui.card(10))
 	var stack := VBoxContainer.new()
 	stack.custom_minimum_size.x = 170
 	var picture := _picture("trophy_%s_%d" % [board, place], 104)
@@ -2977,7 +3133,7 @@ func open_show(view: Dictionary) -> void:
 		cell.add_theme_constant_override("separation", 3)
 		cell.add_child(_show_card(entry, entry["name"], portraits))
 		var vote := _button("Vote_%d" % i, "Voted" if entry["voted"] else "Vote", func() -> void:
-			action_requested.emit("vote_show", {"key": entry["key"]}), Color("#c23b58"))
+			action_requested.emit("vote_show", {"key": entry["key"]}), RED)
 		vote.custom_minimum_size = Vector2(132, 40)
 		vote.disabled = entry["voted"] or left == 0
 		cell.add_child(vote)
@@ -2989,19 +3145,20 @@ func open_show(view: Dictionary) -> void:
 	if int(view["pages"]) > 1:
 		last.add_child(_button("MoreAnimals", "More animals", func() -> void: show_pressed.emit(show_page + 1), BLUE))
 	last.add_child(_button("ShowRanks", "Who is ahead?", func() -> void: ranks_pressed.emit("show", "everyone"), BLUE))
-	last.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 	box.add_child(last)
 
 
 ## An animal with its colors in words and one more line.
 func _show_card(a: Dictionary, line: String, portraits: Dictionary) -> PanelContainer:
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 12, 4, GOLD.darkened(0.3), 2))
+	card.add_theme_stylebox_override("panel", Ui.card(4))
 	var stack := VBoxContainer.new()
 	stack.custom_minimum_size.x = 122
 	stack.add_theme_constant_override("separation", 0)
 	var picture := TextureRect.new()
 	picture.texture = _portrait_of(a.merged({"bornAt": 0.0, "grownAt": 1.0}), card, portraits)
+	Ui.round_picture(picture, Vector2(122, 96), 14.0, Color("#a9e2fb"), Color("#a6da62"))
 	stack.add_child(picture)
 	for i in 2:
 		var text := _label([line, fur_name(a)][i], 15 if i == 0 else 13)
@@ -3042,7 +3199,7 @@ func open_show_pick(view: Dictionary) -> void:
 		_scrolled(box, grid, "ShowPick", 400.0)
 		if entered >= 0:
 			box.add_child(_centered_line("Your votes start again from 0 when you change your animal."))
-	box.add_child(_button("Back", "Back", func() -> void: open_show(view), BROWN))
+	_go_back(box, func() -> void: open_show(view))
 
 
 func is_post_open() -> bool:
@@ -3070,7 +3227,7 @@ func open_post(post: Dictionary, page: String, can_send: bool) -> void:
 		_gift_page(box, post)
 	else:
 		_mail_page(box, post, can_send)
-		box.add_child(_button("Close", "Close", close_modal, BROWN))
+		_closable(box)
 
 
 func _mail_page(box: VBoxContainer, post: Dictionary, can_send: bool) -> void:
@@ -3087,7 +3244,7 @@ func _mail_page(box: VBoxContainer, post: Dictionary, can_send: bool) -> void:
 		words.add_theme_constant_override("separation", 0)
 		words.add_child(_label("From %s" % (gift["from"] if gift["from"] != null else "a friend"), 21))
 		var note := _label("\"%s\"" % _catalog["post"]["notes"].get(gift["note"], "For you!"), 18)
-		note.add_theme_color_override("font_color", Color("#ffd873"))
+		note.add_theme_color_override("font_color", Ui.ACCENT)
 		words.add_child(note)
 		card.add_child(words)
 		card.add_child(_button("OpenGift_%d" % id, "Open", func() -> void: action_requested.emit("open_gift", {"gift": id}), GREEN))
@@ -3097,7 +3254,7 @@ func _mail_page(box: VBoxContainer, post: Dictionary, can_send: bool) -> void:
 		rows.add_child(_label("Gifts you sent", 18))
 		for gift: Dictionary in post["sent"]:
 			var opened: bool = gift["opened"]
-			_friend_row(rows, "%s x%d for %s" % [_catalog["items"][gift["item"]]["name"], gift["qty"], gift["to"]], "Opened!" if opened else "Not opened yet", Color("#8fd06b") if opened else Color("#b8a88e"), [])
+			_friend_row(rows, "%s x%d for %s" % [_catalog["items"][gift["item"]]["name"], gift["qty"], gift["to"]], "Opened!" if opened else "Not opened yet", Ui.GOOD if opened else Ui.QUIET, [])
 	_scrolled(box, rows, "Mail", 380).custom_minimum_size.x = 620
 
 
@@ -3108,7 +3265,7 @@ func _gift_page(box: VBoxContainer, post: Dictionary) -> void:
 	var left := int(post["left"])
 	var problem := ""
 	if post["friends"].is_empty():
-		problem = "You have no friends here yet.\nPress Social to add someone you know."
+		problem = "You have no friends here yet.\nPress Friends to add someone you know."
 	elif left == 0:
 		problem = "You sent all your gifts for today.\nCome back tomorrow!"
 	elif free.is_empty():
@@ -3122,7 +3279,7 @@ func _gift_page(box: VBoxContainer, post: Dictionary) -> void:
 		words.custom_minimum_size.x = 480
 		words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		row.add_child(words)
-		box.add_child(_button("Close", "Close", close_modal, BROWN))
+		_closable(box)
 		return
 	var ids := free.map(func(f: Dictionary) -> int: return int(f["id"]))
 	if not _gift.get("friend", 0) in ids:
@@ -3192,7 +3349,7 @@ func _gift_page(box: VBoxContainer, post: Dictionary) -> void:
 		amounts.add_child(button)
 	last.add_child(amounts)
 	last.add_child(send)
-	last.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 	box.add_child(last)
 	var rest := _label("You can send %d more %s today, one to each friend." % [left, "gift" if left == 1 else "gifts"], 17)
 	rest.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -3216,14 +3373,14 @@ func _shelf(prefix: String, goods: Array, chosen: String, on_pick: Callable) -> 
 
 func _item_choice(id: String, icon: String, note: String, group: ButtonGroup, on_press: Callable) -> Button:
 	var button := _choice(id, "", group, on_press)
-	button.custom_minimum_size = Vector2(98, 98)
+	button.custom_minimum_size = Vector2(100, 100)
 	var picture := _picture(icon, 60)
-	picture.position = Vector2(19, 6)
+	picture.position = Vector2(20, 9)
 	button.add_child(picture)
 	var text := _label(note, 16)
 	text.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	text.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	text.offset_bottom = -5
+	text.offset_bottom = -9
 	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.add_child(text)
 	return button
@@ -3272,7 +3429,7 @@ func open_bazaar(view: Dictionary) -> void:
 		words.custom_minimum_size.x = 520
 		words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		empty.add_child(words)
-		box.add_child(_button("Close", "Close", close_modal, BROWN))
+		_closable(box)
 		return
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 18)
@@ -3306,7 +3463,7 @@ func open_bazaar(view: Dictionary) -> void:
 		words.add_theme_constant_override("separation", 0)
 		words.add_child(_label("%s x%d" % [_catalog["items"][offer["item"]]["name"], offer["qty"]], 21))
 		var note := _label("from %s, %s each" % [offer["seller"], _coins_text(int(offer["price"]))], 16)
-		note.add_theme_color_override("font_color", Color("#ffd873"))
+		note.add_theme_color_override("font_color", Ui.ACCENT)
 		words.add_child(note)
 		card.add_child(words)
 		var buy := _button("BuyOffer_%d" % id, _coins_text(cost), func() -> void: action_requested.emit("buy_offer", {"offer": id}), GREEN)
@@ -3319,7 +3476,7 @@ func open_bazaar(view: Dictionary) -> void:
 	columns.add_child(shop)
 	_scrolled(shop, rows, "BazaarOffers", 400).custom_minimum_size = Vector2(610, 400)
 	box.add_child(_centered_line("You have %s. You can buy %d more times today." % [_coins_text(int(_state["coins"])), left] if left > 0 else "That is enough shopping for today. Come back tomorrow!"))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 func _coins_text(count: int) -> String:
@@ -3361,14 +3518,14 @@ func open_stall() -> void:
 		var wait: float = float(offer["endsAt"]) - clock.call()
 		var cost := _coins_text(int(offer["qty"]) * int(offer["price"]))
 		var note := _label("Sold for %s!" % cost if offer["sold"] else "%s, %s left" % [cost, duration(wait)] if wait > 0.0 else "Nobody bought it", 16)
-		note.add_theme_color_override("font_color", Color("#8fd06b") if offer["sold"] else Color("#ffd873"))
+		note.add_theme_color_override("font_color", Ui.GOOD if offer["sold"] else Ui.ACCENT)
 		words.add_child(note)
 		card.add_child(words)
 		if not offer["sold"]:
 			card.add_child(_button("TakeBack_%d" % id, "Take back", func() -> void: action_requested.emit("take_back", {"offer": id}), BROWN))
 	box.add_child(grid)
 	box.add_child(_centered_line("Your stall sells for you, also while you are away."))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 ## Picks what to sell, how many and for how much.
@@ -3462,17 +3619,17 @@ func open_sale() -> void:
 	last.add_theme_constant_override("separation", 12)
 	sell.custom_minimum_size.x = 420
 	last.add_child(sell)
-	last.add_child(_button("Back", "Back", func() -> void: open_stall.call_deferred(), BROWN))
+	_go_back(box, func() -> void: open_stall.call_deferred())
 	box.add_child(last)
 	box.add_child(_centered_line("What nobody buys in %d hours, you can take back." % int(rules["hours"])))
 	update.call()
 
 
 func _friend_row(rows: VBoxContainer, title: String, note: String, color: Color, buttons: Array) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	var row := _card(rows, 6)
 	var words := VBoxContainer.new()
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.alignment = BoxContainer.ALIGNMENT_CENTER
 	words.add_theme_constant_override("separation", 0)
 	words.add_child(_label(title, 20))
 	var line := _label(note, 16)
@@ -3481,7 +3638,6 @@ func _friend_row(rows: VBoxContainer, title: String, note: String, color: Color,
 	row.add_child(words)
 	for button: Button in buttons:
 		row.add_child(button)
-	rows.add_child(row)
 
 
 func _ask_unfriend(id: int, friend_name: String, list: Dictionary) -> void:
@@ -3529,7 +3685,7 @@ func open_adoption(kind := "") -> void:
 	for coat: String in fine + coats.filter(func(each: String) -> bool: return not each in fine):
 		var card := _card(grid)
 		if coat in fine:
-			(card.get_parent() as PanelContainer).add_theme_stylebox_override("panel", _box(Color("#3a2352"), 14, 8, GOLD, 3))
+			(card.get_parent() as PanelContainer).add_theme_stylebox_override("panel", Ui.card(8, Ui.FINE))
 		card.add_child(_picture("%s_%s" % [kind, coat], 104 if coats.size() > 3 else 150))
 		var side := VBoxContainer.new()
 		side.custom_minimum_size.x = 164
@@ -3537,13 +3693,12 @@ func open_adoption(kind := "") -> void:
 		side.add_child(_label(about["coats"][coat], 19))
 		if coat in fine:
 			var tag := _label("Premium", 15)
-			tag.add_theme_color_override("font_color", Color("#ffd873"))
+			tag.add_theme_color_override("font_color", Ui.ACCENT)
 			side.add_child(tag)
 		var given := _is_given(kind, coat)
 		var take := _button("Adopt_%s_%s" % [kind, coat], "Take it home" if given else _number(_pet_price(kind, coat)), open_adopt.bind(kind, coat, about["names"][coats.find(coat)]), GREEN)
 		if not given:
-			take.icon = load("res://art/cash.png")
-			take.add_theme_constant_override("icon_max_width", 32)
+			Ui.icon(take, load("res://art/cash.png"), 32.0)
 		take.disabled = full
 		side.add_child(take)
 		card.add_child(side)
@@ -3561,7 +3716,7 @@ func open_adoption(kind := "") -> void:
 	last.add_theme_constant_override("separation", 12)
 	if kind == "dog" and not _state["petRules"]["licensed"]:
 		last.add_child(_button("License", "Town license for dogs", open_license.bind(open_adoption), BLUE))
-	last.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 	box.add_child(last)
 
 
@@ -3600,7 +3755,7 @@ func open_adopt(kind: String, coat: String, idea: String) -> void:
 			var called := edit.text.strip_edges()
 			close_modal()
 			action_requested.emit("adopt_pet", {"kind": kind, "coat": coat, "name": called}), GREEN))
-	box.add_child(_button("Back", "Back", open_adoption, BROWN))
+	_go_back(box, open_adoption)
 
 
 ## Says how much is missing, and where to get it.
@@ -3612,10 +3767,10 @@ func _too_little(box: Container, cost: int) -> void:
 # --- LlamaCash: real money. The server gives it once the payment has arrived; these panels cannot. ---
 
 func _cash_button(id: String) -> Button:
-	var button := _button(id, _number(int(_state["cash"])) if _state else "0", func() -> void: cash_pressed.emit(), Color("#5a3a86"))
-	button.icon = load("res://art/cash.png")
-	button.add_theme_constant_override("icon_max_width", 32)
+	var button := _button(id, _number(int(_state["cash"])) if _state else "0", func() -> void: cash_pressed.emit(), Ui.PURPLE)
 	button.tooltip_text = "LlamaCash"
+	if id != "Cash":  # that one has it over its end
+		Ui.icon(button, load("res://art/cash.png"), 32.0)
 	return button
 
 
@@ -3659,7 +3814,7 @@ func open_cash(wallet: Dictionary) -> void:
 	last.add_child(_button("SeePets", "Premium pets", open_adoption.bind("llama"), BLUE))
 	if not wallet["history"].is_empty():
 		last.add_child(_button("CashHistory", "History", open_cash_history.bind(wallet), BROWN))
-	last.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 	box.add_child(last)
 
 
@@ -3681,7 +3836,7 @@ func open_cash_history(wallet: Dictionary) -> void:
 		line.add_child(_label("%+d" % int(entry["amount"]), 20))
 		list.add_child(line)
 	_scrolled(box, list, "cash_history", 360.0)
-	box.add_child(_button("Back", "Back", open_cash.bind(wallet), BROWN))
+	_go_back(box, open_cash.bind(wallet))
 
 
 ## While the player pays in the browser. The game keeps asking the server until it arrives.
@@ -3695,7 +3850,7 @@ func open_paying(pesos: int, url: String) -> void:
 	box.add_child(_centered_line("Pay on the page that opened in your browser, then come back here.\nYour LlamaCash arrives by itself, usually within a minute."))
 	box.add_child(_button("OpenPayment", "Open the payment page", func() -> void: payment_page_pressed.emit(url), GREEN))
 	box.add_child(_button("CheckPayment", "I have paid", func() -> void: payment_checked.emit(), BLUE))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 ## One button with a face for each pet.
@@ -3708,9 +3863,8 @@ func _my_pets(box: Container, shown := -1) -> void:
 	line.add_theme_constant_override("h_separation", 12)
 	line.add_theme_constant_override("v_separation", 8)
 	for pet: Dictionary in _state["pets"]:
-		var face := _button("Pet_%d" % pet["id"], pet["name"], open_pet.bind(int(pet["id"])), GOLD if pet["along"] else BROWN)
-		face.icon = load("res://art/%s_%s.png" % [pet["kind"], pet["coat"]])
-		face.add_theme_constant_override("icon_max_width", 44)
+		var face := _button("Pet_%d" % pet["id"], pet["name"], open_pet.bind(int(pet["id"])), Ui.ORANGE if pet["along"] else BROWN)
+		Ui.icon(face, load("res://art/%s_%s.png" % [pet["kind"], pet["coat"]]), 42.0)
 		face.disabled = int(pet["id"]) == shown
 		line.add_child(face)
 	box.add_child(line)
@@ -3740,7 +3894,7 @@ func open_pet(id: int) -> void:
 	hearts.name = "Bond"
 	for i in most:
 		var heart := _picture("heart", 34)
-		heart.modulate = Color.WHITE if i < int(pet["bond"]) else Color(0.12, 0.1, 0.09, 0.7)
+		heart.modulate = Color.WHITE if i < int(pet["bond"]) else Color(0.36, 0.24, 0.13, 0.3)
 		hearts.add_child(heart)
 	side.add_child(hearts)
 	var ready: bool = clock.call() >= pet["cuddleAt"]
@@ -3786,12 +3940,12 @@ func open_pet(id: int) -> void:
 	for button: Button in ways.get_children():
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_my_pets(box, id)
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 func _license_row(box: Container, back: Callable) -> void:
 	if not _state["petRules"]["licensed"]:
-		box.add_child(_button("License", "Take your dog to town", open_license.bind(back), Color("#5a3a86")))
+		box.add_child(_button("License", "Take your dog to town", open_license.bind(back), Ui.PURPLE))
 
 
 func open_license(back: Callable) -> void:
@@ -3812,7 +3966,7 @@ func open_license(back: Callable) -> void:
 		_too_little(box, cost)
 	else:
 		box.add_child(_button("BuyLicense", "Get the license for %d LlamaCash" % cost, func() -> void: action_requested.emit("buy_license", {}), GREEN))
-	box.add_child(_button("Back", "Back", back, BROWN))
+	_go_back(box, back)
 
 
 func open_vet() -> void:
@@ -3847,7 +4001,7 @@ func open_vet() -> void:
 	var price := int(_catalog["items"][medicine]["buyPrice"])
 	_trade_buttons(_row(box, medicine, "Animal medicine\nHeals one animal at home", 230), "%d coins\nYou have %d" % [price, owned(medicine)], "buy", medicine, [["1", 1], ["5", 5]], int(_state["coins"]) / price, 120)
 	box.add_child(_label("An animal that feels ill gives nothing until it is well.\nIt also gets better by itself after %d hours." % _catalog["vet"]["restHours"], 18))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 func open_store() -> void:
@@ -3875,7 +4029,7 @@ func open_store() -> void:
 		var mine := once and owned(item) > 0
 		_trade_buttons(card, "Yours" if mine else "%d coins\nYou have %d" % [price, owned(item)], "buy", item, good[2], 0 if mine else int(_state["coins"]) / price, 120)
 	box.add_child(_centered_line("Nita: Place the sprinkler with Build. The rest is next to your seeds."))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 ## Everything the player can get on: vehicles, and horses that are grown.
@@ -3920,7 +4074,7 @@ func _toggle_ride() -> void:
 		for one: Dictionary in rides:
 			var button := _button("Ride_" + one["id"], "", func() -> void:
 				close_modal()
-				ride_pressed.emit(one["on"]), BROWN)
+				ride_pressed.emit(one["on"]), Ui.CREAM)
 			button.custom_minimum_size = Vector2(150, 150)
 			var picture := _picture(one["art"], 104)
 			picture.position = Vector2(23, 6)
@@ -3933,7 +4087,7 @@ func _toggle_ride() -> void:
 			button.add_child(text)
 			row.add_child(button)
 		box.add_child(row)
-		box.add_child(_button("Close", "Close", close_modal, BROWN))
+		_closable(box)
 
 
 ## Every horse with its name, its coat and its cloth.
@@ -4007,7 +4161,7 @@ func open_stable() -> void:
 		ride.disabled = not on and (left > 0.0 or is_sick(horse))
 		card.add_child(ride)
 	box.add_child(_centered_line("A horse is the fastest way to get around: %d%% faster than walking." % roundi((float(rules["speed"]) - 1.0) * 100.0)))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 func open_vehicles() -> void:
@@ -4052,7 +4206,7 @@ func open_vehicles() -> void:
 		card.add_child(side)
 	box.add_child(grid)
 	box.add_child(_centered_line("Joy: You buy it once and keep it. No fuel needed!"))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 func open_bank() -> void:
@@ -4069,7 +4223,7 @@ func open_bank() -> void:
 	side.add_child(_label("Your savings", 19))
 	var total := _label("%s coins" % _number(saved), 38)
 	total.name = "Saved"
-	total.add_theme_color_override("font_color", Color("#ffd873"))
+	total.add_theme_color_override("font_color", Ui.ACCENT)
 	side.add_child(total)
 	var promise := "Put some coins in, and they grow a little every night."
 	if int(bank["next"]) > 0:
@@ -4092,7 +4246,7 @@ func open_bank() -> void:
 			button.disabled = part[1] < 1 or part[1] > way[2]
 			row.add_child(button)
 	box.add_child(_centered_line("Ramon: You earn %d%% every night, up to %d coins.\nYou can take your coins out any time." % [rules["percent"], rules["mostPerDay"]]))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 func open_fishing_shop() -> void:
@@ -4107,7 +4261,7 @@ func open_fishing_shop() -> void:
 	for fish: String in _catalog["fishing"]["fish"]:
 		_sell_row(rows, fish, "%s\n%s" % [_catalog["items"][fish]["name"], _catalog["fishing"]["fish"][fish]["hint"]], 170)
 	box.add_child(_label("Press Fish to go to the dock. Tap when the float dips.", 18))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 func _sell_row(parent: Container, item: String, title: String, width := 150) -> void:
@@ -4129,7 +4283,7 @@ func is_tired() -> bool:
 func _draw_energy() -> void:
 	_energy_bar.max_value = _catalog["energy"]["max"]
 	_energy_bar.value = energy()
-	_energy_bar.add_theme_stylebox_override("fill", _box(Color("#5fa83c") if boost_left() > 0.0 else Color("#c2512f") if is_tired() else Color("#d99a22"), 10, 0))
+	_energy_bar.add_theme_stylebox_override("fill", Ui.juice(GREEN if boost_left() > 0.0 else RED if is_tired() else Ui.GOLD))
 	_energy_text.text = "%d / %d" % [energy(), _catalog["energy"]["max"]]
 
 
@@ -4176,7 +4330,7 @@ func open_hospital() -> void:
 	_trade_buttons(_row(box, item, "Vitamins\nWork without using energy", 230), "%d coins\nYou have %d" % [price, owned(item)], "buy", item, [["1", 1], ["5", 5]], int(_state["coins"]) / price, 120)
 	if owned(item) > 0 or boost_left() > 0.0:
 		_vitamins_row(box)
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 ## What is in the bag to eat.
@@ -4199,7 +4353,7 @@ func open_energy() -> void:
 	else:
 		grid.free()
 		box.add_child(_label("Nothing to eat in your bag. Grow tomatoes or carrots, make food\nunder Craft, or visit the Cafe or the Restaurant in town.", 18))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 ## The Cafe or the Restaurant.
@@ -4215,7 +4369,7 @@ func open_menu(building: String) -> void:
 	_update_modal = func() -> void:
 		note.text = "You are full of energy. Come back when you are hungry!" if energy() >= int(_catalog["energy"]["max"]) else "Your energy: %d of %d" % [energy(), _catalog["energy"]["max"]]
 	_update_modal.call()
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 func _food(parent: Container, item: String, title: String, gives: int, text: String, action: String, affordable: bool) -> void:
@@ -4227,7 +4381,7 @@ func _food(parent: Container, item: String, title: String, gives: int, text: Str
 	words.alignment = BoxContainer.ALIGNMENT_CENTER
 	words.add_child(_label(title, 20))
 	var note := _label("+%d energy" % gives, 16)
-	note.add_theme_color_override("font_color", Color("#ffd873"))
+	note.add_theme_color_override("font_color", Ui.ACCENT)
 	words.add_child(note)
 	row.add_child(words)
 	var button := _button("%s_%s" % [action, item], text, func() -> void: action_requested.emit(action, {"item": item}), GREEN)
@@ -4279,13 +4433,13 @@ func open_craft() -> void:
 	_scrolled(box, grid, "Craft", 418 if locked == 0 else 384)
 	if locked > 0:
 		box.add_child(_centered_line("The Craft Shop in town has %d more recipe%s." % [locked, "" if locked == 1 else "s"]))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 	_update_modal = func() -> void:
 		for i in crafts.size():
 			var left: float = crafts[i]["readyAt"] - clock.call()
 			var what := "x%d" % crafts[i]["qty"] if room > 3 else "%d %s" % [crafts[i]["qty"], _catalog["items"][crafts[i]["item"]]["name"]]
 			times[i].text = "%s\n%s" % [what, duration(left) if left > 0.0 else "Ready!"]
-			times[i].add_theme_color_override("font_color", TEXT if left > 0.0 else Color("#8fd06b"))
+			times[i].add_theme_color_override("font_color", Ui.INK if left > 0.0 else Ui.GOOD)
 		take.disabled = _finished_crafts() == 0
 	_update_modal.call()
 
@@ -4303,7 +4457,7 @@ func open_craft_shop() -> void:
 	var table := _card(box)
 	for i in int(rules["spots"]) + rules["spotPrices"].size():
 		var pot := _picture("cooking_pot", 62)
-		pot.modulate = Color.WHITE if i < spots else Color(0.12, 0.1, 0.09, 0.75)
+		pot.modulate = Color.WHITE if i < spots else Color(0.36, 0.24, 0.13, 0.3)
 		table.add_child(pot)
 	var words := _label("You can make %d things at once." % spots, 19)
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -4343,7 +4497,7 @@ func open_craft_shop() -> void:
 		card.add_child(buy)
 	_scrolled(box, grid, "CraftShop", 336.0)
 	box.add_child(_centered_line("Tonyo: Learn a recipe once, then make it at home as often as you like."))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 func _recipe(grid: GridContainer, item: String, has_spot: bool) -> void:
@@ -4365,7 +4519,7 @@ func _recipe(grid: GridContainer, item: String, has_spot: bool) -> void:
 		most = mini(most, owned(need) / each)
 		needs.add_child(_picture(need, 28))
 		var count := _label("%d/%d " % [owned(need), each], 17)
-		count.add_theme_color_override("font_color", Color("#8fd06b") if owned(need) >= each else Color("#ff9a86"))
+		count.add_theme_color_override("font_color", Ui.GOOD if owned(need) >= each else Ui.BAD)
 		needs.add_child(count)
 	for qty: int in [1, int(_catalog["craft"]["batch"])]:
 		var button := _button("Make_%d_%s" % [qty, item], "Make %d" % qty, func() -> void: action_requested.emit("craft", {"item": item, "qty": qty}), BLUE)
@@ -4375,9 +4529,9 @@ func _recipe(grid: GridContainer, item: String, has_spot: bool) -> void:
 		row.add_child(button)
 
 
-func _card(parent: Container) -> HBoxContainer:
+func _card(parent: Container, padding := 8) -> HBoxContainer:
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 14, 8, GOLD.darkened(0.3), 2))
+	card.add_theme_stylebox_override("panel", Ui.card(padding))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	card.add_child(row)
@@ -4396,7 +4550,7 @@ func open_inventory() -> void:
 		if owned(item) == 0:
 			continue
 		var cell := PanelContainer.new()
-		cell.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 14, 10, GOLD.darkened(0.3), 2))
+		cell.add_theme_stylebox_override("panel", Ui.card(10))
 		var stack := VBoxContainer.new()
 		stack.custom_minimum_size.x = 120
 		var picture := _picture(item.trim_suffix("_seed"), 64)
@@ -4412,7 +4566,7 @@ func open_inventory() -> void:
 		grid.free()
 	else:
 		_scrolled(box, grid, "Inventory", 460)
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 
 
 func _trade_buttons(row: HBoxContainer, text: String, action: String, item: String, choices: Array, limit: int, width := 160) -> void:
@@ -4422,8 +4576,9 @@ func _trade_buttons(row: HBoxContainer, text: String, action: String, item: Stri
 	for choice: Array in choices:
 		var qty: int = choice[1]
 		var button := _button("%s_%s_%s" % [action, choice[0], item], "%s %s" % [action.capitalize(), choice[0]],
-				func() -> void: action_requested.emit(action, {"item": item, "qty": qty}), BLUE if action == "buy" else GREEN)
-		button.custom_minimum_size.x = 92
+				func() -> void: action_requested.emit(action, {"item": item, "qty": qty}), Ui.ORANGE if action == "buy" else GREEN)
+		button.custom_minimum_size = Vector2(104, 54)
+		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		button.disabled = qty > limit
 		row.add_child(button)
 
@@ -4432,106 +4587,122 @@ func _trade_buttons(row: HBoxContainer, text: String, action: String, item: Stri
 
 
 func _build_profile() -> void:
+	var middle := Vector2.ONE * PORTRAIT / 2.0
 	var row := HBoxContainer.new()
-	row.position = Vector2(20, 14)
-	row.add_theme_constant_override("separation", -14)
+	row.position = Vector2(12, 8)
+	row.add_theme_constant_override("separation", -34)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var frame := Panel.new()
-	frame.custom_minimum_size = Vector2(84, 84)
-	frame.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
-	frame.add_theme_stylebox_override("panel", _box(Color("#8fc4dd"), 42, 0))
-	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_portrait = SubViewport.new()
-	_portrait.size = Vector2i(168, 168)
+	_portrait.size = Vector2i(256, 256)
 	_portrait.own_world_3d = true
 	_portrait.transparent_bg = true
 	_portrait.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	frame.add_child(_portrait)
-	var picture := TextureRect.new()
-	picture.texture = _portrait.get_texture()
-	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	picture.set_anchors_preset(Control.PRESET_FULL_RECT)
-	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.add_child(picture)
 	var holder := Control.new()
-	holder.custom_minimum_size = Vector2(84, 84)
+	holder.custom_minimum_size = Vector2.ONE * PORTRAIT
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.z_index = 1
-	holder.add_child(frame)
-	frame.size = Vector2(84, 84)
-	var ring := Panel.new()
-	ring.size = Vector2(84, 84)
-	ring.add_theme_stylebox_override("panel", _box(Color.TRANSPARENT, 42, 0, GOLD, 4))
-	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	holder.add_child(ring)
-	# How far it is to the next level, around the portrait, and the level on it.
+	holder.add_child(_portrait)
+	_face = TextureRect.new()
+	_face.name = "Face"
+	_face.texture = _portrait.get_texture()
+	_face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_face.position = Vector2(10, 10)
+	_face.size = Vector2.ONE * (PORTRAIT - 20.0)
+	_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	Ui.round_picture(_face, _face.size, _face.size.x / 2.0, Color("#7fd0f7"), Color("#d8f3ff"))
+	holder.add_child(_face)
+	# How far it is to the next level, on the wood around the picture, and the level below it.
 	_level_ring = Control.new()
-	_level_ring.size = Vector2(84, 84)
+	_level_ring.size = Vector2.ONE * PORTRAIT
 	_level_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_level_ring.draw.connect(func() -> void:
+		_level_ring.draw_texture_rect(load("res://art/ui/ring.png"), Rect2(Vector2.ZERO, _level_ring.size), false)
 		if _state.has("level") and _state["level"]["to"] != null:
 			var now: Dictionary = _state["level"]
 			var part := float(now["points"] - now["from"]) / float(now["to"] - now["from"])
-			_level_ring.draw_arc(Vector2(42, 42), 40.0, -PI / 2.0, TAU - PI / 2.0, 64, Color("#3a2a1a"), 5.0, true)
+			var far := PORTRAIT * 0.45
+			_level_ring.draw_arc(middle, far, 0.0, TAU, 72, Color("#2b1508"), 7.0, true)
 			if part > 0.0:
-				_level_ring.draw_arc(Vector2(42, 42), 40.0, -PI / 2.0, -PI / 2.0 + TAU * part, 64, Color("#8fdc4a"), 5.0, true))
+				_level_ring.draw_arc(middle, far, PI / 2.0, PI / 2.0 + TAU * part, 72, Color("#8fe043"), 5.0, true))
 	holder.add_child(_level_ring)
-	_level = _label("", 15)
+	_level = _label("", 22)
 	_level.name = "Level"
-	_level.add_theme_stylebox_override("normal", _box(Color("#3d7f2e"), 10, 2, GOLD, 2))
+	_level.add_theme_font_override("font", Ui.font(700))
+	_level.add_theme_color_override("font_color", Color("#5a2c05"))
+	_level.add_theme_constant_override("outline_size", 0)
+	_level.add_theme_stylebox_override("normal", Ui.flat(Ui.GOLD, 13, 1, Color("#7a430d"), 3))
 	_level.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_level.position = Vector2(14, 66)
-	_level.size = Vector2(56, 24)
+	_level.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_level.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_level.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_level.offset_bottom = 5
+	_level.custom_minimum_size.x = 44
 	_level.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(_level)
 	row.add_child(holder)
-	_name = _label("", 22)
-	_name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var plate := _box(DARK, 14, 8, GOLD.darkened(0.25), 2)
-	plate.content_margin_left = 28
-	plate.content_margin_right = 20
+	var plates := VBoxContainer.new()
+	plates.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plates.add_theme_constant_override("separation", 4)
+	var above := Control.new()
+	above.custom_minimum_size.y = 6
+	above.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plates.add_child(above)
+	_name = _label("", 23)
+	_name.custom_minimum_size = Vector2(236, 48)
+	_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var plate := Ui.plate(24.0, 0.0)
+	plate.content_margin_left = 46
 	_name.add_theme_stylebox_override("normal", plate)
-	row.add_child(_name)
-	_play.add_child(row)
-	_guest_note = _label("Guest: tap to save", 14)
-	_guest_note.position = Vector2(112, 76)
-	_guest_note.add_theme_color_override("font_color", Color("#ffd873"))
-	_play.add_child(_guest_note)
-	var touch := Button.new()
-	touch.name = "Account"
-	touch.flat = true
-	touch.focus_mode = Control.FOCUS_NONE
-	touch.position = Vector2(16, 10)
-	touch.size = Vector2(230, 90)
-	for style: String in ["normal", "hover", "pressed"]:
-		touch.add_theme_stylebox_override(style, StyleBoxEmpty.new())
-	touch.pressed.connect(open_account)
-	_play.add_child(touch)
+	plates.add_child(_name)
 	var energy_button := Button.new()
 	energy_button.name = "Energy"
 	energy_button.focus_mode = Control.FOCUS_NONE
-	energy_button.size = Vector2(178, 46)
+	energy_button.custom_minimum_size = Vector2(236, 44)
 	for style: String in ["normal", "hover", "pressed"]:
-		energy_button.add_theme_stylebox_override(style, _box(DARK, 14, 0, GOLD.darkened(0.25), 2))
-	var bolt := _picture("energy", 32)
-	bolt.position = Vector2(8, 7)
-	energy_button.add_child(bolt)
+		energy_button.add_theme_stylebox_override(style, Ui.plate())
+	Ui.springy(energy_button)
 	_energy_bar = ProgressBar.new()
 	_energy_bar.show_percentage = false
 	_energy_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_energy_bar.position = Vector2(44, 11)
-	_energy_bar.size = Vector2(122, 24)
-	_energy_bar.add_theme_stylebox_override("background", _box(Color(0.12, 0.09, 0.06), 10, 0))
+	_energy_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_energy_bar.offset_left = 74
+	_energy_bar.offset_right = -15
+	_energy_bar.offset_top = 11
+	_energy_bar.offset_bottom = -11
+	_energy_bar.add_theme_stylebox_override("background", Ui.bar(Color("#120903"), Color("#2b170a")))
 	_energy_text = _centered("")
-	_energy_text.add_theme_font_size_override("font_size", 16)
+	_energy_text.add_theme_font_size_override("font_size", 17)
 	_energy_bar.add_child(_energy_text)
 	energy_button.add_child(_energy_bar)
+	var bolt := _picture("energy", 46)
+	bolt.position = Vector2(34, -1)
+	energy_button.add_child(bolt)
 	energy_button.pressed.connect(open_energy)
-	_play.add_child(energy_button)
-	# Names differ in length, so stay just behind the name.
-	var follow_name := func() -> void: energy_button.position = Vector2(row.position.x + row.size.x + 12, 33)
-	row.resized.connect(follow_name)
-	follow_name.call()
+	plates.add_child(energy_button)
+	row.add_child(plates)
+	_play.add_child(row)
+	_guest_note = _label("Guest: tap to save", 15)
+	_guest_note.position = Vector2(162, 107)
+	_guest_note.add_theme_color_override("font_color", Ui.SUN)
+	_play.add_child(_guest_note)
+	# The picture and the name open the account.
+	for spot: Rect2 in [Rect2(8, 6, 146, 146), Rect2(154, 12, 220, 52)]:
+		var touch := Button.new()
+		touch.name = "Account" if spot.position.x < 100.0 else "AccountName"
+		touch.flat = true
+		touch.focus_mode = Control.FOCUS_NONE
+		touch.position = spot.position
+		touch.size = spot.size
+		for style: String in ["normal", "hover", "pressed"]:
+			touch.add_theme_stylebox_override(style, StyleBoxEmpty.new())
+		touch.pressed.connect(open_account)
+		_play.add_child(touch)
+
+
+## Their picture from Facebook, or the farmer again when there is none.
+func show_face(picture: Texture2D) -> void:
+	_face.texture = picture if picture else _portrait.get_texture()
 
 
 func _draw_portrait(look: Dictionary) -> void:
@@ -4541,7 +4712,10 @@ func _draw_portrait(look: Dictionary) -> void:
 	model.dress(look)
 	model.rotation.y = 0.35
 	_portrait.add_child(model)
-	_light_up(_portrait, Color("#8fc4dd"))
+	if Hero.is_one(look):
+		Hero.light_up(_portrait)
+	else:
+		_light_up(_portrait)
 	var lens := Camera3D.new()
 	lens.fov = 26.0
 	lens.position = Vector3(0, 1.56, 1.5)
@@ -4562,14 +4736,13 @@ func _take_picture(scene: SubViewport) -> void:
 		scene.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 
-func _light_up(scene: SubViewport, background: Color) -> void:
+func _light_up(scene: SubViewport) -> void:
+	scene.transparent_bg = true
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-35, -30, 0)
 	scene.add_child(light)
 	var world := WorldEnvironment.new()
 	world.environment = Environment.new()
-	world.environment.background_mode = Environment.BG_COLOR
-	world.environment.background_color = background
 	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	world.environment.ambient_light_color = Color.WHITE
 	world.environment.ambient_light_energy = 0.5
@@ -4578,10 +4751,12 @@ func _light_up(scene: SubViewport, background: Color) -> void:
 
 func _build_top_right() -> void:
 	var column := VBoxContainer.new()
-	column.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
+	column.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
+	column.offset_top = 6
 	column.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	column.add_theme_constant_override("separation", 4)
+	column.add_theme_constant_override("separation", 5)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	minimap.size_flags_horizontal = Control.SIZE_SHRINK_END  # also over a long name
 	column.add_child(minimap)
 	var over := Button.new()  # a tap on the small map opens the big one
 	over.name = "Map"
@@ -4592,34 +4767,47 @@ func _build_top_right() -> void:
 		over.add_theme_stylebox_override(style, StyleBoxEmpty.new())
 	over.pressed.connect(open_map)
 	minimap.add_child(over)
-	for text: String in ["My Farm", ""]:
-		var tag := _label(text, 17)
-		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		tag.add_theme_stylebox_override("normal", _box(DARK, 12, 5, GOLD.darkened(0.25), 2))
-		column.add_child(tag)
-		_place = _clock if _clock else tag
-		_clock = tag
+	var hang := MarginContainer.new()  # the sign hangs over the lower edge of the map
+	hang.add_theme_constant_override("margin_top", -32)
+	hang.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hang.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_place = _label("My Farm", 19)
+	_place.add_theme_font_override("font", Ui.font(700))
+	_place.custom_minimum_size = Vector2(150, 40)
+	_place.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_place.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place.add_theme_stylebox_override("normal", Ui.sign(22.0))
+	hang.add_child(_place)
+	column.add_child(hang)
 	_weather = Button.new()
 	_weather.name = "Weather"
 	_weather.focus_mode = Control.FOCUS_NONE
-	_weather.add_theme_font_size_override("font_size", 17)
-	_weather.add_theme_constant_override("icon_max_width", 34)
-	_weather.custom_minimum_size.y = 46
+	_weather.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_weather.custom_minimum_size = Vector2(156, 44)
 	for style: String in ["normal", "hover", "pressed"]:
-		_weather.add_theme_stylebox_override(style, _box(DARK, 12, 3, GOLD.darkened(0.25), 2))
+		_weather.add_theme_stylebox_override(style, Ui.plate(14.0, 2.0))
+	Ui.springy(_weather)
 	_weather.pressed.connect(open_weather)
-	column.add_child(_weather)
+	var under := MarginContainer.new()
+	under.size_flags_horizontal = Control.SIZE_SHRINK_END
+	under.add_theme_constant_override("margin_right", 13)
+	under.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	under.add_child(_weather)
+	column.add_child(under)
 	_festival = Button.new()
 	_festival.name = "Festival"
 	_festival.focus_mode = Control.FOCUS_NONE
 	_festival.visible = false
-	_festival.add_theme_font_size_override("font_size", 17)
-	_festival.add_theme_constant_override("icon_max_width", 34)
-	_festival.custom_minimum_size.y = 46
-	for style: String in ["normal", "hover", "pressed"]:
-		_festival.add_theme_stylebox_override(style, _box(Color("#8a2f3a"), 12, 3, GOLD, 2))
+	_festival.custom_minimum_size.y = 48
+	_festival.size_flags_horizontal = Control.SIZE_SHRINK_END
+	Ui.paint(_festival, Ui.ORANGE, 16.0, 4.0)
+	Ui.springy(_festival)
 	_festival.pressed.connect(open_festival)
 	column.add_child(_festival)
+	for button: Button in [_weather, _festival]:
+		button.add_theme_font_override("font", Ui.font())
+		button.add_theme_font_size_override("font_size", 18)
+		button.add_theme_constant_override("icon_max_width", 32)
 	_play.add_child(column)
 	var ticker := Timer.new()
 	ticker.wait_time = 1.0
@@ -4628,34 +4816,57 @@ func _build_top_right() -> void:
 	add_child(ticker)
 	_tick()
 
-	var purse := PanelContainer.new()
-	purse.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	purse.offset_right = -186
-	purse.offset_left = -186
-	purse.offset_top = 18
-	purse.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	purse.add_theme_stylebox_override("panel", _box(DARK, 22, 4, GOLD.darkened(0.25), 2))
-	purse.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	row.add_child(_picture("coin", 36))
-	_coins = _label("", 22)
-	_coins.custom_minimum_size.x = 70
-	_coins.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	row.add_child(_coins)
-	purse.add_child(row)
-	_play.add_child(purse)
+	_coins = _label("", 23)
 	_cash = _cash_button("Cash")
-	_cash.add_theme_font_size_override("font_size", 20)
-	_cash.custom_minimum_size = Vector2(0, 46)
+	_cash.text = "0"
+	var purse := PanelContainer.new()
+	var plate := Ui.plate(18.0, 0.0)
+	plate.content_margin_left = 48
+	plate.content_margin_right = 20
+	purse.add_theme_stylebox_override("panel", plate)
+	purse.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_coins.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_coins.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	purse.add_child(_coins)
 	for style: String in ["normal", "hover", "pressed"]:
-		_cash.add_theme_stylebox_override(style, _box(Color("#4a2f70") if style == "normal" else Color("#5f3f8e"), 22, 5, GOLD.darkened(0.1), 2))
-	_cash.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_cash.offset_right = -186
-	_cash.offset_left = -186
-	_cash.offset_top = 70
-	_cash.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_play.add_child(_cash)
+		var room := Ui.plate(18.0, 0.0)
+		room.content_margin_left = 48
+		room.content_margin_right = 36
+		_cash.add_theme_stylebox_override(style, room)
+	_cash.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_cash.remove_meta("edge")
+	_cash.add_theme_font_override("font", Ui.font())
+	_cash.add_theme_font_size_override("font_size", 23)
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+		_cash.add_theme_color_override(state, Ui.BRIGHT)
+	_cash.set_meta("ink", Ui.DARK)
+	for each: Array in [[purse, 14, "coin"], [_cash, 66, "cash"]]:
+		var control: Control = each[0]
+		control.custom_minimum_size = Vector2(176, 48)
+		control.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		control.offset_right = -206
+		control.offset_left = -206
+		control.offset_top = each[1]
+		control.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		_play.add_child(control)
+		var held := Control.new()  # the coin leans over the left end of the plate, also in a container
+		held.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		control.add_child(held)
+		var picture := _picture(each[2], 50)
+		picture.position = Vector2(-54 if control is Container else -6, -1)
+		held.add_child(picture)
+	var more := Button.new()
+	more.name = "CashPlus"
+	more.focus_mode = Control.FOCUS_NONE
+	more.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	Ui.disc(more, "green")
+	Ui.glyph(more, "plus", 7.0)
+	more.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	more.offset_left = -31
+	more.offset_right = 7
+	more.offset_top = -19
+	more.offset_bottom = 19
+	_cash.add_child(more)
 
 
 func _tick() -> void:
@@ -4673,9 +4884,9 @@ func _tick() -> void:
 
 func _draw_sky() -> void:
 	var hour := Daylight.hour_at(clock.call(), _catalog)
-	_clock.text = _hour_text(hour)
 	var kind := Daylight.weather_at(clock.call(), _state["weather"])
-	_weather.text = _weather_name(kind, hour)
+	_weather.text = _hour_text(hour)
+	_weather.tooltip_text = _weather_name(kind, hour)
 	_weather.icon = load("res://art/%s.png" % _weather_icon(kind, hour))
 
 
@@ -4703,7 +4914,7 @@ func open_weather() -> void:
 	var times: Array[Label] = []
 	for slot: Dictionary in forecast:
 		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 14, 10, GOLD.darkened(0.3), 2))
+		card.add_theme_stylebox_override("panel", Ui.card(10))
 		var stack := VBoxContainer.new()
 		stack.custom_minimum_size.x = 120
 		card.add_child(stack)
@@ -4721,7 +4932,7 @@ func open_weather() -> void:
 			if line is Label:
 				(line as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_label("Rain and storms water your field: crops grow %s times as fast.\nStorms never harm your farm. Everyone has the same weather." % _catalog["weather"]["kinds"]["rain"]["growth"], 18))
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
 	_update_modal = func() -> void:
 		var passed: bool = forecast.size() > 1 and clock.call() >= forecast[1]["from"]
 		if passed and _state["weather"] != forecast:
@@ -4741,7 +4952,7 @@ func open_map() -> void:
 	for spot: Array in [["forest", "Forest", "Wood, mushrooms,\nflowers and berries"], ["barangay", "Community farm", "Grow food together\nfor the festival"], ["town", "Town", "Shops, food, fishing\nand other players"], ["farm", "My farm", "Your field, animals\nand house"]]:
 		var card := PanelContainer.new()
 		var here: bool = _where == spot[0]
-		card.add_theme_stylebox_override("panel", _box(Color(0.24, 0.18, 0.12), 14, 14, GOLD if here else GOLD.darkened(0.3), 2))
+		card.add_theme_stylebox_override("panel", Ui.card(14, Ui.PICKED if here else Ui.CARD, GREEN if here else Ui.CARD_EDGE))
 		var stack := VBoxContainer.new()
 		stack.custom_minimum_size.x = 212
 		stack.add_theme_constant_override("separation", 8)
@@ -4758,54 +4969,137 @@ func open_map() -> void:
 		stack.add_child(go)
 		row.add_child(card)
 	box.add_child(row)
-	box.add_child(_button("Close", "Close", close_modal, BROWN))
+	_closable(box)
+
+
+## One press to plow, and one more to stop. It costs nothing.
+func _toggle_plowing() -> void:
+	if is_laying():
+		stop_building()
+	elif _state["layout"]["settled"]:
+		_start_building("soil")
 
 
 func _build_sidebar() -> void:
-	var panel := PanelContainer.new()
-	panel.position = Vector2(16, 108)
-	panel.add_theme_stylebox_override("panel", _box(DARK, 16, 6, GOLD.darkened(0.35), 2))
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 0)
-	panel.add_child(column)
-	for id: String in ["quests", "build", "inventory", "craft", "social"]:
-		var press: Callable = {"quests": open_quests, "build": open_build, "inventory": open_inventory, "craft": open_craft, "social": func() -> void: social_pressed.emit()}[id]
-		var item := _icon_button(id, id.capitalize(), press, 48)
+	column.position = Vector2(20, 166)
+	column.add_theme_constant_override("separation", 5)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for id: String in ["quests", "build", "inventory", "craft", "social", "plow"]:
+		var press: Callable = {"quests": open_quests, "build": open_build, "inventory": open_inventory, "craft": open_craft, "social": func() -> void: social_pressed.emit(), "plow": _toggle_plowing}[id]
+		var item := _icon_button(id, {"inventory": "Bag", "social": "Friends"}.get(id, id.capitalize()), press, 76)
+		if id == "plow":
+			item.name = "PlowNow"
+			_plow_button = item
 		column.add_child(item)
 		if id in ["craft", "social"]:
-			var badge := _label("", 15)
-			badge.name = id.capitalize() + "Badge"
-			badge.position = Vector2(56, 0)
-			badge.add_theme_stylebox_override("normal", _box(Color("#e2382c"), 12, 1))
-			badge.visible = false
-			item.add_child(badge)
-			_badges[id] = badge
-	_play.add_child(panel)
+			_badges[id] = _badge(id.capitalize() + "Badge")
+			item.add_child(_badges[id])
+	_play.add_child(column)
+
+
+## A number at the corner of a button.
+func _badge(id: String) -> Label:
+	var badge := _label("", 15)
+	badge.name = id
+	badge.position = Vector2(54, -5)
+	badge.add_theme_stylebox_override("normal", Ui.flat(Color("#e23a2c"), 13, 2, Color.WHITE, 2))
+	badge.add_theme_constant_override("outline_size", 0)
+	badge.visible = false
+	return badge
+
+
+## The seeds and the chat lie side by side. What the player folds away becomes a button, and the other one takes its room.
+func _build_shelf() -> void:
+	_bottom.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 10)
+	_bottom.offset_left = -32
+	_bottom.offset_right = -32
+	_bottom.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_bottom.alignment = BoxContainer.ALIGNMENT_CENTER
+	_bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bottom.add_theme_constant_override("separation", 8)
+	_play.add_child(_bottom)
+	_seeds_button = _icon_button("plant", "Seeds", _fold.bind("seeds", false), int(FOLDED))
+	_seeds_button.name = "SeedsOpen"
+	_chat_button = _icon_button("chat", "Chat", _fold.bind("chat", false), int(FOLDED))
+	_chat_button.name = "ChatOpen"
+	_badges["chat"] = _badge("ChatBadge")
+	_chat_button.add_child(_badges["chat"])
+	_hotbar = _bar()
+	_tray(_hotbar).reparent(_bottom)
+	# An arrow at the left end of the seeds.
+	var slider: Control = _hotbar.get_parent()
+	var inside := HBoxContainer.new()
+	inside.add_theme_constant_override("separation", 6)
+	_tray(_hotbar).add_child(inside)
+	inside.add_child(ChatBox._round("SeedsFold", "left", _fold.bind("seeds", true), "", 34))
+	slider.reparent(inside)
+	for part: Control in [_seeds_button, _chat_button]:
+		part.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_bottom.add_child(chat.board)
+	_bottom.add_child(_seeds_button)
+	_bottom.move_child(_seeds_button, 0)
+	_bottom.add_child(_chat_button)
+	chat.folded.connect(_fold.bind("chat", true))
+	chat.refreshed.connect(func(missed: int) -> void: _show_badge("chat", missed))
+	var file := ConfigFile.new()
+	file.load(shelf_file)
+	for what: String in _folded:
+		_folded[what] = file.get_value("folded", what, false)
+
+
+func _fold(what: String, away: bool) -> void:
+	_folded[what] = away
+	var file := ConfigFile.new()
+	for each: String in _folded:
+		file.set_value("folded", each, _folded[each])
+	file.save(shelf_file)
+	_arrange_shelf()
+
+
+func _arrange_shelf() -> void:
+	var free := not _where.is_empty() and not is_building() and not arranging
+	var seeds := _where == "farm"
+	_tray(_hotbar).visible = free and seeds and not _folded["seeds"]
+	_seeds_button.visible = free and seeds and _folded["seeds"]
+	chat.board.visible = free and not _folded["chat"]
+	_chat_button.visible = free and _folded["chat"]
+	if chat.is_open and (not free or _folded["chat"]):
+		chat.open(false)
+	var both: bool = not _folded["seeds"] and not _folded["chat"]
+	chat.board.custom_minimum_size.x = ChatBox.WIDE if not seeds else CHAT_BESIDE if both else HOTBAR_ROOM - FOLDED - 8.0
+	_seeds_wide = HOTBAR_ROOM - 8.0 - (CHAT_BESIDE if both else FOLDED)
+	if not _catalog.is_empty():
+		_fit_bar(_hotbar)
+	_bottom.reset_size.call_deferred()
+	chat._refresh.call_deferred()
 
 
 func _build_controls() -> void:
-	_hotbar = _bar()
+	_build_shelf()
 
 	var actions := {
-		"shop": [Vector2(-114, -228), func() -> void: shop_pressed.emit()],
-		"harvest": [Vector2(-218, -168), func() -> void: harvest_pressed.emit()],
-		"plant": [Vector2(-114, -118), func() -> void: plant_pressed.emit()],
-		"town": [Vector2(-218, -278), func() -> void: travel_pressed.emit()],
-		"gather": [Vector2(-114, -118), func() -> void: gather_pressed.emit()],
-		"work": [Vector2(-114, -118), func() -> void: work_pressed.emit()],
-		"goal": [Vector2(-114, -228), func() -> void: goal_pressed.emit()],
-		"help": [Vector2(-218, -168), func() -> void: help_pressed.emit()],
-		"greet": [Vector2(-218, -168), func() -> void: greet_pressed.emit()],
-		"farm": [Vector2(-114, -118), func() -> void: travel_pressed.emit()],
-		"fish": [Vector2(-218, -278), func() -> void: fish_pressed.emit()],
-		"ride": [Vector2(-114, -338), _toggle_ride],
-		"outside": [Vector2(-114, -118), func() -> void: outside_pressed.emit()],
-		"arrange": [Vector2(-218, -168), open_furniture],
-		"heart": [Vector2(-114, -118), func() -> void: heart_pressed.emit()],
-		"photo": [Vector2(-218, -388), func() -> void: photo_pressed.emit()],
+		"shop": [Vector2(-116, -254), func() -> void: shop_pressed.emit()],
+		"harvest": [Vector2(-242, -124), func() -> void: harvest_pressed.emit()],
+		"plant": [Vector2(-142, -146), func() -> void: plant_pressed.emit()],
+		"town": [Vector2(-218, -228), func() -> void: travel_pressed.emit()],
+		"gather": [Vector2(-142, -146), func() -> void: gather_pressed.emit()],
+		"work": [Vector2(-142, -146), func() -> void: work_pressed.emit()],
+		"goal": [Vector2(-116, -254), func() -> void: goal_pressed.emit()],
+		"help": [Vector2(-242, -124), func() -> void: help_pressed.emit()],
+		"greet": [Vector2(-242, -124), func() -> void: greet_pressed.emit()],
+		"farm": [Vector2(-142, -146), func() -> void: travel_pressed.emit()],
+		"fish": [Vector2(-218, -228), func() -> void: fish_pressed.emit()],
+		"ride": [Vector2(-116, -358), _toggle_ride],
+		"outside": [Vector2(-142, -146), func() -> void: outside_pressed.emit()],
+		"arrange": [Vector2(-242, -124), open_furniture],
+		"heart": [Vector2(-142, -146), func() -> void: heart_pressed.emit()],
+		"photo": [Vector2(-206, -318), func() -> void: photo_pressed.emit()],
 	}
 	for id: String in actions:
-		var button := _icon_button(id, id.capitalize(), actions[id][1], 62, true)
+		var first: bool = actions[id][0] == Vector2(-142, -146)  # what is done most in a place
+		var button := _icon_button(id, id.capitalize(), actions[id][1], 126 if first else 80 if id == "photo" else 94, "green" if first else "")
 		if id == "ride":
 			_ride_button = button
 		if id == "gather":
@@ -4831,7 +5125,6 @@ func _build_controls() -> void:
 		if id == "fish":
 			_fish_label = button.get_child(1)
 		_shown_in[button] = {"shop": ["farm", "town", "room"], "gather": ["forest"], "work": ["barangay"], "goal": ["barangay"], "help": ["visit"], "ride": ["farm", "town", "visit", "forest", "barangay"], "outside": ["room", "guest", "glass"], "arrange": ["room"], "town": ["farm", "visit", "forest", "barangay"], "greet": ["town", "barangay"], "farm": ["town"], "fish": ["town"], "heart": ["visit"], "photo": ["farm", "town", "visit", "forest", "barangay", "room", "guest", "glass"]}.get(id, ["farm"])
-	_shown_in[_hotbar.get_parent()] = ["farm"]
 	_show_buttons()
 	_arrange_bar = HBoxContainer.new()
 	_arrange_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 24)
@@ -4844,7 +5137,9 @@ func _build_controls() -> void:
 		_arrange_bar.add_child(_button(choice[0], choice[1], choice[2], choice[3]))
 	_play.add_child(_arrange_bar)
 	_build_bar = _bar()
-	(_build_bar.get_parent() as Control).visible = false
+	_tray(_build_bar).visible = false
+	_tray(_build_bar).offset_left = 0
+	_tray(_build_bar).offset_right = 0
 
 
 ## A row of tiles at the bottom. The finger slides it when there are more than fit.
@@ -4853,13 +5148,19 @@ func _bar() -> HBoxContainer:
 	slider.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	slider.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	slider.scroll_deadzone = 12
-	slider.mouse_filter = Control.MOUSE_FILTER_STOP  # a tap on a tile is not also a tap on the field behind it
-	slider.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 16)
-	slider.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	slider.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_play.add_child(slider)
+	slider.mouse_filter = Control.MOUSE_FILTER_PASS
+	var tray := PanelContainer.new()
+	tray.mouse_filter = Control.MOUSE_FILTER_STOP  # a tap on a tile is not also a tap on the field behind it
+	tray.add_theme_stylebox_override("panel", Ui.piece("tray", 40.0, 17.0, 11.0, 12.0))
+	tray.add_child(slider)
+	tray.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 10)
+	tray.offset_left = -32
+	tray.offset_right = -32
+	tray.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	tray.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_play.add_child(tray)
 	var bar := HBoxContainer.new()
-	bar.add_theme_constant_override("separation", 8)
+	bar.add_theme_constant_override("separation", 2)
 	slider.add_child(bar)
 	return bar
 
@@ -4887,18 +5188,27 @@ func _draw_hotbar() -> void:
 	_fit_bar(_hotbar)
 
 
+## The board that a bar lies on.
+func _tray(bar: HBoxContainer) -> Control:
+	var board := bar.get_parent()
+	while not board is PanelContainer:
+		board = board.get_parent()
+	return board
+
+
 ## Beside the round buttons. A bar full of kinds gets smaller tiles,
 ## and at the smallest size half a tile at the end shows that there is more.
 func _fit_bar(bar: HBoxContainer) -> void:
 	var count := bar.get_child_count()
-	var wide := clampf((HOTBAR_ROOM + 8.0) / count - 8.0, 72.0, 84.0)
-	(bar.get_parent() as Control).custom_minimum_size = Vector2(minf((wide + 8.0) * count - 8.0, HOTBAR_ROOM), 84)
+	var room := (_seeds_wide - 40.0 if bar == _hotbar else 1040.0) - 34.0  # inside the ends of the tray. The round buttons are gone while building
+	var wide := clampf((room + 2.0) / count - 2.0, 74.0, 84.0)
+	(bar.get_parent() as Control).custom_minimum_size = Vector2(minf((wide + 2.0) * count - 2.0, room), 84)
+	_tray(bar).reset_size.call_deferred()
 	for tile: Button in bar.get_children():
 		tile.mouse_filter = Control.MOUSE_FILTER_PASS
 		tile.custom_minimum_size = Vector2(wide, 84)
 		if tile.name != "Build_done":
-			(tile.get_child(0) as Control).position.x = (wide - 60.0) / 2.0
-			(tile.get_child(1) as Control).offset_right = -9 if wide > 80.0 else -5
+			(tile.get_child(0) as Control).position.x = (wide - 58.0) / 2.0
 
 
 func _draw_fertilizer() -> void:
@@ -4954,15 +5264,16 @@ func _bar_tile(id: String, icon: String, picked: bool, note: String) -> Button:
 	tile.name = id
 	tile.focus_mode = Control.FOCUS_NONE
 	tile.custom_minimum_size = Vector2(84, 84)
-	for style: String in ["normal", "hover", "pressed"]:
-		tile.add_theme_stylebox_override(style, _box(Color(0.3, 0.22, 0.12, 0.95) if picked else DARK, 14, 0, Color("#ffd873") if picked else GOLD.darkened(0.35), 4 if picked else 2))
-	var picture := _picture(icon, 60)
-	picture.position = Vector2(12, 8)
+	Ui.slot(tile, picked)
+	Ui.springy(tile)
+	var picture := _picture(icon, 58)
+	picture.position = Vector2(13, 12)
 	tile.add_child(picture)
 	var number := _label(note, 20)
 	number.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	number.offset_right = -9
-	number.offset_bottom = -3
+	number.offset_right = -11
+	number.offset_bottom = -8
+	number.add_theme_constant_override("outline_size", 8)
 	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	number.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	tile.add_child(number)
@@ -4978,30 +5289,92 @@ func _layer() -> Control:
 	return layer
 
 
+## Paper in a wooden frame, with the title on a sign above it, for what is put into the returned box.
 func _open_panel(title: String) -> VBoxContainer:
-	if not is_modal_open():
+	var fresh := not is_modal_open()
+	if fresh:
 		_scrolled_to.clear()
 		_toast.hide()  # it was about the world, and would cover the panel
 	close_modal()
 	_modal = ColorRect.new()
 	_modal.z_index = 2  # over the portrait
-	(_modal as ColorRect).color = Color(0.05, 0.04, 0.02, 0.5)
+	(_modal as ColorRect).color = Color(0.1, 0.05, 0.015, 0.5)
 	_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_modal.theme = Ui.panel_theme()
 	_root.add_child(_modal)
 	var middle := CenterContainer.new()
 	middle.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_modal.add_child(middle)
 	var panel := PanelContainer.new()
+	var sheet := Ui.Sheet.new()
+	sheet.titled = not title.is_empty()
+	panel.add_theme_stylebox_override("panel", sheet)
 	middle.add_child(panel)
+	var all := VBoxContainer.new()
+	all.add_theme_constant_override("separation", 0)
+	panel.add_child(all)
+	var head := Control.new()
+	head.name = "Head"
+	head.custom_minimum_size.y = Ui.SIGN if sheet.titled else 16.0
+	all.add_child(head)
+	var inside := MarginContainer.new()
+	for side: Array in [["left", 54 if sheet.titled else 46], ["right", 54 if sheet.titled else 46], ["top", 8 if sheet.titled else 24], ["bottom", 40]]:
+		inside.add_theme_constant_override("margin_" + side[0], side[1])
+	all.add_child(inside)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 16)
-	panel.add_child(box)
-	if not title.is_empty():
-		var heading := _label(title, 32)
-		heading.add_theme_color_override("font_color", Color("#ffd873"))
+	box.add_theme_constant_override("separation", 12)
+	box.set_meta("head", head)
+	inside.add_child(box)
+	if sheet.titled:
+		var heading := _label(title, 38)
+		heading.add_theme_font_override("font", Ui.font(700))
+		heading.add_theme_color_override("font_color", Color("#fff1c9"))
+		heading.add_theme_color_override("font_outline_color", Color("#4a2408"))
+		heading.add_theme_constant_override("outline_size", 14)
 		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(heading)
+		heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		heading.add_theme_stylebox_override("normal", Ui.sign())
+		heading.custom_minimum_size = Vector2(300, Ui.SIGN)
+		var place := CenterContainer.new()
+		place.set_anchors_preset(Control.PRESET_FULL_RECT)
+		place.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		place.add_child(heading)
+		head.add_child(place)
+		head.custom_minimum_size.x = heading.get_combined_minimum_size().x + 130.0
+	if fresh:
+		# Comes up with a small bounce.
+		(func() -> void:
+			if is_instance_valid(panel):
+				panel.pivot_offset = panel.size / 2.0
+				var tween := panel.create_tween().set_parallel()
+				tween.tween_property(panel, "scale", Vector2.ONE, 0.2).from(Vector2.ONE * 0.93).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+				tween.tween_property(panel, "modulate:a", 1.0, 0.1).from(0.3)).call_deferred()
 	return box
+
+
+## A cross at the top right corner of the panel.
+func _closable(box: VBoxContainer) -> void:
+	_corner(box, "Close", "close", close_modal, "red", Control.PRESET_TOP_RIGHT)
+
+
+## An arrow at the top left corner, to the panel before this one.
+func _go_back(box: VBoxContainer, on_press: Callable) -> void:
+	_corner(box, "Back", "back", on_press, "orange", Control.PRESET_TOP_LEFT)
+
+
+func _corner(box: VBoxContainer, id: String, sign: String, on_press: Callable, color: String, where: Control.LayoutPreset) -> void:
+	var button := Button.new()
+	button.name = id
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(64, 64)
+	Ui.disc(button, color)
+	Ui.springy(button)
+	Ui.glyph(button, sign, 11.0)
+	button.pressed.connect(on_press)
+	(box.get_meta("head") as Control).add_child(button)
+	button.set_anchors_and_offsets_preset(where, Control.PRESET_MODE_MINSIZE)
+	button.offset_top += 8
+	button.offset_bottom += 8
 
 
 ## A part of a panel that moves under the finger when it is taller than `most`. Redrawing keeps its place.
@@ -5031,7 +5404,9 @@ func _logo_row(box: VBoxContainer) -> VBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 34)
 	box.add_child(row)
-	row.add_child(_picture("app_icon", 360))
+	var emblem := _picture("app_icon", 350)
+	Ui.round_picture(emblem, Vector2(350, 350), 70.0)
+	row.add_child(emblem)
 	var column := VBoxContainer.new()
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_child(column)
@@ -5051,27 +5426,27 @@ func _picture(id: String, side: int) -> TextureRect:
 	return picture
 
 
-## Icon with its name underneath. Round ones get a dark disc and gold ring.
-func _icon_button(id: String, text: String, on_press: Callable, side: int, disc := false) -> Button:
+## A round button in a brass rim with an icon, and its name over the lower edge. wide: how wide it is.
+func _icon_button(id: String, text: String, on_press: Callable, wide: int, color := "") -> Button:
 	var button := Button.new()
 	button.name = id.capitalize()
 	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(98, 98) if disc else Vector2(88, side + 26)
+	button.custom_minimum_size = Vector2(wide, wide)
 	button.size = button.custom_minimum_size
-	var radius := int(button.size.y / 2.0) if disc else 10
-	for style: String in ["normal", "hover", "pressed"]:
-		var color := DARK if disc else Color.TRANSPARENT
-		if style == "pressed":
-			color = Color(0.4, 0.29, 0.14, 0.95)
-		button.add_theme_stylebox_override(style, _box(color, radius, 0, GOLD if disc else Color.TRANSPARENT, 3))
+	Ui.disc(button, color)
+	Ui.springy(button)
+	var side := roundi(wide * (0.64 if text else 0.66))
 	var picture := _picture(id, side)
-	picture.position = Vector2((button.size.x - side) / 2.0, 6 if disc else 2)
+	picture.position = Vector2((wide - side) / 2.0, (wide - side) / 2.0 - (wide * 0.045 if text else 0.0))
 	button.add_child(picture)
-	var label := _label(text, 16)
+	var label := _label(text, 25 if wide > 110 else 19 if wide > 90 else 17)
 	label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	label.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	label.offset_bottom = -8 if disc else -1
+	label.offset_bottom = 5
+	label.offset_left = -14
+	label.offset_right = 14
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_constant_override("outline_size", 9)
 	button.add_child(label)
 	button.pressed.connect(on_press)
 	return button
@@ -5085,17 +5460,52 @@ func _label(text: String, font_size := 21) -> Label:
 	return label
 
 
+## What stands before the words of a button. Prices get a coin.
+const BUTTON_ICONS := {"Retry": "", "Email": "mail", "EditLook": "dress", "Settings": "settings", "SignOut": "logout", "Orders": "crate", "Collection": "star", "Mailbox": "mail", "Music": "music", "Effects": "sound",
+	"AddFriend": "friends_add", "AddCode": "friends_add", "Visit": "farm", "SayHello": "greet", "WriteTo": "mail", "Album": "camera", "ToAlbum": "camera", "Surprise": "dice", "MyTrophies": "trophy", "ShowRanks": "trophy", "SeePets": "dog_corgi", "CashHistory": "clock",
+	"MorePots": "plant", "RoomLook": "paint", "FurnitureShop": "shop", "MoveThings": "move", "Stairs": "stairs_wood", "Family": "heart", "Stable": "horseshoe", "Heal": "medicine", "Feed": "feed", "License": "town", "GetCash": "cash",
+	"Tab_crops": "tomato", "Tab_animals": "chicken", "Tab_trees": "mango_tree", "Tab_crafts": "bread", "Pets_llama": "llama_brown", "Pets_dog": "dog_corgi", "Pets_cat": "cat_calico", "Pets_bird": "bird_parrot",
+	"Group_chicken": "chicken", "Group_barn": "farm", "Group_sunflowers": "sunflower", "TakeCrafts": "basket", "TakeReward": "gift", "TakeEarnings": "bag_money", "SendGift": "gift", "Breed": "heart", "Cuddle": "heart", "Checkup": "stethoscope",
+	"VetVisit": "vet", "PaintRoom": "paint", "Paint": "paint", "Install": "", "Visits": "town", "SetHelp": "watering_can", "DigUp": "", "Board_farming": "trophy_farming_1", "Board_pretty": "trophy_pretty_1", "Board_show": "trophy_show_1"}
+
+
 func _button(id: String, text: String, on_press: Callable, color: Color) -> Button:
 	var button := Button.new()
 	button.name = id
 	button.text = text
 	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(110, 56)
-	button.add_theme_stylebox_override("normal", _box(color, 14, 8, color.lightened(0.25), 2))
-	button.add_theme_stylebox_override("hover", _box(color.lightened(0.08), 14, 8, color.lightened(0.3), 2))
-	button.add_theme_stylebox_override("pressed", _box(color.darkened(0.15), 14, 8, color, 2))
-	button.add_theme_stylebox_override("disabled", _box(Color(0.26, 0.21, 0.16), 14, 8))
+	button.custom_minimum_size = Vector2(110, 60)
+	button.add_theme_font_size_override("font_size", 22)
+	var paid := text.contains(" coins") and not text.contains("\n")
+	Ui.paint(button, Ui.ORANGE if paid and color == BLUE else color)  # what costs coins is orange everywhere
+	Ui.springy(button)
+	var icon: String = BUTTON_ICONS.get(id, "coin" if paid and not id.begins_with("Pick_") else "")
+	if not icon.is_empty() and ResourceLoader.exists("res://art/%s.png" % icon):
+		Ui.icon(button, load("res://art/%s.png" % icon))
 	button.pressed.connect(on_press)
+	return button
+
+
+## A big button with a picture above its name.
+func _picture_button(id: String, icon: String, text: String, on_press: Callable, color := Ui.CREAM, side := 78) -> Button:
+	var button := _button("Picture", "", on_press, Ui.CREAM if color == Ui.GOLD else color)
+	button.name = id
+	if color == Ui.GOLD:  # this one first
+		button.add_theme_stylebox_override("normal", Ui.piece("card_on", 30.0))
+	button.custom_minimum_size = Vector2(side + 76, side + 64)
+	var picture := _picture(icon, side)
+	picture.position = Vector2(38, 9)
+	button.add_child(picture)
+	var words := _label(text, 18)
+	words.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	words.offset_top = -60
+	words.offset_bottom = -10
+	words.offset_left = 8
+	words.offset_right = -8
+	words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	button.add_child(words)
 	return button
 
 
@@ -5104,61 +5514,26 @@ func _swatch(hex: String, group: ButtonGroup, on_press: Callable) -> Button:
 	button.toggle_mode = true
 	button.button_group = group
 	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(59, 50)
-	for style: String in ["normal", "hover"]:
-		button.add_theme_stylebox_override(style, _box(Color(hex), 14, 4, Color(0, 0, 0, 0.35), 2))
-	for style: String in ["pressed", "hover_pressed"]:
-		button.add_theme_stylebox_override(style, _box(Color(hex), 14, 4, Color("#ffd873"), 5))
+	button.custom_minimum_size = Vector2(60, 52)
+	Ui.swatch(button, Color(hex))
+	Ui.springy(button)
 	button.pressed.connect(on_press)
 	return button
 
 
-## A button that stays down while its choice is the one in use.
+## A button that stays green while its choice is the one in use. Without words it is a card for a picture.
 func _choice(id: String, text: String, group: ButtonGroup, on_press: Callable) -> Button:
-	var button := _button(id, text, on_press, BROWN)
+	var button := _button(id, text, on_press, Ui.CREAM if text.is_empty() else BROWN)
 	button.toggle_mode = true
 	button.button_group = group
-	button.custom_minimum_size = Vector2(98, 50)
-	button.add_theme_font_size_override("font_size", 18)
-	for style: String in ["pressed", "hover_pressed"]:
-		button.add_theme_stylebox_override(style, _box(GREEN, 14, 4, Color("#ffd873"), 4))
+	button.custom_minimum_size = Vector2(98, 52)
+	button.add_theme_font_size_override("font_size", 19)
+	if not text.is_empty():
+		var on := Ui.board("green").duplicate()
+		on.content_margin_left = button.get_theme_stylebox("normal").content_margin_left
+		for style: String in ["pressed", "hover_pressed"]:
+			button.add_theme_stylebox_override(style, on)
 	return button
-
-
-func _box(color: Color, radius: int, padding: int, border := Color.TRANSPARENT, width := 0) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = color
-	box.set_corner_radius_all(radius)
-	box.set_content_margin_all(padding)
-	if padding > 0:
-		box.content_margin_left = padding + 6
-		box.content_margin_right = padding + 6
-	if border.a > 0.0:
-		box.border_color = border
-		box.set_border_width_all(width)
-	return box
-
-
-func _make_theme() -> Theme:
-	var bold := FontVariation.new()
-	bold.base_font = ThemeDB.fallback_font
-	bold.variation_embolden = 0.5
-	var theme := Theme.new()
-	theme.default_font = bold
-	theme.default_font_size = 21
-	theme.set_color("font_color", "Label", TEXT)
-	theme.set_color("font_outline_color", "Label", Color(0.08, 0.05, 0.02, 0.9))
-	theme.set_constant("outline_size", "Label", 4)
-	for state: String in ["font_color", "font_hover_color", "font_pressed_color"]:
-		theme.set_color(state, "Button", Color.WHITE)
-	theme.set_color("font_disabled_color", "Button", Color("#8d7f6c"))
-	theme.set_stylebox("panel", "PanelContainer", _box(PANEL, 22, 22, GOLD, 4))
-	theme.set_stylebox("normal", "LineEdit", _box(Color("#fff6e3"), 12, 10, GOLD, 2))
-	theme.set_stylebox("focus", "LineEdit", _box(Color.TRANSPARENT, 12, 10, Color("#8fd06b"), 3))
-	theme.set_color("font_color", "LineEdit", Color("#3d2a1a"))
-	theme.set_color("font_placeholder_color", "LineEdit", Color("#80705a"))
-	theme.set_color("caret_color", "LineEdit", Color("#3d2a1a"))
-	return theme
 
 
 func _number(value: int) -> String:

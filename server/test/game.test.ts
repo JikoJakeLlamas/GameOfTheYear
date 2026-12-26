@@ -123,7 +123,7 @@ test('animals: buying, partial feeding, pen limit and names', () => {
   assert.throws(() => act('buy_animal', { kind: 'chicken' }), code('not_enough_coins'));
   assert.throws(() => act('buy_animal', { kind: 'toString' }), code('unknown_animal'));
   // Earn money the honest way: tomatoes until there is enough for a full pen.
-  while (game.state(id).coins < 340) {
+  while (game.state(id).coins < 8 * catalog.animals.chicken!.buyPrice! + 20) {
     const seeds = Math.min(game.state(id).inventory.tomato_seed ?? 0, 20);
     for (let x = 0; x < seeds; x++) act('plant', { x, y: 10, crop: 'tomato' });
     clock.t += FIVE_MIN;
@@ -402,7 +402,7 @@ test('every crop and animal earns something, and waiting longer earns more each 
 
 test('new crops and animals: rice, duck, goat and pig', () => {
   const { act, game, id, clock } = setup();
-  game.db.exec('UPDATE players SET coins = 2000');
+  game.db.exec('UPDATE players SET coins = 20000');
   act('buy', { item: 'rice_seed', qty: 1 });
   act('plant', { x: 3, y: 8, crop: 'rice' });
   assert.throws(() => act('harvest', { x: 3, y: 8 }), code('not_ready'));
@@ -419,7 +419,7 @@ test('new crops and animals: rice, duck, goat and pig', () => {
 
 test('the newest crops and animals: kalabasa, sheep, rabbit and horse', () => {
   const { act, game, clock } = setup();
-  game.db.exec('UPDATE players SET coins = 5000');
+  game.db.exec('UPDATE players SET coins = 50000');
   const crops = ['onion', 'potato', 'wheat', 'sunflower', 'kalabasa'];
   crops.forEach((crop, x) => {
     act('buy', { item: `${crop}_seed`, qty: 1 });
@@ -445,7 +445,7 @@ test('sick animals: never for newcomers or the llama, one at a time, and three w
   const { act, game, id, clock } = setup();
   const HOUR = 3_600_000;
   game.random = () => 0;
-  game.db.exec('UPDATE players SET coins = 5000');
+  game.db.exec('UPDATE players SET coins = 50000');
   act('buy', { item: 'feed', qty: 200 });
   for (const kind of ['chicken', 'chicken', 'cow']) act('buy_animal', { kind });
   const round = (kind: string) => {
@@ -566,6 +566,28 @@ test('a player can change their look, but only to what is offered', () => {
   }
   act('dress', { avatar: { ...look, wings: 'gold' } });
   assert.deepEqual(game.state(id).avatar, look);
+});
+
+test('the face and build of an adventurer can be chosen, and older looks still work', () => {
+  const { game, id, act } = setup();
+  const parts = ['nose', 'eye_shape', 'brows', 'chin', 'face', 'ears', 'build', 'hairdo'];
+  const before = game.state(id);
+  for (const part of parts) {
+    assert.equal(before.avatar[part], '1'); // left out when registering
+    assert.deepEqual(catalog.avatar[part], ['1', '2', '3', '4', '5']);
+    for (const bad of ['0', '6', '', 2, null]) assert.throws(() => act('dress', { avatar: { ...before.avatar, [part]: bad } }), code('bad_avatar'));
+  }
+  const look = { ...before.avatar, outfit: 'adventurer', ...Object.fromEntries(parts.map((part, i) => [part, String((i % 4) + 2)])) };
+  assert.deepEqual(act('dress', { avatar: look }).state.avatar, look);
+  assert.equal(game.state(id).coins, before.coins); // all of it is free
+  // A look saved before there were adventurers keeps its overalls.
+  game.db.prepare('UPDATE players SET avatar = ? WHERE id = ?').run(JSON.stringify(PROFILE.avatar), id);
+  const old = game.state(id).avatar;
+  assert.equal(old.outfit, 'overalls');
+  assert.ok(parts.every((part) => old[part] === '1'));
+  // Someone new may begin as one.
+  const made = game.register('c'.repeat(64), { name: 'Newcomer', avatar: { ...PROFILE.avatar, outfit: 'adventurer', hairdo: '4' } });
+  assert.ok(made);
 });
 
 test('men and women have their own hairstyles, free and premium', () => {

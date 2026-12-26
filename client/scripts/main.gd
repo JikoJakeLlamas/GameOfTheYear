@@ -79,6 +79,12 @@ const MESSAGES := {
 	"friend_list_full": "Their friend list is full.",
 	"request_gone": "That request is gone.",
 	"not_friends": "You are not friends any more.",
+	"chat_not_friends": "You are not friends any more.",
+	"chat_offline": "They cannot read it now. Try again later.",
+	"chat_gone": "That player is not here any more.",
+	"chat_alone": "Nobody else is here. Pick a friend, or go to town.",
+	"chat_slow": "Not so fast! Wait a moment, then send it again.",
+	"chat_same": "You just said that.",
 	"already_given": "This friend got a gift from you today. Try again tomorrow.",
 	"no_gifts_left": "You sent all your gifts for today.",
 	"mailbox_full": "Their mailbox is full. They need to open some gifts first.",
@@ -175,6 +181,7 @@ var catalog: Dictionary
 var state: Dictionary
 
 var _clock_offset_ms := 0.0
+var _face_taken: Variant  # when the picture from Facebook that is shown was taken over
 var _busy := false
 var _last_result := {}  # what the server said about the latest action
 var _travelling := false
@@ -267,10 +274,18 @@ func _ready() -> void:
 	crowd.farm_received.connect(_visit)
 	hud.friend_chosen.connect(crowd.ask_friend)
 	crowd.friend_answered.connect(_explain)
+	hud.chat_written.connect(func(text: String, to: Dictionary) -> void:
+		if not crowd.chat(text, to):
+			hud.chat.refused()
+			_explain("chat_offline"))
+	crowd.wrote.connect(_hear)
+	crowd.chat_refused.connect(func(why: String) -> void:
+		hud.chat.refused()
+		_explain("chat_" + why))
 	crowd.requests_changed.connect(func(count: int) -> void:
 		hud.show_requests(count)
 		Sounds.play("chime", -5.0, 0.0)
-		hud.toast("Someone wants to be your friend! Look under Social."))
+		hud.toast("Someone wants to be your friend! Look under Friends."))
 	crowd.gift_arrived.connect(_show_gifts)
 	hud.post_pressed.connect(_open_post)
 	hud.bazaar_pressed.connect(_open_bazaar)
@@ -657,6 +672,8 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		if is_playing() and hud.is_modal_open():
 			hud.close_modal()
+		elif hud.chat.is_open:
+			hud.chat.open(false)
 		elif hud.photographing:
 			_photograph(false)
 		else:
@@ -700,6 +717,9 @@ func _enter(new_state: Dictionary) -> void:
 	add_child(herd)
 	hud.minimap.place = farm
 	hud.minimap.avatar = avatar
+	crowd.player = avatar
+	crowd.greetings = catalog["greetings"]
+	_listen_at_home()
 	camera.target = avatar
 	daylight.follow = avatar
 	add_child(camera)
@@ -892,8 +912,6 @@ func _travel(their_farm := {}, wanted := "") -> void:
 		town.build(catalog)
 		town.show_deals(state["deals"])
 		_hold_festival()
-		crowd.player = avatar
-		crowd.greetings = catalog["greetings"]
 		town.add_child(angler)
 		add_child(town)
 		town.fill_pet_pen(avatar)
@@ -948,7 +966,7 @@ func _travel(their_farm := {}, wanted := "") -> void:
 		place.add_child(crowd)
 		crowd.enter(api.base_url, api.token, "barangay" if place == barangay else "")
 	else:
-		crowd.leave()
+		_listen_at_home()
 	_travelling = false
 	hud.uncover()
 	if herd.is_waiting() and not _told_pets:
@@ -957,6 +975,25 @@ func _travel(their_farm := {}, wanted := "") -> void:
 	_show_helpers()
 	if place == town and not hud.carrying.is_empty():
 		_carry_on()
+
+
+## Private messages also reach players who are not in town.
+func _listen_at_home() -> void:
+	if crowd.is_home():
+		return
+	crowd.leave()
+	if crowd.get_parent():
+		crowd.get_parent().remove_child(crowd)
+	add_child(crowd)
+	crowd.enter(api.base_url, api.token, "home")
+
+
+func _hear(line: Dictionary, speaker: Avatar) -> void:
+	hud.chat.add(line)
+	if speaker:
+		hud.bubbles.show_line(speaker, line["text"], line["secret"])
+	if line["secret"] and not line["mine"]:
+		Sounds.play("chime", -8.0)
 
 
 ## The plaza looks like the festival that is held now.
@@ -1294,6 +1331,7 @@ func _build_visited(their_farm: Dictionary) -> Farm:
 func _look_up() -> void:
 	daylight.hour = Daylight.hour_at(now_ms(), catalog)
 	daylight.weather = Daylight.weather_at(now_ms(), state["weather"])
+	daylight.inside = place == room
 	if place == room:
 		# Lamps are on, and the weather is only heard.
 		sounds.outside = true
@@ -1321,6 +1359,17 @@ func _show_crowd(count: int) -> void:
 		hud.set_place_title(place.title + (": only you" if count == 1 else ": %d players" % count if count > 1 else ": connecting"))
 	if place == barangay and count > 0 and not _travelling:
 		_load_field()  # something may have changed while the connection was away
+
+
+## Their picture from Facebook for the corner of the screen, when it is another one than before.
+func _get_face() -> void:
+	var taken: Variant = state["face"]
+	if taken == _face_taken:
+		return
+	_face_taken = taken
+	var picture: Texture2D = await api.picture() if taken != null else null
+	if _face_taken == taken:
+		hud.show_face(picture)
 
 
 func _apply(new_state: Dictionary) -> void:
@@ -1373,6 +1422,7 @@ func _apply(new_state: Dictionary) -> void:
 	if not hud.carrying.is_empty() and int(state["orders"][int(hud.carrying["job"])]["n"]) != int(hud.carrying["n"]):
 		hud.carrying = {}
 	hud.show_state(state, catalog)
+	_get_face()
 	if bigger:
 		Sounds.play("fanfare", -5.0, 0.0)
 		hud.toast("Your %s is ready!%s" % [catalog["house"]["tiers"][int(state["house"]["tier"]) - 1]["name"].to_lower(), " Step outside and come back in to see it." if room and _room_of == farm else ""], 4.0)
@@ -1746,7 +1796,9 @@ func _process(delta: float) -> void:
 		var direction := _lead(delta)
 		if direction == Vector2.ZERO:
 			direction = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
-			if direction == Vector2.ZERO:
+			if get_viewport().gui_get_focus_owner() is LineEdit:
+				direction = Vector2.ZERO  # the player writes a message
+			elif direction == Vector2.ZERO:
 				var held := func(key: Key) -> float: return float(Input.is_physical_key_pressed(key))
 				direction = Vector2(held.call(KEY_D) - held.call(KEY_A), held.call(KEY_S) - held.call(KEY_W)).normalized()
 		steering = direction
@@ -2357,6 +2409,8 @@ func _tap_barangay(from: Vector3, direction: Vector3) -> void:
 
 func _load_field() -> void:
 	var reply := await api.barangay()
+	if not reply["ok"] and reply["error"] == "offline" and place == barangay:  # a slow phone is still busy with the new place
+		reply = await api.barangay()
 	if reply["ok"] and barangay:
 		_barangay_field = reply["data"]
 		barangay.show_field(_barangay_field, now_ms())

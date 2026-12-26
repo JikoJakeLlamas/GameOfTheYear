@@ -143,7 +143,7 @@ Google Play and the App Store want their own payment system for things like this
 
 - The server decides coins, items and time. The client only displays them.
 - Every action carries a `requestId`. The server applies each id once, so retries are safe.
-- Players never send each other free text. Greetings and gift notes live in `catalog.json`, and the server refuses anything else.
+- Chat is the only free text between players. `server/src/chat.ts` cuts it to 60 letters, takes out bad words, links and phone numbers, and slows down who writes too much. It is never saved, except for the last five lines of someone who is reported. Greetings and gift notes live in `catalog.json`.
 - Everything players read is in English, with names people know everywhere: change the `name`, never the id, because saved farms use the id.
 - Prices, timers and pen sizes belong in `catalog.json`, not in code. A new decoration needs an entry in `items` and in `decor`, plus a shape and an icon. A new crop also needs an icon in `client/art/` and a shape in `crop_models.gd`; without a shape it looks like a tomato. A new penned animal needs sculpted parts, an icon, a home under `buildings` and a pen in `scenery.gd`, and its joints and habits in `critter.gd`.
 

@@ -23,22 +23,22 @@ test('a vehicle is bought once, ridden at once, and painted', () => {
   const { game, act, state } = setup();
   assert.throws(() => act('buy_vehicle', { kind: 'bicycle', color: red }), code('not_enough_coins'));
   assert.deepEqual(state().vehicles, []);
-  game.db.exec('UPDATE players SET coins = 1000');
+  game.db.exec('UPDATE players SET coins = 10000');
   act('buy_vehicle', { kind: 'bicycle', color: red });
-  assert.equal(state().coins, 1000 - kinds.bicycle!.price);
+  assert.equal(state().coins, 10000 - kinds.bicycle!.price);
   assert.deepEqual(state().ride, { kind: 'bicycle', color: red });
   assert.throws(() => act('buy_vehicle', { kind: 'bicycle', color: blue }), code('already_owned'));
   assert.throws(() => act('paint_vehicle', { kind: 'bicycle', color: red }), code('same_color'));
   act('paint_vehicle', { kind: 'bicycle', color: blue });
   assert.deepEqual(state().vehicles, [{ kind: 'bicycle', color: blue }]);
-  assert.equal(state().coins, 1000 - kinds.bicycle!.price - paintPrice);
+  assert.equal(state().coins, 10000 - kinds.bicycle!.price - paintPrice);
   for (const kind of ['tank', 'constructor', null, 3]) assert.throws(() => act('buy_vehicle', { kind, color: red }), code('unknown_vehicle'));
   for (const color of ['#000000', null]) assert.throws(() => act('buy_vehicle', { kind: 'scooter', color }), code('bad_color'));
 });
 
 test('one vehicle at a time, and only your own', () => {
   const { game, id, act, state } = setup();
-  game.db.exec('UPDATE players SET coins = 1000');
+  game.db.exec('UPDATE players SET coins = 10000');
   for (const kind of ['bicycle', undefined, 3, '']) assert.throws(() => act('ride', { kind }), code('not_owned'));
   assert.throws(() => act('paint_vehicle', { kind: 'bicycle', color: red }), code('not_owned'));
   act('buy_vehicle', { kind: 'scooter', color: red });

@@ -67,6 +67,19 @@ func post_office() -> Dictionary:
 	return await _send(HTTPClient.METHOD_GET, "/v1/post")
 
 
+## The profile picture from Facebook, or null when there is none.
+func picture() -> Texture2D:
+	var reply := await _send(HTTPClient.METHOD_GET, "/v1/picture")
+	if not reply["ok"] or reply["data"]["picture"] == null:
+		return null
+	var bytes := Marshalls.base64_to_raw(reply["data"]["picture"])
+	var image := Image.new()
+	if bytes.size() < 4 or (image.load_png_from_buffer(bytes) if bytes[0] == 0x89 else image.load_jpg_from_buffer(bytes)) != OK:
+		return null
+	image.generate_mipmaps()
+	return ImageTexture.create_from_image(image)
+
+
 ## LlamaCash: how much there is, and whether more can be bought.
 func cash() -> Dictionary:
 	return await _send(HTTPClient.METHOD_GET, "/v1/cash")

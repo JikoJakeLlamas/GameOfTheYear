@@ -8,18 +8,38 @@ const SLOT = catalog.weather.slotMinutes * 60_000;
 test('everyone gets the same weather, and the forecast comes true', () => {
   const clock = { t: 1_800_000_000_000 };
   const [a, b] = [new Weather(() => clock.t), new Weather(() => clock.t)];
-  const seen: Record<string, number> = {};
   for (let i = 0; i < 2000; i++) {
     const promised = a.forecast();
     assert.deepEqual(promised, b.forecast());
     assert.ok(promised[0]!.from <= clock.t && clock.t < promised[1]!.from);
     clock.t += SLOT;
     assert.deepEqual(a.forecast().slice(0, -1), promised.slice(1));
-    seen[promised[0]!.kind] = (seen[promised[0]!.kind] ?? 0) + 1;
   }
-  const total = Object.values(catalog.weather.kinds).reduce((sum, k) => sum + k.chance, 0);
-  for (const [kind, { chance }] of Object.entries(catalog.weather.kinds))
-    assert.ok(Math.abs(seen[kind]! / 2000 - chance / total) < 0.05, `${kind}: ${seen[kind]}`);
+});
+
+test('every week from Monday to Sunday has three rainy days, a storm and a windy day', () => {
+  const day = 86_400_000;
+  const monday = Date.UTC(2026, 11, 28) - 8 * 3_600_000; // midnight in the Philippines
+  const weather = new Weather(() => monday);
+  const orders = new Set<string>();
+  const wet = { slots: 0, all: 0 };
+  for (let week = 0; week < 60; week++) {
+    const days = Array.from({ length: 7 }, (_, i) => weather.dayAt(monday + (week * 7 + i) * day));
+    assert.deepEqual([...days].sort(), ['fair', 'fair', 'rain', 'rain', 'rain', 'storm', 'windy']);
+    orders.add(days.join());
+    for (const [i, kind] of days.entries()) {
+      assert.equal(weather.dayAt(monday + (week * 7 + i + 1) * day - 1), kind, 'the same from midnight to midnight');
+      const first = (monday + (week * 7 + i) * day) / SLOT;
+      const slots = Array.from({ length: day / SLOT }, (_, n) => weather.kindAt(first + n));
+      const own = slots.filter((s) => s === kind).length;
+      if (kind === 'fair') assert.ok(slots.every((s) => s in catalog.weather.fair));
+      else assert.ok(own > slots.length * 0.3 && own < slots.length * 0.9 && slots.every((s) => s === kind || s in catalog.weather.fair), `${kind}: ${own}`);
+      wet.slots += slots.filter((s) => s === 'rain' || s === 'storm').length;
+      wet.all += slots.length;
+    }
+  }
+  assert.ok(orders.size > 30, 'the days come in another order');
+  assert.ok(Math.abs(wet.slots / wet.all - (4 / 7) * catalog.weather.share) < 0.03, 'about as much rain for crops as ever');
 });
 
 test('rain makes crops ripe sooner, but only while it falls', () => {

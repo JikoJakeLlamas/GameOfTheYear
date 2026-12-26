@@ -33,6 +33,10 @@ wind={
 "value": 0.1
 }
 
+[gui]
+
+theme/custom_font="res://art/fonts/signs.tres"
+
 [rendering]
 
 environment/defaults/default_clear_color=Color(0.66, 0.85, 0.93, 1)

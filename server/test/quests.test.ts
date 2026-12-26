@@ -55,6 +55,17 @@ test('the guide leads from the first seed to the first egg and pays once per que
   assert.throws(() => act('buy_animal', { kind: 'chicken' }), { code: 'no_pen' });
   assert.deepEqual(act('buy_building', { kind: 'chicken' }).done, []);
   assert.deepEqual(act('place_building', { kind: 'chicken', x: 13, y: 8 }).done, ['Build a chicken coop']);
+  // The chicken costs more than the first quests give, so the farm has to earn the rest.
+  assert.throws(() => act('buy_animal', { kind: 'chicken' }), { code: 'not_enough_coins' });
+  for (let round = 0; game.state(id).coins < catalog.animals.chicken!.buyPrice!; round++) {
+    assert.ok(round < 3, 'and that takes no more than three harvests');
+    const seeds = Math.min(12, game.state(id).inventory.tomato_seed!);
+    plant(seeds, 12);
+    clock.t += 300_000;
+    harvest(seeds, 12);
+    act('sell', { item: 'tomato', qty: seeds * 2 });
+    act('buy', { item: 'tomato_seed', qty: 12 });
+  }
   assert.deepEqual(act('buy_animal', { kind: 'chicken' }).done, ['Get a chicken']);
   clock.t += 600_000;
   assert.deepEqual(act('feed', { kind: 'chicken' }).done, ['Feed a chicken']);
@@ -88,7 +99,7 @@ test('daily quests stay the same all day, pay once, and change at midnight in th
   const first = game.state(id).quests.daily!;
   assert.equal(first.length, 3);
   assert.ok(first.every((q) => q.amount === 0 && !q.done));
-  game.db.prepare('UPDATE players SET coins = 5000').run();
+  game.db.prepare('UPDATE players SET coins = 50000').run();
   // An animal bought today changes nothing before tomorrow.
   act('buy_animal', { kind: 'chicken' });
   for (const kind of Object.keys(catalog.animals).filter((k) => !['llama', 'chicken'].includes(k))) act('buy_animal', { kind });

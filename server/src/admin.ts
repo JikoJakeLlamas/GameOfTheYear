@@ -211,7 +211,7 @@ export class Admin {
       createdAt: Number(row.created_at),
       suspended: row.suspended_reason,
       history: this.game.db.prepare('SELECT action, reason, at FROM admin_log WHERE player_id = ? ORDER BY id DESC LIMIT 20').all(id),
-      reports: this.game.db.prepare('SELECT name, at FROM reports WHERE player_id = ? ORDER BY at DESC LIMIT 50').all(id),
+      reports: this.game.db.prepare('SELECT name, at, said FROM reports LEFT JOIN reported_words USING (reporter_id, player_id) WHERE player_id = ? ORDER BY at DESC LIMIT 50').all(id),
       name: s.name,
       coins: s.coins,
       savings: s.bank.saved,

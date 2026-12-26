@@ -154,14 +154,14 @@
   },
   "animals": {
     "llama": { "name": "Llama", "plural": "Llamas", "gift": true, "level": 5, "max": 1, "growSeconds": 259200, "feed": 2, "produce": "wool", "produceSeconds": 14400 },
-    "chicken": { "name": "Chicken", "plural": "Chickens", "buyPrice": 40, "max": 8, "perBarn": 2, "growSeconds": 600, "feed": 1, "produce": "egg", "produceSeconds": 600 },
-    "cow": { "name": "Cow", "plural": "Cows", "buyPrice": 200, "max": 4, "perBarn": 1, "growSeconds": 1800, "feed": 3, "produce": "milk", "produceSeconds": 1800 },
-    "duck": { "name": "Duck", "plural": "Ducks", "buyPrice": 90, "max": 6, "perBarn": 1, "growSeconds": 1200, "feed": 2, "produce": "duck_egg", "produceSeconds": 1200 },
-    "goat": { "name": "Goat", "plural": "Goats", "buyPrice": 320, "max": 4, "perBarn": 1, "growSeconds": 2700, "feed": 3, "produce": "goat_milk", "produceSeconds": 2400 },
-    "pig": { "name": "Pig", "plural": "Pigs", "buyPrice": 500, "max": 4, "perBarn": 1, "growSeconds": 3600, "feed": 5, "produce": "truffle", "produceSeconds": 3600 },
-    "sheep": { "name": "Sheep", "plural": "Sheep", "buyPrice": 260, "max": 4, "perBarn": 1, "growSeconds": 2100, "feed": 4, "produce": "wool", "produceSeconds": 2100 },
-    "bunny": { "name": "Rabbit", "plural": "Rabbits", "buyPrice": 400, "max": 5, "perBarn": 1, "growSeconds": 3000, "feed": 3, "produce": "angora", "produceSeconds": 3000 },
-    "horse": { "name": "Horse", "plural": "Horses", "buyPrice": 1200, "max": 3, "perBarn": 1, "growSeconds": 7200, "feed": 6, "produce": "horseshoe", "produceSeconds": 7200 }
+    "chicken": { "name": "Chicken", "plural": "Chickens", "buyPrice": 100, "max": 8, "perBarn": 2, "growSeconds": 600, "feed": 1, "produce": "egg", "produceSeconds": 600 },
+    "cow": { "name": "Cow", "plural": "Cows", "buyPrice": 5000, "max": 4, "perBarn": 1, "growSeconds": 1800, "feed": 3, "produce": "milk", "produceSeconds": 1800 },
+    "duck": { "name": "Duck", "plural": "Ducks", "buyPrice": 200, "max": 6, "perBarn": 1, "growSeconds": 1200, "feed": 2, "produce": "duck_egg", "produceSeconds": 1200 },
+    "goat": { "name": "Goat", "plural": "Goats", "buyPrice": 2000, "max": 4, "perBarn": 1, "growSeconds": 2700, "feed": 3, "produce": "goat_milk", "produceSeconds": 2400 },
+    "pig": { "name": "Pig", "plural": "Pigs", "buyPrice": 4000, "max": 4, "perBarn": 1, "growSeconds": 3600, "feed": 5, "produce": "truffle", "produceSeconds": 3600 },
+    "sheep": { "name": "Sheep", "plural": "Sheep", "buyPrice": 3000, "max": 4, "perBarn": 1, "growSeconds": 2100, "feed": 4, "produce": "wool", "produceSeconds": 2100 },
+    "bunny": { "name": "Rabbit", "plural": "Rabbits", "buyPrice": 200, "max": 5, "perBarn": 1, "growSeconds": 3000, "feed": 3, "produce": "angora", "produceSeconds": 3000 },
+    "horse": { "name": "Horse", "plural": "Horses", "buyPrice": 10000, "max": 3, "perBarn": 1, "growSeconds": 7200, "feed": 6, "produce": "horseshoe", "produceSeconds": 7200 }
   },
   "vet": { "medicine": "medicine", "visitPrice": 10, "chance": 0.08, "gapHours": 2, "restHours": 6 },
   "crops": {
@@ -181,11 +181,11 @@
     "kalabasa": { "name": "Pumpkin", "seed": "kalabasa_seed", "produce": "kalabasa", "yield": 3, "growSeconds": 21600 }
   },
   "land": [
-    { "w": 30, "h": 30, "rows": 20, "soil": 100, "paths": 300, "price": 0, "trees": 12 },
-    { "w": 60, "h": 60, "rows": 20, "soil": 200, "paths": 600, "price": 500, "trees": 16 },
-    { "w": 90, "h": 90, "rows": 20, "soil": 300, "paths": 1000, "price": 1500, "trees": 20 },
-    { "w": 120, "h": 120, "rows": 20, "soil": 400, "paths": 1500, "price": 4000, "trees": 24 },
-    { "w": 150, "h": 150, "rows": 20, "soil": 500, "paths": 2000, "price": 8000, "trees": 28 }
+    { "w": 30, "h": 30, "rows": 20, "soil": 200, "paths": 300, "price": 0, "trees": 12 },
+    { "w": 60, "h": 60, "rows": 20, "soil": 400, "paths": 600, "price": 30000, "trees": 16 },
+    { "w": 90, "h": 90, "rows": 20, "soil": 600, "paths": 1000, "price": 60000, "trees": 20 },
+    { "w": 120, "h": 120, "rows": 20, "soil": 800, "paths": 1500, "price": 100000, "trees": 24 },
+    { "w": 150, "h": 150, "rows": 20, "soil": 1000, "paths": 2000, "price": 130000, "trees": 28 }
   ],
   "trees": {
     "calamansi": { "name": "Lime tree", "sapling": "calamansi_sapling", "produce": "calamansi", "yield": 5, "growSeconds": 14400, "regrowSeconds": 10800 },
@@ -247,12 +247,15 @@
     "slotMinutes": 30,
     "forecast": 5,
     "dayMinutes": 70,
+    "week": { "rain": 3, "storm": 1, "windy": 1 },
+    "share": 0.6,
+    "fair": { "sunny": 5, "cloudy": 2 },
     "kinds": {
-      "sunny": { "name": "Sunny", "chance": 5, "growth": 1 },
-      "cloudy": { "name": "Cloudy", "chance": 2, "growth": 1 },
-      "windy": { "name": "Windy", "chance": 2, "growth": 1 },
-      "rain": { "name": "Rain", "chance": 3, "growth": 1.5 },
-      "storm": { "name": "Storm", "chance": 1, "growth": 1.5 }
+      "sunny": { "name": "Sunny", "growth": 1 },
+      "cloudy": { "name": "Cloudy", "growth": 1 },
+      "windy": { "name": "Windy", "growth": 1 },
+      "rain": { "name": "Rain", "growth": 1.5 },
+      "storm": { "name": "Storm", "growth": 1.5 }
     }
   },
   "fishing": {
@@ -307,12 +310,12 @@
     "sheep": { "name": "Sheep fold", "w": 9, "h": 7, "front": "west", "price": 140, "text": "Home for up to 4 sheep", "old": { "x": 52, "y": -3 } },
     "bunny": { "name": "Rabbit garden", "w": 9, "h": 7, "front": "west", "price": 180, "text": "Home for up to 5 rabbits", "old": { "x": 52, "y": 5 } },
     "horse": { "name": "Horse stable", "w": 9, "h": 7, "front": "west", "price": 500, "text": "Home for up to 3 horses", "old": { "x": 52, "y": 13 } },
-    "barn": { "name": "Red barn", "w": 8, "h": 7, "front": "south", "price": 300, "wood": 10, "text": "Room for one more animal in every home, and two more chickens", "old": { "x": 21, "y": -1 } },
+    "barn": { "name": "Red barn", "w": 8, "h": 7, "front": "south", "price": 5000, "wood": 10, "text": "Room for one more animal in every home, and two more chickens", "old": { "x": 21, "y": -1 } },
     "greenhouse": { "name": "Greenhouse", "w": 5, "h": 6, "front": "south", "price": 800, "wood": 20, "text": "Grows flowers and grapes in any weather", "old": { "x": 32, "y": 0 } },
     "shed": { "name": "Tool shed", "w": 5, "h": 4, "front": "south", "price": 120, "wood": 4, "text": "Crates, sacks and firewood under a roof", "old": { "x": -8, "y": 0 } },
     "well": { "name": "Stone well", "w": 2, "h": 2, "front": "south", "price": 150, "text": "With a bucket on a rope", "old": { "x": -5, "y": 5 } },
-    "windmill": { "name": "Windmill", "w": 3, "h": 3, "price": 900, "wood": 10, "text": "Turns faster when the wind blows", "old": { "x": -7, "y": -6 } },
-    "pond": { "name": "Fish pond", "w": 6, "h": 6, "price": 400, "text": "Water lilies, a small pier and two ducks", "old": { "x": -8, "y": 13 } },
+    "windmill": { "name": "Windmill", "w": 3, "h": 3, "price": 1500, "wood": 10, "text": "Turns faster when the wind blows", "old": { "x": -7, "y": -6 } },
+    "pond": { "name": "Fish pond", "w": 6, "h": 6, "price": 1500, "text": "Water lilies, a small pier and two ducks", "old": { "x": -8, "y": 13 } },
     "gazebo": { "name": "Gazebo", "w": 3, "h": 3, "front": "south", "price": 500, "wood": 10, "text": "A round roof for a rest in the shade", "old": { "x": -8, "y": 8 } },
     "pergola": { "name": "Pergola", "w": 4, "h": 3, "front": "south", "price": 350, "wood": 8, "text": "A bench under purple flowers", "old": { "x": 33, "y": 8 } },
     "hives": { "name": "Beehives", "w": 4, "h": 1, "price": 250, "wood": 4, "text": "Three hives in a row", "old": { "x": -8, "y": 20 } },
@@ -379,9 +382,9 @@
   },
   "ranch": {
     "barn": [
-      { "name": "Red barn", "price": 300, "wood": 10, "more": 0 },
-      { "name": "Big barn", "price": 1500, "wood": 30, "more": 1 },
-      { "name": "Grand barn", "price": 6000, "wood": 60, "more": 2 }
+      { "name": "Red barn", "price": 5000, "wood": 10, "more": 0 },
+      { "name": "Big barn", "price": 15000, "wood": 30, "more": 1 },
+      { "name": "Grand barn", "price": 20000, "wood": 60, "more": 2 }
     ],
     "fence": [
       { "name": "Wooden rails", "price": 0, "wood": 0, "ill": 1 },
@@ -417,9 +420,9 @@
     "paintPrice": 30,
     "tiers": [
       { "name": "Starter house", "moreSleep": 0, "price": 0, "wood": 0, "minutes": 0 },
-      { "name": "Cottage", "moreSleep": 15, "price": 800, "wood": 20, "minutes": 10 },
-      { "name": "Family house", "moreSleep": 30, "price": 3000, "wood": 40, "minutes": 60 },
-      { "name": "Grand house", "moreSleep": 40, "price": 9000, "wood": 80, "minutes": 240 }
+      { "name": "Cottage", "moreSleep": 15, "price": 10000, "wood": 20, "minutes": 10 },
+      { "name": "Family house", "moreSleep": 30, "price": 30000, "wood": 40, "minutes": 60 },
+      { "name": "Grand house", "moreSleep": 40, "price": 100000, "wood": 80, "minutes": 240 }
     ],
     "roof": ["#c4402c", "#4a6d9c", "#4f8a4a", "#66707e", "#7d5a9c", "#d98032"],
     "walls": ["#f6e7c6", "#f4f4f0", "#f3c9cf", "#c7dfee", "#cfe6c8", "#f5dc8a"]
@@ -444,7 +447,7 @@
       { "id": "fish", "text": "Catch a fish", "tip": "Press Fish in town. Tap when the float dips.", "event": "reel", "qty": 1, "reward": { "coins": 20 } },
       { "id": "tree", "text": "Plant a fruit tree", "tip": "Buy a sapling at the market, under Trees.", "event": "plant_tree", "qty": 1, "reward": { "coins": 20 } },
       { "id": "build", "text": "Decorate your farm", "tip": "Press Build, then Decorate the farm.", "event": "place_decor", "qty": 1, "reward": { "coins": 15 } },
-      { "id": "friend", "text": "Look for friends", "tip": "Press Social to see your friend code.", "event": "meet", "qty": 1, "reward": { "coins": 20 } },
+      { "id": "friend", "text": "Look for friends", "tip": "Press Friends to see your friend code.", "event": "meet", "qty": 1, "reward": { "coins": 20 } },
       { "id": "name", "text": "Name your llama", "tip": "A llama moves in at level 5. Farm work gives you points.", "event": "rename", "qty": 1, "reward": { "items": { "feed": 5 } } }
     ],
     "daily": [
@@ -619,10 +622,10 @@
     "paintPrice": 20,
     "colors": ["#d63f31", "#2f6fc0", "#f0b63a", "#3c9a52", "#e36fa0"],
     "kinds": {
-      "scooter": { "name": "Scooter", "price": 120, "speed": 1.35, "cargo": 10 },
-      "bicycle": { "name": "Bicycle", "price": 250, "speed": 1.6, "cargo": 14 },
-      "tricycle": { "name": "Tricycle", "price": 600, "speed": 1.85, "cargo": 26 },
-      "jeepney": { "name": "Mini bus", "price": 1200, "speed": 2.1, "cargo": 40 }
+      "scooter": { "name": "Scooter", "price": 1500, "speed": 1.35, "cargo": 10 },
+      "bicycle": { "name": "Bicycle", "price": 3000, "speed": 1.6, "cargo": 14 },
+      "tricycle": { "name": "Tricycle", "price": 20000, "speed": 1.85, "cargo": 26 },
+      "jeepney": { "name": "Mini bus", "price": 100000, "speed": 2.1, "cargo": 40 }
     }
   },
   "horses": {

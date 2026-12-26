@@ -217,6 +217,7 @@ export function createApp(game: Game, services: Services = {}) {
       const player = game.authenticate(token);
       return { friendRequests: friends.waiting(player), gifts: game.giftsWaiting(player), helped: game.helpers.waiting(player), sold: game.bazaar.sold(player), rewards: game.barangay.waiting(player), cash: game.wallet.balance(player), weather: game.weather.forecast() };
     }
+    if (is('GET', '/v1/picture')) return accounts.picture(game.authenticate(token));
     if (is('GET', '/v1/cash')) return game.wallet.view(game.authenticate(token));
     if (is('POST', '/v1/cash/topup')) return game.wallet.topUp(game.authenticate(token), await readJson(req), services.homes?.find((home) => new URL(home).host === req.headers.host) ?? services.homes?.[0] ?? `http://${req.headers.host}`);
     if (is('POST', '/v1/cash/check')) return game.wallet.check(game.authenticate(token));
@@ -266,7 +267,7 @@ export function createApp(game: Game, services: Services = {}) {
     socket.on('error', () => socket.destroy());
     try {
       limit(address(req));
-      const spot = ({ '/v1/town': 'town', '/v1/town?at=barangay': 'barangay' } as const)[req.url ?? ''];
+      const spot = ({ '/v1/town': 'town', '/v1/town?at=barangay': 'barangay', '/v1/town?at=home': 'home' } as const)[req.url ?? ''];
       if (!spot) throw new GameError(404, 'not_found');
       // A browser cannot add headers here, so there the token comes as the second protocol.
       town.connect(req, socket, head, bearer(req) || (/^llama, ?([0-9a-f]{64})$/.exec(req.headers['sec-websocket-protocol'] ?? '')?.[1] ?? ''), spot);

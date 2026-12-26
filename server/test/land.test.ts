@@ -29,7 +29,7 @@ test('land is 30 by 30 at first, and each step adds 30 both ways', () => {
   assert.deepEqual([yard.w, yard.h], [30, 30]);
   const { game, act, places } = setup();
   act('settle', { house: places().house, field: places().field });
-  game.db.exec('UPDATE players SET coins = 50000');
+  game.db.exec('UPDATE players SET coins = 500000');
   for (const [i, { w, h }] of catalog.land.entries()) {
     const [east, south] = [yard.x + w - 1, yard.y + h - 1];
     if (i > 0) {
@@ -88,7 +88,7 @@ test('older farms move into the new fence without losing anything', () => {
   assert.ok(trees.length === 1 && inside(Number(trees[0]!.x), Number(trees[0]!.y)));
   // Everything can still be moved, so nothing stands in another thing's way.
   for (const kind of ['house', 'market', 'mailbox', 'orders', 'shed']) act('place_building', { kind, ...now[kind]! });
-  game.db.exec('UPDATE players SET coins = 5000');
+  game.db.exec('UPDATE players SET coins = 50000');
   act('expand_land', { land: 2 });
   act('place_building', { kind: 'cow', x: 30, y: 12 });
 });
