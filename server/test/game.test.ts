@@ -658,3 +658,32 @@ test('the Clothing Shop has other deals every day, only there, and never charges
   }
   assert.ok(seen.size > 10, `only ${seen.size} different deals in a month`);
 });
+
+test('players from before become adventurers once, and keep their colors, hat, coins and wardrobe', () => {
+  const { act, game, id } = setup();
+  const old = { body: 'woman', skin: '#7c4d32', eyes: '#4c8a4a', style: 'braids', hair: '#a8432a', outfit: 'dress', print: 'dots', hat: 'bow', extra: 'glasses', accent: '#2f62ad' };
+  const put = game.db.prepare("INSERT INTO players (token_hash, name, avatar, coins, created_at) VALUES (?, 'Old', ?, 7, 0)");
+  const wears = (look: object, n: number) => Number(put.run(`old-${n}`, JSON.stringify(look)).lastInsertRowid);
+  game.db.prepare('UPDATE players SET avatar = ?, wardrobe = ?, coins = 1234 WHERE id = ?').run(JSON.stringify(old), JSON.stringify(['outfit:dress', 'print:dots', 'hat:bow', 'extra:glasses', 'style:braids']), id);
+  const first = wears({ skin: '#d9a37a', hair: '#2b1d17', shirt: '#e2574c' }, 1); // from the first version, when a look was three colors
+  const already = wears({ body: 'man', outfit: 'adventurer', hairdo: '4' }, 2);
+  const others = [...Object.entries(catalog.hairstyles), ['woman', catalog.hairstyles.man!] as const].flatMap(([body, styles]) => styles.map((style) => ({ body, style, outfit: 'jeans' })));
+  const ids = others.map((look, i) => wears(look, i + 3));
+  const lookOf = (one: number) => JSON.parse(String(game.db.prepare('SELECT avatar FROM players WHERE id = ?').get(one)!.avatar)) as Record<string, string>;
+  const migrate = () => (game.db.exec('PRAGMA user_version = 14'), (game as unknown as { migrate(): void }).migrate());
+  migrate();
+  const { avatar, wardrobe, coins } = game.state(id);
+  assert.deepEqual(Object.fromEntries(Object.keys(old).map((part) => [part, avatar[part]])), { ...old, outfit: 'adventurer' });
+  assert.deepEqual([avatar.hairdo, coins, wardrobe], ['4', 1234, ['outfit:dress', 'print:dots', 'hat:bow', 'extra:glasses', 'style:braids']]);
+  assert.deepEqual([lookOf(first).outfit, lookOf(first).hairdo, lookOf(first).skin], ['adventurer', '1', '#d9a37a']);
+  assert.equal(lookOf(already).hairdo, '4');
+  for (const one of ids) {
+    const look = lookOf(one);
+    assert.equal(look.outfit, 'adventurer');
+    for (const [part, choice] of Object.entries(look)) assert.ok(catalog.avatar[part]!.includes(choice), `${part} ${choice}`);
+  }
+  // It happens once: whoever puts the old dress on again keeps it on, and it costs nothing.
+  assert.equal(act('dress', { avatar: { ...avatar, outfit: 'dress' } }).state.coins, 1234);
+  (game as unknown as { migrate(): void }).migrate();
+  assert.equal(game.state(id).avatar.outfit, 'dress');
+});

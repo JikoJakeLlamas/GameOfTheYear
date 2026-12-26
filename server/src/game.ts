@@ -140,6 +140,12 @@ export type Params = Record<string, unknown>;
 /** For whatever a look leaves out. Looks from before the adventurers, and older apps, never name an outfit without meaning the overalls. */
 const plainAvatar: Record<string, string> = { ...Object.fromEntries(Object.entries(catalog.avatar).map(([part, options]) => [part, options[0]!])), outfit: 'overalls' };
 
+/** The hair of an adventurer that is most like a hairstyle from before. The others get the first one. */
+const hairdoLike: Record<'man' | 'woman', Record<string, string>> = {
+  man: { parted: '2', swept: '2', crew: '3', undercut: '3', spiky: '4', curly: '5', locks: '5' },
+  woman: { bob: '2', pixie: '2', short: '2', crew: '2', bun: '3', twinbuns: '3', topknot: '3', braids: '4', sidebraid: '4', long: '5', wavy: '5', curls: '5', halfup: '5' },
+};
+
 const lookPrice = (part: string, choice: string) => catalog.wardrobePrices[part]?.[choice] ?? 0;
 
 /** What the Clothing Shop sells cheaper on this day, as "part:choice" -> price. Everyone with the same body gets the same. */
@@ -494,6 +500,17 @@ export class Game {
       // Every tile of the field is the player's own choice from now on.
       for (const p of this.db.prepare('SELECT id FROM players').all()) this.layout.freeField(Number(p.id));
       this.db.exec('PRAGMA user_version = 14;');
+    }
+    if (Number(user_version) < 15) {
+      // Everyone from before becomes an adventurer too. Colors, hat, extras and all that was bought stay, and the hair is the one most like the old.
+      const dress = this.db.prepare('UPDATE players SET avatar = ?, rev = rev + 1 WHERE id = ?');
+      for (const p of this.db.prepare('SELECT id, avatar FROM players').all()) {
+        const look = JSON.parse(String(p.avatar)) as Record<string, string>;
+        if (look.outfit === 'adventurer') continue;
+        const hairdo = hairdoLike[look.body === 'woman' ? 'woman' : 'man'][look.style ?? ''] ?? '1';
+        dress.run(JSON.stringify({ ...look, outfit: 'adventurer', hairdo }), Number(p.id));
+      }
+      this.db.exec('PRAGMA user_version = 15;');
     }
   }
 
